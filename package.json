@@ -5,8 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "next dev",
-    "build": "node scripts/bundle-icons.mjs && node scripts/sync-pdf-worker.mjs && next build",
-    "postinstall": "node scripts/sync-pdf-worker.mjs",
+    "build": "node scripts/bundle-icons.mjs && next build",
     "start": "next start",
     "check": "biome check .",
     "typecheck": "tsc --noEmit",

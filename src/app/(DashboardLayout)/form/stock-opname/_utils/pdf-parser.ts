@@ -263,8 +263,7 @@ export function extractWarehouseFromPage1(
 }
 
 /**
- * Parses BA Stock Opname PDF document.
- * Dynamically loads pdfjs-dist on client or server.
+ * Parses BA Stock Opname PDF document on the server using pdfjs-dist legacy Node build.
  * Operates page-by-page to prevent cross-page coordinate collision.
  */
 export async function parseStockOpnamePdf(
@@ -274,15 +273,7 @@ export async function parseStockOpnamePdf(
         masterWarehouses?: Array<{ id: number; name: string }>;
     }
 ): Promise<ParsePdfResult> {
-    const isServer = typeof window === 'undefined';
-    const pdfjsLib = isServer
-        ? await import('pdfjs-dist/legacy/build/pdf.mjs')
-        : await import('pdfjs-dist');
-
-    if (!isServer && pdfjsLib.GlobalWorkerOptions) {
-        const workerVersion = pdfjsLib.version || '6.5.438';
-        pdfjsLib.GlobalWorkerOptions.workerSrc = `/pdf.worker.min.mjs?v=${workerVersion}`;
-    }
+    const pdfjsLib = await import('pdfjs-dist/legacy/build/pdf.mjs');
 
     const data =
         typeof Buffer !== 'undefined' && Buffer.isBuffer(fileData)
@@ -292,7 +283,7 @@ export async function parseStockOpnamePdf(
               : new Uint8Array(fileData);
     const loadingTask = pdfjsLib.getDocument({
         data,
-        ...(isServer ? { useWorkerFetch: false, isEvalSupported: false } : {}),
+        useWorkerFetch: false,
     });
     const pdf = await loadingTask.promise;
     const numPages = pdf.numPages;
