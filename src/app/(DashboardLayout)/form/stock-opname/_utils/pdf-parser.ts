@@ -274,9 +274,12 @@ export async function parseStockOpnamePdf(
         masterWarehouses?: Array<{ id: number; name: string }>;
     }
 ): Promise<ParsePdfResult> {
-    const pdfjsLib = await import('pdfjs-dist');
+    const isServer = typeof window === 'undefined';
+    const pdfjsLib = isServer
+        ? await import('pdfjs-dist/legacy/build/pdf.mjs')
+        : await import('pdfjs-dist');
 
-    if (typeof window !== 'undefined' && pdfjsLib.GlobalWorkerOptions) {
+    if (!isServer && pdfjsLib.GlobalWorkerOptions) {
         const workerVersion = pdfjsLib.version || '6.5.438';
         pdfjsLib.GlobalWorkerOptions.workerSrc = `/pdf.worker.min.mjs?v=${workerVersion}`;
     }
@@ -287,7 +290,10 @@ export async function parseStockOpnamePdf(
             : fileData instanceof Uint8Array
               ? fileData
               : new Uint8Array(fileData);
-    const loadingTask = pdfjsLib.getDocument({ data });
+    const loadingTask = pdfjsLib.getDocument({
+        data,
+        ...(isServer ? { useWorkerFetch: false, isEvalSupported: false } : {}),
+    });
     const pdf = await loadingTask.promise;
     const numPages = pdf.numPages;
 

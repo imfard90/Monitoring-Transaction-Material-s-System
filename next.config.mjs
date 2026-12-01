@@ -3,6 +3,7 @@ import { withSerwist } from '@serwist/turbopack';
 /** @type {import('next').NextConfig} */
 const nextConfig = {
     reactStrictMode: true,
+    serverExternalPackages: ['pdfjs-dist'],
     async redirects() {
         return [
             { source: '/apps/out-sap', destination: '/form/out-sap', permanent: true },
