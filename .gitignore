@@ -25,9 +25,12 @@ dist/
 coverage/
 
 # --------------------------------------------------
-# Test
+# Test & Playwright Artifacts
 # --------------------------------------------------
 .vitest-cache/
+.playwright-mcp/
+playwright-report/
+test-results/
 
 MTMS.code-workspace
 

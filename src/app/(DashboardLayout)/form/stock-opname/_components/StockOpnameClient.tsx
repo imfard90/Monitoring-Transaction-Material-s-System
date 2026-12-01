@@ -4,7 +4,6 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 import type { StockOpnameLog } from '@/lib/repositories/stock-opname.repository';
 import { saveStockOpname } from '../_actions/stock-opname-actions';
-import type { ParsePdfResult } from '../_utils/pdf-parser';
 import { StockOpnameDetailPane } from './StockOpnameDetailPane';
 import { StockOpnameLogTable } from './StockOpnameLogTable';
 import { StockOpnameResultDialog, type StockResult } from './StockOpnameResultDialog';
@@ -31,43 +30,56 @@ export function StockOpnameClient({ user, masterWarehouses }: StockOpnameClientP
 
     const isStaff = user.role.toLowerCase() === 'staff';
 
-    const handlePdfParsed = async (result: ParsePdfResult) => {
+    const handlePdfSelected = async (file: File) => {
         setIsMatching(true);
         try {
-            // Call API to match extracted SAP items with MTMS stock balance
+            const formData = new FormData();
+            formData.append('file', file);
+
+            // Server-side authenticity check + authoritative PDF parsing + stock matching
             const res = await fetch('/api/stock-opname', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ materials: result.materials }),
+                body: formData,
             });
 
             const json = (await res.json()) as {
                 success: boolean;
+                warehouse_id?: number;
+                warehouse?: string;
+                totalRows?: number;
+                authenticity?: {
+                    status: string;
+                    sha256: string;
+                };
                 data?: StockResult[];
                 error?: string;
             };
 
             if (!res.ok || !json.success) {
-                toast.error(json.error ?? 'Gagal mencocokkan data material dengan MTMS.');
+                toast.error(json.error ?? 'Gagal memverifikasi atau mencocokkan dokumen PDF.');
                 return;
             }
 
             const results = json.data ?? [];
-            if (results.length === 0) {
+            const whId = json.warehouse_id ?? 0;
+            const whName = json.warehouse ?? '';
+            const totalRows = json.totalRows ?? results.length;
+
+            if (results.length === 0 || whId <= 0) {
                 toast.error('Tidak ada data material yang cocok atau ditemukan di sistem.');
                 return;
             }
 
-            setWarehouseId(result.warehouse_id);
-            setWarehouseName(result.warehouse);
+            setWarehouseId(whId);
+            setWarehouseName(whName);
             setStockResults(results);
 
             if (isStaff) {
                 // Auto-save reconciliation result for staff as pending
-                const idemKey = `so_${result.warehouse_id}_${Date.now()}`;
+                const idemKey = `so_${whId}_${json.authenticity?.sha256?.slice(0, 12) ?? Date.now()}`;
                 const saveRes = await saveStockOpname({
-                    warehouse_id: result.warehouse_id,
-                    warehouse_name: result.warehouse,
+                    warehouse_id: whId,
+                    warehouse_name: whName,
                     details: results,
                     status: 'pending',
                     idemKey,
@@ -84,12 +96,12 @@ export function StockOpnameClient({ user, masterWarehouses }: StockOpnameClientP
                 handleDataChanged();
                 setShowResultDialog(true);
                 toast.success(
-                    `Hasil rekonsiliasi "${result.warehouse}" (${result.totalRows} material) berhasil disimpan otomatis (Pending Approval).`
+                    `Dokumen SAP terverifikasi (${totalRows} material) untuk "${whName}" berhasil disimpan otomatis (Pending Approval).`
                 );
             } else {
                 setShowResultDialog(true);
                 toast.success(
-                    `Berhasil mengekstrak ${result.totalRows} baris dari dokumen BA SO "${result.warehouse}".`
+                    `Dokumen SAP terverifikasi: berhasil mengekstrak ${totalRows} baris dari BA SO "${whName}".`
                 );
             }
         } catch (err) {
@@ -112,13 +124,7 @@ export function StockOpnameClient({ user, masterWarehouses }: StockOpnameClientP
     return (
         <div className="space-y-6">
             {/* Modern Drag & Drop PDF Upload Area */}
-            <StockOpnameUploadZone
-                onParsed={handlePdfParsed}
-                isStaff={isStaff}
-                userWarehouseIds={user.warehouseIds}
-                masterWarehouses={masterWarehouses}
-                disabled={isMatching}
-            />
+            <StockOpnameUploadZone onFileSelected={handlePdfSelected} disabled={isMatching} />
 
             {/* Riwayat Log Table */}
             <StockOpnameLogTable onViewDetail={handleViewDetail} refreshTrigger={refreshTrigger} />

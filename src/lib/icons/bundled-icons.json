@@ -1,7 +1,7 @@
 [
   {
     "prefix": "solar",
-    "lastModified": 1795283610,
+    "lastModified": 1796023165,
     "aliases": {
       "magnifer-linear": {
         "parent": "magnifier-linear"
@@ -309,7 +309,7 @@
   },
   {
     "prefix": "lucide",
-    "lastModified": 1795851930,
+    "lastModified": 1796022942,
     "aliases": {
       "alert-circle": {
         "parent": "circle-exclamation-point"

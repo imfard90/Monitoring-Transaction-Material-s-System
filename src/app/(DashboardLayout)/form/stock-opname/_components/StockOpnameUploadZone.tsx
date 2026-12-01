@@ -7,23 +7,16 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
 import { cn } from '@/lib/utils';
-import type { ParsePdfResult } from '../_utils/pdf-parser';
 
 interface StockOpnameUploadZoneProps {
-    onParsed: (result: ParsePdfResult) => Promise<void> | void;
-    isStaff: boolean;
-    userWarehouseIds?: number[];
-    masterWarehouses?: Array<{ id: number; name: string }>;
+    onFileSelected: (file: File) => Promise<void> | void;
     disabled?: boolean;
 }
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
 
 export function StockOpnameUploadZone({
-    onParsed,
-    isStaff,
-    userWarehouseIds,
-    masterWarehouses,
+    onFileSelected,
     disabled = false,
 }: StockOpnameUploadZoneProps) {
     const [isDragOver, setIsDragOver] = useState(false);
@@ -58,36 +51,7 @@ export function StockOpnameUploadZone({
             setProgress({ current: 0, total: 1 });
 
             try {
-                const buffer = await file.arrayBuffer();
-                const { parseStockOpnamePdf } = await import('../_utils/pdf-parser');
-                const result = await parseStockOpnamePdf(buffer, {
-                    onProgress: (current, total) => {
-                        setProgress({ current, total });
-                    },
-                    masterWarehouses,
-                });
-
-                if (result.materials.length === 0) {
-                    toast.error('Tidak ada baris material yang berhasil diekstrak dari PDF.');
-                    resetSelection();
-                    return;
-                }
-
-                // Check staff warehouse authorization
-                if (
-                    isStaff &&
-                    userWarehouseIds &&
-                    userWarehouseIds.length > 0 &&
-                    !userWarehouseIds.includes(result.warehouse_id)
-                ) {
-                    toast.error(
-                        `Akses ditolak. Anda tidak memiliki otorisasi untuk gudang "${result.warehouse}".`
-                    );
-                    resetSelection();
-                    return;
-                }
-
-                await onParsed(result);
+                await onFileSelected(file);
                 resetSelection();
             } catch (err) {
                 const message = err instanceof Error ? err.message : 'Gagal memproses berkas PDF.';
@@ -95,7 +59,7 @@ export function StockOpnameUploadZone({
                 resetSelection();
             }
         },
-        [isStaff, userWarehouseIds, masterWarehouses, onParsed, resetSelection]
+        [onFileSelected, resetSelection]
     );
 
     const handleDragOver = useCallback(
