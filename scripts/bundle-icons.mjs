@@ -51,7 +51,7 @@ async function bundleIcons() {
     }
 
     const outputPath = path.join(outputDir, 'bundled-icons.json');
-    fs.writeFileSync(outputPath, JSON.stringify(collections, null, 2), 'utf-8');
+    fs.writeFileSync(outputPath, `${JSON.stringify(collections, null, 2)}\n`, 'utf-8');
 
     console.log(
         `[bundle-icons] Successfully bundled ${totalIcons} icons into ${path.relative(rootDir, outputPath)}`
