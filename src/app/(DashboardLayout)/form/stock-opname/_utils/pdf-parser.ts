@@ -281,7 +281,12 @@ export async function parseStockOpnamePdf(
         pdfjsLib.GlobalWorkerOptions.workerSrc = `/pdf.worker.min.mjs?v=${workerVersion}`;
     }
 
-    const data = fileData instanceof Uint8Array ? fileData : new Uint8Array(fileData);
+    const data =
+        typeof Buffer !== 'undefined' && Buffer.isBuffer(fileData)
+            ? new Uint8Array(fileData.buffer, fileData.byteOffset, fileData.byteLength)
+            : fileData instanceof Uint8Array
+              ? fileData
+              : new Uint8Array(fileData);
     const loadingTask = pdfjsLib.getDocument({ data });
     const pdf = await loadingTask.promise;
     const numPages = pdf.numPages;

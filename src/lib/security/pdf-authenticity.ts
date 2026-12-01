@@ -126,6 +126,11 @@ export function validateSapStockOpnamePdf(
 
     const baseEndOffset = eofOffsets[0];
     const baseBuf = buf.subarray(0, baseEndOffset);
+    const authoritativeBytes = new Uint8Array(
+        baseBuf.buffer,
+        baseBuf.byteOffset,
+        baseBuf.byteLength
+    );
     const baseText = collectDecompressedText(baseBuf);
 
     const producer =
@@ -166,7 +171,7 @@ export function validateSapStockOpnamePdf(
             modDate,
             eofCount,
             reasons,
-            authoritativeBytes: baseBuf,
+            authoritativeBytes,
         };
     }
 
@@ -187,7 +192,7 @@ export function validateSapStockOpnamePdf(
             modDate,
             eofCount,
             reasons,
-            authoritativeBytes: baseBuf,
+            authoritativeBytes,
         };
     }
 
@@ -215,7 +220,7 @@ export function validateSapStockOpnamePdf(
                 modDate,
                 eofCount,
                 reasons,
-                authoritativeBytes: baseBuf,
+                authoritativeBytes,
             };
         }
 
@@ -229,7 +234,7 @@ export function validateSapStockOpnamePdf(
             modDate,
             eofCount,
             reasons: [],
-            authoritativeBytes: baseBuf,
+            authoritativeBytes,
         };
     }
 
@@ -243,6 +248,6 @@ export function validateSapStockOpnamePdf(
         modDate,
         eofCount,
         reasons: [],
-        authoritativeBytes: baseBuf,
+        authoritativeBytes,
     };
 }
