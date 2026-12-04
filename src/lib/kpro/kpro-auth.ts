@@ -226,30 +226,53 @@ async function performSingleLoginAttempt(): Promise<KproCookie[]> {
     let browser: Browser | null = null;
     let pid: number | null = null;
 
+    const chromiumLaunchArgs = [
+        '--no-sandbox',
+        '--disable-setuid-sandbox',
+        '--disable-dev-shm-usage',
+        '--disable-gpu',
+        '--disable-background-networking',
+        '--disable-extensions',
+        '--disable-sync',
+        '--metrics-recording-only',
+        '--disable-crash-reporter',
+        '--disable-breakpad',
+        '--no-first-run',
+        '--no-default-browser-check',
+        '--renderer-process-limit=2',
+    ];
+
     try {
-        server = await chromium.launchServer({
-            headless: true,
-            args: [
-                '--no-sandbox',
-                '--disable-setuid-sandbox',
-                '--disable-dev-shm-usage',
-                '--disable-gpu',
-                '--disable-background-networking',
-                '--disable-extensions',
-                '--disable-sync',
-                '--metrics-recording-only',
-                '--disable-crash-reporter',
-                '--disable-breakpad',
-                '--no-first-run',
-                '--no-default-browser-check',
-                '--renderer-process-limit=2',
-            ],
-        });
+        try {
+            server = await chromium.launchServer({
+                headless: true,
+                args: chromiumLaunchArgs,
+            });
 
-        pid = server.process()?.pid ?? null;
-        kproLogger.info(`[KPRO-AUTH] Chromium server started (pid=${pid ?? 'unknown'})`);
+            pid = server.process()?.pid ?? null;
+            kproLogger.info(`[KPRO-AUTH] Chromium server started (pid=${pid ?? 'unknown'})`);
 
-        browser = await chromium.connect(server.wsEndpoint());
+            browser = await chromium.connect(server.wsEndpoint());
+        } catch (serverErr) {
+            if (server) {
+                await server.kill().catch(() => {});
+                server = null;
+            }
+            if (typeof pid === 'number' && pid > 0) {
+                await killProcessTree(pid);
+                pid = null;
+            }
+            kproLogger.warn(
+                '[KPRO-AUTH] launchServer/connect gagal, fallback ke chromium.launch() via pipe',
+                {
+                    error: serverErr instanceof Error ? serverErr.message : String(serverErr),
+                }
+            );
+            browser = await chromium.launch({
+                headless: true,
+                args: chromiumLaunchArgs,
+            });
+        }
         const context = await browser.newContext({
             viewport: { width: 1280, height: 800 },
             userAgent:

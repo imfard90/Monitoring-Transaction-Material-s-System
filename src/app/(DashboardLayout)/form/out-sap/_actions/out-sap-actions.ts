@@ -539,9 +539,25 @@ export async function getOutSapReservationData(params: {
                 'Out SAP'
             );
         } catch (err) {
+            const rawMessage = err instanceof Error ? err.message : 'Gagal scraping data Lensa';
+            actionLogger.error(
+                '[OUT-SAP] Gagal mengambil data reservasi dari Lensa',
+                err instanceof Error ? err : new Error(rawMessage),
+                { requestId: cleanRequestId }
+            );
+
+            const ansiPattern = new RegExp(`${String.fromCharCode(0x1b)}\\[[0-9;]*m`, 'g');
+            const cleanMessage = rawMessage.replace(ansiPattern, '').trim();
+            const isBrowserTransportError =
+                /browserType\.(connect|launch|launchServer)|WebSocket error|ws:\/\/127\.0\.0\.1|Target page, context or browser has been closed/i.test(
+                    cleanMessage
+                );
+
             return {
                 success: false,
-                error: err instanceof Error ? err.message : 'Gagal scraping data Lensa',
+                error: isBrowserTransportError
+                    ? 'Gagal memulai layanan browser untuk mengambil data Lensa. Silakan coba lagi atau hubungi administrator.'
+                    : cleanMessage || 'Gagal scraping data Lensa',
             };
         }
 

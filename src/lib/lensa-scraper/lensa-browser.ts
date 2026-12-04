@@ -203,6 +203,24 @@ export async function getBrowserInstance(): Promise<Browser> {
         return launchPromise;
     }
 
+    const chromiumLaunchArgs = [
+        '--no-sandbox',
+        '--disable-setuid-sandbox',
+        '--disable-dev-shm-usage',
+        '--disable-gpu',
+        '--disable-background-networking',
+        '--disable-extensions',
+        '--disable-sync',
+        '--metrics-recording-only',
+        // Prevent Chromium from spawning a crash-handler / breakpad child
+        // process that survives the browser and shows up as an orphan.
+        '--disable-crash-reporter',
+        '--disable-breakpad',
+        '--no-first-run',
+        '--no-default-browser-check',
+        '--renderer-process-limit=4',
+    ];
+
     launchPromise = (async () => {
         try {
             await closeBrowser(true);
@@ -210,30 +228,38 @@ export async function getBrowserInstance(): Promise<Browser> {
             // spawned Chromium PID. The PID is required to reap the process tree on
             // shutdown — without it we would need a broad `pkill`, which would also
             // kill Chromium instances owned by other services on the same host.
-            globalServer = await chromium.launchServer({
-                headless: true,
-                args: [
-                    '--no-sandbox',
-                    '--disable-setuid-sandbox',
-                    '--disable-dev-shm-usage',
-                    '--disable-gpu',
-                    '--disable-background-networking',
-                    '--disable-extensions',
-                    '--disable-sync',
-                    '--metrics-recording-only',
-                    // Prevent Chromium from spawning a crash-handler / breakpad child
-                    // process that survives the browser and shows up as an orphan.
-                    '--disable-crash-reporter',
-                    '--disable-breakpad',
-                    '--no-first-run',
-                    '--no-default-browser-check',
-                    '--renderer-process-limit=4',
-                ],
-            });
-            globalBrowser = await chromium.connect(globalServer.wsEndpoint());
+            try {
+                globalServer = await chromium.launchServer({
+                    headless: true,
+                    args: chromiumLaunchArgs,
+                });
+                globalBrowser = await chromium.connect(globalServer.wsEndpoint());
+            } catch (serverErr) {
+                const failedServer = globalServer;
+                const failedPid = failedServer?.process()?.pid ?? null;
+                globalServer = null;
+                if (failedServer) {
+                    await failedServer.kill().catch(() => {});
+                }
+                if (typeof failedPid === 'number' && failedPid > 0) {
+                    await killProcessTree(failedPid);
+                }
+
+                actionLogger.warn(
+                    '[BROWSER] launchServer/connect gagal, fallback ke chromium.launch() via pipe',
+                    {
+                        error: serverErr instanceof Error ? serverErr.message : String(serverErr),
+                    }
+                );
+                globalBrowser = await chromium.launch({
+                    headless: true,
+                    args: chromiumLaunchArgs,
+                });
+            }
+
             browserLastLaunched = Date.now();
             actionLogger.info(
-                `[BROWSER] Chromium baru dijalankan (pid=${globalServer.process()?.pid ?? 'unknown'}).`
+                `[BROWSER] Chromium baru dijalankan (pid=${globalServer?.process()?.pid ?? 'pipe'}).`
             );
 
             if (idleCloseTimer) {

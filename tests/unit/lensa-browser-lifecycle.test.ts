@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mockLaunchServer = vi.fn();
 const mockConnect = vi.fn();
+const mockLaunch = vi.fn();
 const mockRedisSet = vi.fn();
 const mockRedisDel = vi.fn();
 
@@ -9,6 +10,7 @@ vi.mock('playwright', () => ({
     chromium: {
         launchServer: (...args: unknown[]) => mockLaunchServer(...args),
         connect: (...args: unknown[]) => mockConnect(...args),
+        launch: (...args: unknown[]) => mockLaunch(...args),
     },
 }));
 
@@ -193,5 +195,24 @@ describe('lensa browser lifecycle', () => {
         await closeBrowser(true);
         expect(browser.close).toHaveBeenCalledTimes(1);
         expect(server.kill).toHaveBeenCalledTimes(1);
+    });
+
+    it('kills failed server and falls back to chromium.launch when chromium.connect throws WebSocket 400', async () => {
+        mockConnect.mockRejectedValueOnce(
+            new Error(
+                'browserType.connect: WebSocket error: ws://127.0.0.1:41707/abc 400 Bad Request'
+            )
+        );
+        mockLaunch.mockResolvedValueOnce(browser);
+
+        const { getBrowserInstance } = await import('@/lib/lensa-scraper/lensa-browser');
+
+        const instance = await getBrowserInstance();
+
+        expect(mockLaunchServer).toHaveBeenCalledTimes(1);
+        expect(mockConnect).toHaveBeenCalledTimes(1);
+        expect(server.kill).toHaveBeenCalledTimes(1);
+        expect(mockLaunch).toHaveBeenCalledTimes(1);
+        expect(instance).toBe(browser);
     });
 });
