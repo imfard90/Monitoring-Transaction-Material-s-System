@@ -18,6 +18,8 @@ export {
 } from './rollback-service';
 export {
     executeWOLensaScraping,
+    getExistingCompletedWOPemakaianIds,
+    syncMissingWOGiNumbers,
     syncMissingWOLensaDetails,
 } from './sync-service';
 export {

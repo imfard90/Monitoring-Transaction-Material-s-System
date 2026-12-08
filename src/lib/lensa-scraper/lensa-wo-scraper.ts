@@ -108,14 +108,14 @@ function processItems(
         const parsedDate = parseLensaDate(rawDate);
         results.push({
             pemakaian_id: pemakaianId,
-            gi_number: item.gi_number?.toString() || null,
+            gi_number: item.gi_number?.toString().trim() || null,
             nama_gudang: item.nama_gudang?.toString() || null,
             nik_pemakai: item.nik_pemakai?.toString() || null,
             tanggal_update: rawDate,
             formatted_date: parsedDate ? format(parsedDate, 'yyyy-MM-dd') : null,
             type: item.type?.toString() || null,
-            wbs: item.wbs?.toString() || null,
-            wo_number: item.wo_number?.toString() || null,
+            wbs: item.wbs?.toString().trim() || null,
+            wo_number: item.wo_number?.toString().trim() || null,
         });
     }
 
@@ -428,14 +428,14 @@ export async function searchSingleWOLensaHeader(
 
         return {
             pemakaian_id: pemakaianId,
-            gi_number: target.gi_number?.toString() || null,
+            gi_number: target.gi_number?.toString().trim() || null,
             nama_gudang: target.nama_gudang?.toString() || null,
             nik_pemakai: target.nik_pemakai?.toString() || null,
             tanggal_update: rawDate,
             formatted_date: parsedDate ? format(parsedDate, 'yyyy-MM-dd') : null,
             type: target.type?.toString() || 'assurance',
-            wbs: target.wbs?.toString() || null,
-            wo_number: target.wo_number?.toString() || null,
+            wbs: target.wbs?.toString().trim() || null,
+            wo_number: target.wo_number?.toString().trim() || null,
         };
     } catch (error) {
         actionLogger.error(
@@ -443,6 +443,115 @@ export async function searchSingleWOLensaHeader(
             error instanceof Error ? error : new Error(String(error))
         );
         return null;
+    } finally {
+        await context.close().catch(() => {});
+    }
+}
+
+export interface MissingWOGiTarget {
+    pemakaian_id: string;
+    wo_number: string;
+}
+
+export interface MissingWOGiScrapeResult {
+    updatedHeaders: WOLensaHeader[];
+    rejectedHeaders: RejectedWOLensaItem[];
+}
+
+/**
+ * Cek ulang metadata header WO di Lensa untuk daftar pemakaian yang gi_number-nya masih kosong.
+ * Menggunakan satu shared BrowserContext per gudang lalu melakukan query /teknisi/wo-data per wo_number.
+ */
+export async function scrapeMissingWOGiHeaders(
+    targets: MissingWOGiTarget[],
+    customUsername?: string,
+    customPassword?: string
+): Promise<MissingWOGiScrapeResult> {
+    if (targets.length === 0) {
+        return { updatedHeaders: [], rejectedHeaders: [] };
+    }
+
+    const username = customUsername || process.env.LENSA_USERNAME;
+    const password = customPassword || process.env.LENSA_PASSWORD;
+    if (!username || !password) {
+        throw new Error('LENSA_USERNAME or LENSA_PASSWORD is not set');
+    }
+
+    const { context, page, safeGoto, performLogin } = await setupContext(username, password);
+    const updatedMap = new Map<string, WOLensaHeader>();
+    const rejectedMap = new Map<string, RejectedWOLensaItem>();
+
+    try {
+        for (const itemTarget of targets) {
+            const cleanWo = itemTarget.wo_number.trim();
+            if (!cleanWo) continue;
+
+            const url = `${LENSA_URL}/teknisi/wo-data?page=1&perpage=10&search=${encodeURIComponent(
+                cleanWo
+            )}&orderBy=tanggal_update&orderDirection=desc`;
+
+            try {
+                const resp = await fetchPageJSON(page, url, performLogin, safeGoto);
+                const items = (resp?.data || []) as Array<Record<string, unknown>>;
+                if (items.length === 0) continue;
+
+                for (const item of items) {
+                    const woNo = item.wo_number?.toString() || null;
+                    if (isRejectedWONumber(woNo) && item.pemakaian_id) {
+                        const rejPid = String(item.pemakaian_id).trim();
+                        rejectedMap.set(rejPid, {
+                            pemakaian_id: rejPid,
+                            wo_number: woNo,
+                            nama_gudang: item.nama_gudang?.toString() || null,
+                            nik_pemakai: item.nik_pemakai?.toString() || null,
+                        });
+                    }
+                }
+
+                const best = selectBestCandidateWOLensaHeader(
+                    items,
+                    cleanWo,
+                    String(itemTarget.pemakaian_id)
+                );
+                if (!best) continue;
+
+                const pemakaianId = String(best.pemakaian_id ?? '').trim();
+                const woNumber = best.wo_number?.toString().trim() || null;
+                if (!pemakaianId || pemakaianId === 'undefined' || isRejectedWONumber(woNumber)) {
+                    continue;
+                }
+
+                const giNumber = best.gi_number?.toString().trim() || null;
+                if (!giNumber) continue;
+
+                const rawDate = best.tanggal_update?.toString() || null;
+                const parsedDate = parseLensaDate(rawDate);
+
+                updatedMap.set(pemakaianId, {
+                    pemakaian_id: pemakaianId,
+                    gi_number: giNumber,
+                    nama_gudang: best.nama_gudang?.toString() || null,
+                    nik_pemakai: best.nik_pemakai?.toString() || null,
+                    tanggal_update: rawDate,
+                    formatted_date: parsedDate ? format(parsedDate, 'yyyy-MM-dd') : null,
+                    type: best.type?.toString() || 'assurance',
+                    wbs: best.wbs?.toString().trim() || null,
+                    wo_number: woNumber,
+                });
+            } catch (err) {
+                actionLogger.warn(
+                    `[scrapeMissingWOGiHeaders] Gagal cek GI WO ${cleanWo} (pemakaian_id=${itemTarget.pemakaian_id}):`,
+                    {
+                        error: err instanceof Error ? err.message : String(err),
+                    }
+                );
+            }
+        }
+
+        return {
+            updatedHeaders: Array.from(updatedMap.values()),
+            rejectedHeaders: Array.from(rejectedMap.values()),
+        };
     } finally {
         await context.close().catch(() => {});
     }

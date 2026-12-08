@@ -10,11 +10,14 @@ import { sql } from 'kysely';
 import { db } from '@/lib/db/db';
 import {
     isRejectedWONumber,
+    type MissingWOGiScrapeResult,
     type RejectedWOLensaItem,
+    scrapeMissingWOGiHeaders,
     scrapeWOLensaDetails,
     scrapeWOLensaHeaders,
 } from '@/lib/lensa-scraper/lensa-scraper';
 import { actionLogger } from '@/lib/logger';
+import { redis } from '@/lib/redis';
 import { lensaEltRepository } from '@/lib/repositories/lensa-elt.repository';
 import {
     type ScraperAction,
@@ -28,7 +31,28 @@ import {
 } from '../lensa-credential-helper';
 import { asyncPool } from '../lensa-crypto';
 import { processRejectedWOLensaItems } from './rollback-service';
-import { toISODateString, type WOLensaScrapeOutcome } from './types';
+import type { WOLensaScrapeOutcome } from './types';
+
+const MISSING_GI_CURSOR_KEY = 'wo_lensa:missing_gi_cursor_id';
+const MISSING_GI_CURSOR_TTL_SECONDS = 7 * 24 * 60 * 60;
+
+/**
+ * Mengambil daftar pemakaian_id non-rejected yang metadata utamanya sudah lengkap (memiliki gi_number).
+ * Header dengan gi_number NULL/kosong sengaja dikecualikan agar tidak di-skip oleh filter seenIds
+ * sehingga perubahan GI di Lensa otomatis ter-update saat sweep berjalan.
+ */
+export async function getExistingCompletedWOPemakaianIds(): Promise<string[]> {
+    const existingHeaders = await db
+        .selectFrom('inventory.wo_lensa_header')
+        .select(['pemakaian_id'])
+        .where(sql<boolean>`UPPER(COALESCE(wo_number, '')) NOT LIKE '%REJECTED%'`)
+        .where('gi_number', 'is not', null)
+        .where(sql<boolean>`TRIM(gi_number) <> ''`)
+        .orderBy('created_at', 'desc')
+        .limit(10000)
+        .execute();
+    return existingHeaders.map((h) => String(h.pemakaian_id));
+}
 
 /**
  * Service murni untuk eksekusi scraping WO Lensa (headers + details).
@@ -51,15 +75,8 @@ export async function executeWOLensaScraping(
             };
         }
 
-        // Ambil header terkini non-rejected dengan batas 10.000 untuk mencegah unbounded memory scan di RAM
-        const existingHeaders = await db
-            .selectFrom('inventory.wo_lensa_header')
-            .select(['pemakaian_id'])
-            .where(sql<boolean>`UPPER(wo_number) NOT LIKE '%REJECTED%'`)
-            .orderBy('created_at', 'desc')
-            .limit(10000)
-            .execute();
-        const existingPemakaianIds = existingHeaders.map((h) => String(h.pemakaian_id));
+        // Ambil header terkini yang sudah lengkap (non-rejected & memiliki gi_number) agar baris yang gi_number-nya masih kosong tetap ikut ter-update
+        const existingPemakaianIds = await getExistingCompletedWOPemakaianIds();
 
         let totalInserted = 0;
         let totalUsersScraped = 0;
@@ -141,10 +158,20 @@ export async function executeWOLensaScraping(
         }
 
         await syncMissingWOLensaDetails();
+        const syncedGiCount = await syncMissingWOGiNumbers({
+            limit: action === 'manual' ? 200 : 150,
+            action,
+        }).catch((err) => {
+            actionLogger.warn('[WO-Lensa] Gagal menjalankan syncMissingWOGiNumbers:', {
+                error: err instanceof Error ? err.message : String(err),
+            });
+            return 0;
+        });
 
+        const totalSynced = totalInserted + syncedGiCount;
         const resumeResult =
-            totalInserted > 0
-                ? `Sukses ${totalInserted} data WO baru (${totalUsersScraped} akun)`
+            totalSynced > 0
+                ? `Sukses ${totalInserted} data WO baru${syncedGiCount > 0 ? `, ${syncedGiCount} GI diperbarui` : ''} (${totalUsersScraped} akun)`
                 : `Selesai: Tidak ada data WO baru (${totalUsersScraped} akun)`;
 
         await scraperLogRepository
@@ -286,4 +313,156 @@ export async function syncMissingWOLensaDetails(): Promise<number> {
     await lensaEltRepository.refreshLensaMaterializedViewsSafe();
 
     return insertedDetailsCount;
+}
+
+/**
+ * Memperbarui header WO Lensa yang sudah ada di database tetapi `gi_number`-nya masih kosong.
+ * Menggunakan cursor ID di Redis agar seluruh periode (termasuk bulan lama seperti Okt 2026)
+ * tersisir secara merata dan deterministik tanpa terhalang batas paginasi listing.
+ */
+export async function syncMissingWOGiNumbers(options?: {
+    limit?: number;
+    action?: ScraperAction;
+}): Promise<number> {
+    const limit = Math.max(1, Math.min(options?.limit ?? 250, 1000));
+    const action: ScraperAction = options?.action ?? 'system';
+
+    const rawCursor = await redis.get(MISSING_GI_CURSOR_KEY).catch(() => null);
+    const parsedCursor = rawCursor ? Number.parseInt(rawCursor, 10) : 0;
+    let cursorId = Number.isFinite(parsedCursor) && parsedCursor > 0 ? parsedCursor : 0;
+
+    const queryMissingGiBatch = (afterId: number) =>
+        db
+            .selectFrom('inventory.wo_lensa_header')
+            .select(['id', 'pemakaian_id', 'wo_number', 'nama_gudang'])
+            .where(sql<boolean>`UPPER(COALESCE(wo_number, '')) NOT LIKE '%REJECTED%'`)
+            .where('wo_number', 'is not', null)
+            .where(sql<boolean>`TRIM(wo_number) <> ''`)
+            .where((eb) => eb.or([eb('gi_number', 'is', null), sql<boolean>`TRIM(gi_number) = ''`]))
+            .where('id', '>', String(afterId))
+            .orderBy('id', 'asc')
+            .limit(limit)
+            .execute();
+
+    let headersMissingGi = await queryMissingGiBatch(cursorId);
+    if (headersMissingGi.length === 0 && cursorId > 0) {
+        cursorId = 0;
+        headersMissingGi = await queryMissingGiBatch(0);
+    }
+
+    if (headersMissingGi.length === 0) {
+        await redis
+            .set(MISSING_GI_CURSOR_KEY, '0', 'EX', MISSING_GI_CURSOR_TTL_SECONDS)
+            .catch(() => {});
+        return 0;
+    }
+
+    const nextCursor =
+        headersMissingGi.length < limit
+            ? 0
+            : Number(headersMissingGi[headersMissingGi.length - 1].id);
+    await redis
+        .set(MISSING_GI_CURSOR_KEY, String(nextCursor), 'EX', MISSING_GI_CURSOR_TTL_SECONDS)
+        .catch(() => {});
+
+    const whs = await db
+        .selectFrom('inventory.mas_wh')
+        .select(['id', 'name', 'pic_1', 'pic_2'])
+        .execute();
+
+    const groupedHeaders = new Map<
+        string,
+        {
+            warehouseName: string;
+            items: Array<{ pemakaian_id: string; wo_number: string }>;
+        }
+    >();
+
+    for (const h of headersMissingGi) {
+        const woNo = h.wo_number ? String(h.wo_number).trim() : '';
+        if (!woNo) continue;
+        const whName = h.nama_gudang || 'UNKNOWN';
+        let group = groupedHeaders.get(whName);
+        if (!group) {
+            group = {
+                warehouseName: whName,
+                items: [],
+            };
+            groupedHeaders.set(whName, group);
+        }
+        group.items.push({
+            pemakaian_id: String(h.pemakaian_id),
+            wo_number: woNo,
+        });
+    }
+
+    const tasks = await Promise.all(
+        Array.from(groupedHeaders.values()).map(async (group) => {
+            const matchedWh = findMatchingMasterWarehouse(group.warehouseName, whs);
+            const candidates = await getWarehouseLensaCandidates({
+                warehouseId: matchedWh?.id,
+                warehouseName: matchedWh?.name ?? group.warehouseName,
+                includeSystemFallback: false,
+            });
+            if (candidates.length === 0) return null;
+            return {
+                warehouseName: matchedWh?.name ?? group.warehouseName,
+                candidates,
+                targets: group.items,
+            };
+        })
+    ).then((t) => t.filter((item): item is NonNullable<typeof item> => item !== null));
+
+    if (tasks.length === 0) return 0;
+
+    const batchResults = await asyncPool(
+        5,
+        tasks,
+        async (task): Promise<MissingWOGiScrapeResult> => {
+            try {
+                return await executeWithLensaFallback(
+                    task.candidates,
+                    async (creds) =>
+                        scrapeMissingWOGiHeaders(task.targets, creds.username, creds.password),
+                    `WO-GI-Backfill[${task.warehouseName}]`
+                );
+            } catch (err) {
+                actionLogger.error(
+                    `[WO-GI-Backfill][${task.warehouseName}] Gagal cek GI kosong:`,
+                    err instanceof Error ? err : new Error(String(err))
+                );
+                return { updatedHeaders: [], rejectedHeaders: [] };
+            }
+        }
+    );
+
+    const rejectedItems = batchResults.flatMap((r) => r.rejectedHeaders);
+    if (rejectedItems.length > 0) {
+        await processRejectedWOLensaItems(rejectedItems, 'gi-backfill-service');
+    }
+
+    const updatedHeadersMap = new Map<string, MissingWOGiScrapeResult['updatedHeaders'][number]>();
+    for (const res of batchResults) {
+        for (const hdr of res.updatedHeaders) {
+            if (!isRejectedWONumber(hdr.wo_number) && isMasterWarehouse(hdr.nama_gudang)) {
+                updatedHeadersMap.set(String(hdr.pemakaian_id), hdr);
+            }
+        }
+    }
+
+    const headersToUpsert = Array.from(updatedHeadersMap.values());
+    if (headersToUpsert.length === 0) {
+        return 0;
+    }
+
+    const batchId = crypto.randomUUID();
+    await lensaEltRepository.insertWOLensaStagingBatch(batchId, headersToUpsert, action);
+    const { processedCount } = await lensaEltRepository.processWOLensaStaging(batchId);
+    await lensaEltRepository.refreshLensaMaterializedViewsSafe();
+
+    actionLogger.info(
+        `[WO-GI-Backfill] Berhasil memperbarui ${processedCount} header WO dengan GI number terbaru (batch=${headersMissingGi.length}, cursor_next=${nextCursor}).`
+    );
+
+    return processedCount;
 }

@@ -7,7 +7,6 @@
  * - Tolerates irregular WO number formats (1-xxxx, LPxxxx, ...).
  */
 import crypto from 'node:crypto';
-import { sql } from 'kysely';
 import { db } from '@/lib/db/db';
 import {
     isRejectedWONumber,
@@ -27,8 +26,12 @@ import {
 } from '../lensa-credential-helper';
 import { asyncPool } from '../lensa-crypto';
 import { processRejectedWOLensaItems } from './rollback-service';
-import { syncMissingWOLensaDetails } from './sync-service';
-import { toISODateString, type WOLensaScrapeOutcome } from './types';
+import {
+    getExistingCompletedWOPemakaianIds,
+    syncMissingWOGiNumbers,
+    syncMissingWOLensaDetails,
+} from './sync-service';
+import type { WOLensaScrapeOutcome } from './types';
 
 /**
  * Nightly Deep Sweep Scraper untuk WO Lensa Ref Header & Detail (Pukul 02:00 WIB).
@@ -71,16 +74,9 @@ export async function executeNightlyWOLensaScrapingByNik(
             techNiksByWhId.set(t.wh_id, list);
         }
 
-        // 3. Ambil daftar existing pemakaian_id non-rejected (batas 10.000)
-        const existingHeaders = await db
-            .selectFrom('inventory.wo_lensa_header')
-            .select(['pemakaian_id'])
-            .where(sql<boolean>`UPPER(wo_number) NOT LIKE '%REJECTED%'`)
-            .orderBy('created_at', 'desc')
-            .limit(10000)
-            .execute();
-        const existingPemakaianIds = existingHeaders.map((h) => String(h.pemakaian_id));
-        const existingSet = new Set<string>(existingPemakaianIds);
+        // 3. Ambil daftar existing pemakaian_id non-rejected yang sudah memiliki gi_number (batas 10.000)
+        // Header dengan gi_number masih kosong tetap ikut ter-scrape agar GI terbaru ikut ter-update
+        const existingPemakaianIds = await getExistingCompletedWOPemakaianIds();
 
         // 4. Susun task per gudang dengan daftar teknisi aktif
         const whTasks = rawWhTasks
@@ -189,9 +185,21 @@ export async function executeNightlyWOLensaScrapingByNik(
             `[WO-NIGHTLY] Sinkronisasi detail selesai: ${syncedDetailsCount} baris material tersimpan.`
         );
 
+        // 9. Backfill metadata header (gi_number) untuk WO lama yang gi_number-nya masih kosong
+        const syncedGiCount = await syncMissingWOGiNumbers({
+            limit: 500,
+            action,
+        }).catch((err) => {
+            actionLogger.warn('[WO-NIGHTLY] Gagal menjalankan syncMissingWOGiNumbers:', {
+                error: err instanceof Error ? err.message : String(err),
+            });
+            return 0;
+        });
+
+        const totalSynced = totalInserted + syncedGiCount;
         const resumeResult =
-            totalInserted > 0
-                ? `Sukses ${totalInserted} data WO baru (Sweep Malam NIK)`
+            totalSynced > 0
+                ? `Sukses ${totalInserted} data WO baru${syncedGiCount > 0 ? `, ${syncedGiCount} GI diperbarui` : ''} (Sweep Malam NIK)`
                 : 'Selesai: Tidak ada data WO baru (Sweep Malam NIK)';
 
         await scraperLogRepository
@@ -206,8 +214,8 @@ export async function executeNightlyWOLensaScrapingByNik(
 
         return {
             success: true,
-            message: `Nightly sweep selesai. ${totalInserted} data WO Lensa baru berhasil disimpan.`,
-            newCount: totalInserted,
+            message: `Nightly sweep selesai. ${totalInserted} data WO Lensa baru berhasil disimpan${syncedGiCount > 0 ? ` dan ${syncedGiCount} GI diperbarui` : ''}.`,
+            newCount: totalSynced,
         };
     } catch (error: unknown) {
         actionLogger.error(
