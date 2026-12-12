@@ -465,6 +465,53 @@ export async function loginAndGetCookies(): Promise<KproCookie[]> {
     );
 }
 
+/** Membaca cookie K-PRO tersimpan di Redis/file tanpa validasi HTTP server (aman bila intranet hanya di Windows Hub). */
+export async function getCachedKproCookiesSnapshot(): Promise<KproCookie[] | null> {
+    try {
+        const cached = await redis.get(KPRO_CONFIG.redisKeys.cookies);
+        if (cached) {
+            const parsed = JSON.parse(cached) as KproCookie[];
+            if (Array.isArray(parsed) && parsed.length > 0) {
+                return parsed;
+            }
+        }
+    } catch {
+        // ignore Redis parse errors
+    }
+
+    try {
+        const fileData = await fs.readFile(COOKIE_FILE_PATH, 'utf8');
+        const parsed = JSON.parse(fileData) as KproCookie[];
+        if (Array.isArray(parsed) && parsed.length > 0) {
+            return parsed;
+        }
+    } catch {
+        // ignore missing local cache
+    }
+    return null;
+}
+
+/** Menyimpan cookie K-PRO ke Redis (dan fallback file lokal) agar dipakai lintas run. */
+export async function saveCachedKproCookies(cookies: KproCookie[]): Promise<void> {
+    if (!cookies || cookies.length === 0) return;
+    try {
+        await redis.set(
+            KPRO_CONFIG.redisKeys.cookies,
+            JSON.stringify(cookies),
+            'EX',
+            KPRO_CONFIG.timeouts.cookieCacheTtlSeconds
+        );
+    } catch {
+        // ignore Redis errors
+    }
+    try {
+        await fs.mkdir(KPRO_CONFIG.tempDir, { recursive: true });
+        await fs.writeFile(COOKIE_FILE_PATH, JSON.stringify(cookies, null, 2), 'utf8');
+    } catch {
+        // ignore fs errors
+    }
+}
+
 /**
  * Mendapatkan cookie yang masih valid. Jika cookie di cache habis / kedaluwarsa,
  * jalankan Playwright untuk login ulang.

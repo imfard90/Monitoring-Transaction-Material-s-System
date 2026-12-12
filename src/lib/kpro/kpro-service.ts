@@ -9,9 +9,71 @@ import { KPRO_CONFIG } from './kpro-config';
 import { downloadWitelFile } from './kpro-downloader';
 import { parseKproHtmlFile } from './kpro-parser';
 import type { KproSyncSummary, KproWitelSyncResult } from './kpro-types';
+import { tryExecuteKproSyncViaWindows } from './kpro-win-bridge';
 
 const formatDate = (d: Date): string =>
     `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+async function finalizeKproSyncOutcome(params: {
+    witelResults: KproWitelSyncResult[];
+    totalCompworkUpserted: number;
+    startStr: string;
+    endStr: string;
+    tStart: number;
+    sourceLabel: string;
+}): Promise<KproSyncSummary> {
+    const { witelResults, totalCompworkUpserted, startStr, endStr, tStart, sourceLabel } = params;
+
+    if (totalCompworkUpserted > 0) {
+        await kproRepository.recordUploadLog(totalCompworkUpserted);
+    }
+
+    const resumeResult =
+        totalCompworkUpserted > 0
+            ? `Sukses ${totalCompworkUpserted} data K-PRO COMPWORK baru (${witelResults.length} witel, ${sourceLabel})`
+            : `Selesai: Tidak ada data K-PRO COMPWORK baru (${witelResults.length} witel, ${sourceLabel})`;
+
+    await scraperLogRepository
+        .insertLog({
+            scraper_type: 'kpro',
+            action: 'system',
+            resume_result: resumeResult,
+        })
+        .catch((err) => {
+            kproLogger.warn('[KPRO-SERVICE] Gagal mencatat scraper_cronjob_log:', err);
+        });
+
+    if (totalCompworkUpserted > 0) {
+        kproLogger.info(
+            '[KPRO-SERVICE] Triggering lock-safe refresh for analytics.mv_kpro_rekon_summary...'
+        );
+        await kproRepository
+            .refreshKproMaterializedViewSafe()
+            .then((refreshed) => {
+                kproLogger.info(`[KPRO-SERVICE] MView refresh finished (executed: ${refreshed})`);
+            })
+            .catch((err) => {
+                kproLogger.warn('[KPRO-SERVICE] MView refresh skipped gracefully:', err);
+            });
+    }
+
+    const totalDurationMs = Date.now() - tStart;
+    kproLogger.info('====================================================');
+    kproLogger.info(
+        `[KPRO-SERVICE] Sync (${sourceLabel}) completed in ${(totalDurationMs / 1000).toFixed(1)}s`
+    );
+    kproLogger.info(`[KPRO-SERVICE] Total COMPWORK upserted: ${totalCompworkUpserted}`);
+    kproLogger.info('====================================================');
+
+    return {
+        success: true,
+        startDate: startStr,
+        endDate: endStr,
+        witels: witelResults,
+        totalCompworkUpserted,
+        totalDurationMs,
+    };
+}
 
 /**
  * Menjalankan satu siklus sinkronisasi data K-PRO secara lengkap.
@@ -43,7 +105,26 @@ export async function executeKproSync(options?: {
         KPRO_CONFIG.redisKeys.lock,
         KPRO_CONFIG.timeouts.lockTtlSeconds,
         async () => {
-            // 1. Periksa koneksi intranet terlebih dahulu (Fail-Fast jika jaringan mati)
+            // 0. Primary: Jalankan via Windows Sync Hub (VPN intranet aktif & streaming HTML <= 50% Free RAM)
+            const winOutcome = await tryExecuteKproSyncViaWindows({
+                witels: targetWitels,
+                psbTypes: KPRO_CONFIG.psbTypes,
+                startStr,
+                endStr,
+                forceLogin: options?.forceLogin,
+            });
+            if (winOutcome) {
+                return finalizeKproSyncOutcome({
+                    witelResults: winOutcome.witelResults,
+                    totalCompworkUpserted: winOutcome.totalCompworkUpserted,
+                    startStr,
+                    endStr,
+                    tStart,
+                    sourceLabel: 'windows-hub',
+                });
+            }
+
+            // 1. Failback Server: Periksa koneksi intranet terlebih dahulu (Fail-Fast jika jaringan mati)
             const isIntranetAvailable = await checkIntranetConnection();
             if (!isIntranetAvailable) {
                 kproLogger.warn(
@@ -187,59 +268,14 @@ export async function executeKproSync(options?: {
                 }
             }
 
-            // 4. Catat riwayat ke upload_logs & inventory.scraper_cronjob_log (Improvement 1)
-            if (totalCompworkUpserted > 0) {
-                await kproRepository.recordUploadLog(totalCompworkUpserted);
-            }
-
-            const resumeResult =
-                totalCompworkUpserted > 0
-                    ? `Sukses ${totalCompworkUpserted} data K-PRO COMPWORK baru (${witelResults.length} witel)`
-                    : `Selesai: Tidak ada data K-PRO COMPWORK baru (${witelResults.length} witel)`;
-
-            await scraperLogRepository
-                .insertLog({
-                    scraper_type: 'kpro',
-                    action: 'system',
-                    resume_result: resumeResult,
-                })
-                .catch((err) => {
-                    kproLogger.warn('[KPRO-SERVICE] Gagal mencatat scraper_cronjob_log:', err);
-                });
-
-            // 5. Trigger lock-safe refresh Materialized View (Improvement 3: Anti-bentrok)
-            if (totalCompworkUpserted > 0) {
-                kproLogger.info(
-                    '[KPRO-SERVICE] Triggering lock-safe refresh for analytics.mv_kpro_rekon_summary...'
-                );
-                await kproRepository
-                    .refreshKproMaterializedViewSafe()
-                    .then((refreshed) => {
-                        kproLogger.info(
-                            `[KPRO-SERVICE] MView refresh finished (executed: ${refreshed})`
-                        );
-                    })
-                    .catch((err) => {
-                        kproLogger.warn('[KPRO-SERVICE] MView refresh skipped gracefully:', err);
-                    });
-            }
-
-            const totalDurationMs = Date.now() - tStart;
-            kproLogger.info('====================================================');
-            kproLogger.info(
-                `[KPRO-SERVICE] Parallel sync completed in ${(totalDurationMs / 1000).toFixed(1)}s`
-            );
-            kproLogger.info(`[KPRO-SERVICE] Total COMPWORK upserted: ${totalCompworkUpserted}`);
-            kproLogger.info('====================================================');
-
-            return {
-                success: true,
-                startDate: startStr,
-                endDate: endStr,
-                witels: witelResults,
+            return finalizeKproSyncOutcome({
+                witelResults,
                 totalCompworkUpserted,
-                totalDurationMs,
-            };
+                startStr,
+                endStr,
+                tStart,
+                sourceLabel: 'server-worker',
+            });
         }
     );
 

@@ -10,7 +10,179 @@
  */
 
 export * from './lensa-browser';
-export * from './lensa-out-scraper';
-export * from './lensa-stock-scraper';
+export {
+    allBeforeCutoffOut,
+    isBeforeCutoffOut,
+    isWithinCutoffOut,
+    type OutLensaHeader,
+} from './lensa-out-scraper';
+export type { StockTeknisiLensa } from './lensa-stock-scraper';
+export { scrapeStockTeknisiOnPage } from './lensa-stock-scraper';
 export * from './lensa-wo-helpers';
-export * from './lensa-wo-scraper';
+export type {
+    MissingWOGiScrapeResult,
+    MissingWOGiTarget,
+    RejectedWOLensaItem,
+    WOLensaHeader,
+} from './lensa-wo-scraper';
+export { runIntechBatchWithWinFallback } from './lensa-win-bridge';
+
+import {
+    scrapeLensaDetails as pwScrapeLensaDetails,
+    scrapeLensaHeaders as pwScrapeLensaHeaders,
+    scrapeReservation as pwScrapeReservation,
+} from './lensa-out-scraper';
+import { scrapeStockTeknisi as pwScrapeStockTeknisi } from './lensa-stock-scraper';
+import {
+    scrapeMissingWOGiHeaders as pwScrapeMissingWOGiHeaders,
+    scrapeWOLensaDetails as pwScrapeWOLensaDetails,
+    scrapeWOLensaHeaders as pwScrapeWOLensaHeaders,
+    scrapeWOLensaHeadersByNik as pwScrapeWOLensaHeadersByNik,
+    searchSingleWOLensaHeader as pwSearchSingleWOLensaHeader,
+} from './lensa-wo-scraper';
+import {
+    runIntechSingleWithWinFallback,
+    runOutDetailsWithWinFallback,
+    runOutHeadersWithWinFallback,
+    runReservationWithWinFallback,
+    runWoDetailsWithWinFallback,
+    runWoGiBackfillWithWinFallback,
+    runWoHeadersWithWinFallback,
+    runWoNightlyWithWinFallback,
+    runWoSearchSingleWithWinFallback,
+} from './lensa-win-bridge';
+
+export const scrapeLensaHeaders: typeof pwScrapeLensaHeaders = async (
+    existingHeaderIds,
+    customUsername,
+    customPassword,
+    perpage = 20
+) => {
+    return runOutHeadersWithWinFallback(
+        { existingHeaderIds, customUsername, customPassword, perpage },
+        () => pwScrapeLensaHeaders(existingHeaderIds, customUsername, customPassword, perpage)
+    );
+};
+
+export const scrapeLensaDetails: typeof pwScrapeLensaDetails = async (
+    headersToScrape,
+    customUsername,
+    customPassword,
+    concurrency = 5
+) => {
+    return runOutDetailsWithWinFallback(
+        { headersToScrape, customUsername, customPassword },
+        () => pwScrapeLensaDetails(headersToScrape, customUsername, customPassword, concurrency)
+    );
+};
+
+export const scrapeReservation: typeof pwScrapeReservation = async (
+    id,
+    customUsername,
+    customPassword
+) => {
+    return runReservationWithWinFallback(
+        { id, customUsername, customPassword },
+        () => pwScrapeReservation(id, customUsername, customPassword)
+    );
+};
+
+export const scrapeStockTeknisi: typeof pwScrapeStockTeknisi = async (
+    nik,
+    customUsername,
+    customPassword
+) => {
+    return runIntechSingleWithWinFallback(
+        { nik, customUsername, customPassword },
+        () => pwScrapeStockTeknisi(nik, customUsername, customPassword)
+    );
+};
+
+export const scrapeWOLensaHeaders: typeof pwScrapeWOLensaHeaders = async (
+    existingPemakaianIds,
+    customUsername,
+    customPassword,
+    perpage = 100,
+    fullLoop = false,
+    rejectedResults
+) => {
+    return runWoHeadersWithWinFallback(
+        { existingPemakaianIds, customUsername, customPassword, perpage, rejectedResults },
+        () =>
+            pwScrapeWOLensaHeaders(
+                existingPemakaianIds,
+                customUsername,
+                customPassword,
+                perpage,
+                fullLoop,
+                rejectedResults
+            )
+    );
+};
+
+export const scrapeWOLensaHeadersByNik: typeof pwScrapeWOLensaHeadersByNik = async (
+    niks,
+    existingPemakaianIds,
+    customUsername,
+    customPassword,
+    perpage = 100,
+    retryLimit = 3,
+    rejectedResults
+) => {
+    return runWoNightlyWithWinFallback(
+        { niks, existingPemakaianIds, customUsername, customPassword, perpage, retryLimit, rejectedResults },
+        () =>
+            pwScrapeWOLensaHeadersByNik(
+                niks,
+                existingPemakaianIds,
+                customUsername,
+                customPassword,
+                perpage,
+                retryLimit,
+                rejectedResults
+            )
+    );
+};
+
+export const searchSingleWOLensaHeader: typeof pwSearchSingleWOLensaHeader = async (
+    query,
+    customUsername,
+    customPassword,
+    targetPemakaianId,
+    rejectedResults
+) => {
+    return runWoSearchSingleWithWinFallback(
+        { query, customUsername, customPassword, targetPemakaianId, rejectedResults },
+        () =>
+            pwSearchSingleWOLensaHeader(
+                query,
+                customUsername,
+                customPassword,
+                targetPemakaianId,
+                rejectedResults
+            )
+    );
+};
+
+export const scrapeMissingWOGiHeaders: typeof pwScrapeMissingWOGiHeaders = async (
+    targets,
+    customUsername,
+    customPassword
+) => {
+    return runWoGiBackfillWithWinFallback(
+        { targets, customUsername, customPassword },
+        () => pwScrapeMissingWOGiHeaders(targets, customUsername, customPassword)
+    );
+};
+
+export const scrapeWOLensaDetails: typeof pwScrapeWOLensaDetails = async (
+    headersToSync,
+    customUsername,
+    customPassword,
+    concurrency = 5
+) => {
+    return runWoDetailsWithWinFallback(
+        { headersToSync, customUsername, customPassword },
+        () => pwScrapeWOLensaDetails(headersToSync, customUsername, customPassword, concurrency)
+    );
+};

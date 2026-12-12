@@ -11,7 +11,12 @@
 import { sql } from 'kysely';
 import type { BrowserContext } from 'playwright';
 import { db } from '@/lib/db/db';
-import { scrapeStockTeknisiOnPage, setupContext } from '@/lib/lensa-scraper/lensa-scraper';
+import {
+    runIntechBatchWithWinFallback,
+    scrapeStockTeknisiOnPage,
+    setupContext,
+    type StockTeknisiLensa,
+} from '@/lib/lensa-scraper/lensa-scraper';
 import { actionLogger } from '@/lib/logger';
 import { redis } from '@/lib/redis';
 import {
@@ -100,12 +105,30 @@ interface WarehouseWorkerParam {
     onChunkComplete?: (chunkResults: ScrapingResult[], whName: string) => Promise<void> | void;
 }
 
+async function saveTechnicianIntechCache(params: {
+    nik: string;
+    status: 'success' | 'failed';
+    errorMessage: string | null;
+    materials: StockTeknisiLensa['materials'];
+}) {
+    await db
+        .updateTable('hr.technicians')
+        .set({
+            ref_intech_lensa: sql`${JSON.stringify({
+                status: params.status,
+                scraped_at: new Date().toISOString(),
+                error_message: params.errorMessage,
+                materials: params.materials,
+            })}::jsonb`,
+        })
+        .where('nik', '=', params.nik)
+        .execute();
+}
+
 /**
  * Worker untuk 1 gudang:
- * - Membuka 1 BrowserContext tersendiri dengan sesi Lensa PIC gudang tersebut.
- * - Memproses NIK teknisi secara berkesinambungan dalam batch potongan (default: 10 per putaran).
- * - Di dalam tiap batch, micro-pool 2 tab concurrent mengekstrak data Lensa.
- * - Melaporkan kemajuan progres per batch agar status real-time dapat dipantau.
+ * - Primary: Windows Sync Hub menjalankan seluruh NIK gudang paralel (AIMD >10, <=50% RAM).
+ * - Failback otomatis: Playwright BrowserContext PIC gudang + micro-pool tab.
  */
 async function scrapeWarehouseWorker(param: WarehouseWorkerParam): Promise<ScrapingResult[]> {
     const {
@@ -121,6 +144,78 @@ async function scrapeWarehouseWorker(param: WarehouseWorkerParam): Promise<Scrap
     actionLogger.info(
         `[BulkScrape] Memulai worker gudang ${warehouseName} (id=${warehouseId}) untuk total ${technicians.length} teknisi (chunk: ${chunkSize} per putaran)`
     );
+
+    return runIntechBatchWithWinFallback(
+        {
+            warehouseName,
+            candidates,
+            niks: technicians.map((t) => t.nik),
+            onWinSuccess: async (winResults, usedUsername) => {
+                actionLogger.info(
+                    `[BulkScrape][${warehouseName}] Berhasil via Windows Hub (${usedUsername || 'PIC'}, total=${winResults.length} teknisi)`
+                );
+                const byNik = new Map(winResults.map((r) => [r.nik, r]));
+                const mapped: ScrapingResult[] = [];
+                for (const tech of technicians) {
+                    const row = byNik.get(tech.nik);
+                    if (row?.success) {
+                        await saveTechnicianIntechCache({
+                            nik: tech.nik,
+                            status: 'success',
+                            errorMessage: null,
+                            materials: row.materials ?? [],
+                        });
+                        mapped.push({
+                            nik: tech.nik,
+                            status: 'success',
+                            warehouseId,
+                            warehouseName,
+                        });
+                    } else {
+                        const errMsg = row?.error || 'Data stok tidak ditemukan di Lensa';
+                        await saveTechnicianIntechCache({
+                            nik: tech.nik,
+                            status: 'failed',
+                            errorMessage: errMsg,
+                            materials: [],
+                        });
+                        mapped.push({
+                            nik: tech.nik,
+                            status: 'failed',
+                            error: errMsg,
+                            warehouseId,
+                            warehouseName,
+                        });
+                    }
+                }
+                for (let i = 0; i < mapped.length; i += chunkSize) {
+                    if (onChunkComplete) {
+                        try {
+                            await onChunkComplete(mapped.slice(i, i + chunkSize), warehouseName);
+                        } catch {
+                            // Jangan gagalkan worker jika callback pelaporan error
+                        }
+                    }
+                }
+                return mapped;
+            },
+        },
+        () => scrapeWarehouseWorkerPlaywright(param)
+    );
+}
+
+async function scrapeWarehouseWorkerPlaywright(
+    param: WarehouseWorkerParam
+): Promise<ScrapingResult[]> {
+    const {
+        warehouseId,
+        warehouseName,
+        candidates,
+        technicians,
+        concurrency,
+        chunkSize,
+        onChunkComplete,
+    } = param;
 
     let activeCreds: LensaCredentialCandidate | null = null;
     let context: BrowserContext | null = null;
