@@ -1,11 +1,19 @@
 import { format } from 'date-fns';
-import {
-    KNOWN_MASTER_WAREHOUSE_NAMES,
-} from '@/lib/warehouse-helper';
+import { actionLogger } from '@/lib/logger';
+import { KNOWN_MASTER_WAREHOUSE_NAMES } from '@/lib/warehouse-helper';
 import {
     dispatchWinSyncJob,
     executeWithWinSyncFailback,
+    WinSyncBridgeError,
+    type WinSyncWorkerEnvelope,
 } from '@/lib/workers/win-sync-bridge-client';
+import {
+    clearCachedLensaCookies,
+    ensureLensaSessionCookies,
+    type LensaCookieEntry,
+    mergeRefreshedLensaCookies,
+    saveCachedLensaCookies,
+} from './lensa-browser';
 import type { OutLensaHeader } from './lensa-out-scraper';
 import type { StockTeknisiLensa } from './lensa-stock-scraper';
 import { CUTOFF_DATE } from './lensa-wo-helpers';
@@ -34,6 +42,16 @@ export interface WinIntechNikOutcome {
     error?: string;
 }
 
+interface WinCookieResponseShape {
+    usedUsername?: string | null;
+    updatedCookies?: Array<{
+        name: string;
+        value: string;
+        domain?: string;
+        path?: string;
+    }>;
+}
+
 function resolveRequiredCreds(customUsername?: string, customPassword?: string): LensaCredPair {
     const username = (customUsername || process.env.LENSA_USERNAME || '').trim();
     const password = (customPassword || process.env.LENSA_PASSWORD || '').trim();
@@ -57,6 +75,70 @@ function getMasterWarehouseNames(): string[] {
     return Array.from(KNOWN_MASTER_WAREHOUSE_NAMES);
 }
 
+function toWireCookies(cookies: LensaCookieEntry[]) {
+    return cookies.map((c) => ({
+        name: c.name,
+        value: c.value,
+        domain: c.domain,
+        path: c.path,
+    }));
+}
+
+/**
+ * Pola "MTMS Auth -> Windows Executor":
+ * - Autentikasi Lensa dijalankan & di-cache oleh MTMS Playwright ke Redis (`lensa_session:<username>`).
+ * - Windows Sync Hub hanya menerima cookies sesi (tanpa password plaintext melintas jaringan).
+ * - Jika Windows melaporkan `LENSA_SESSION_EXPIRED`, MTMS refresh cookie 1x via Playwright lalu retry ke Windows.
+ */
+async function dispatchLensaJobWithMtmsSession<TData>(params: {
+    task: string;
+    creds: LensaCredPair;
+    sessionSource?: string;
+    buildPayload: (wireCookies: ReturnType<typeof toWireCookies>) => Record<string, unknown>;
+}): Promise<WinSyncWorkerEnvelope<TData & WinCookieResponseShape>> {
+    const sendWithCookies = async (cookies: LensaCookieEntry[]) =>
+        dispatchWinSyncJob<TData & WinCookieResponseShape>({
+            worker: 'lensa',
+            task: params.task,
+            payload: {
+                ...params.buildPayload(toWireCookies(cookies)),
+                baseUrl: getLensaBaseUrl(),
+                username: params.creds.username,
+                sessionSource: params.sessionSource ?? 'mtms_cookie',
+                cookies: toWireCookies(cookies),
+            },
+        });
+
+    let activeCookies = await ensureLensaSessionCookies(params.creds.username, params.creds.password);
+    let env: WinSyncWorkerEnvelope<TData & WinCookieResponseShape>;
+
+    try {
+        env = await sendWithCookies(activeCookies);
+    } catch (err) {
+        if (err instanceof WinSyncBridgeError && err.code === 'LENSA_SESSION_EXPIRED') {
+            actionLogger.warn(
+                `[WIN-SYNC][Lensa] Cookie sesi ${params.creds.username} kedaluwarsa di Windows Hub; me-refresh via MTMS Playwright...`
+            );
+            await clearCachedLensaCookies(params.creds.username);
+            activeCookies = await ensureLensaSessionCookies(
+                params.creds.username,
+                params.creds.password,
+                { forceRefresh: true }
+            );
+            env = await sendWithCookies(activeCookies);
+        } else {
+            throw err;
+        }
+    }
+
+    if (env.data.updatedCookies?.length) {
+        const merged = mergeRefreshedLensaCookies(activeCookies, env.data.updatedCookies);
+        await saveCachedLensaCookies(params.creds.username, merged);
+    }
+
+    return env;
+}
+
 /** Out Lensa Headers: Windows Hub (AIMD parallel) -> auto-failback Playwright. */
 export async function runOutHeadersWithWinFallback(
     params: {
@@ -73,19 +155,16 @@ export async function runOutHeadersWithWinFallback(
         task: 'out',
         label: `Out-Headers[${creds.username}]`,
         winFn: async () => {
-            const res = await dispatchWinSyncJob<{ headers: OutLensaHeader[] }>({
-                worker: 'lensa',
+            const res = await dispatchLensaJobWithMtmsSession<{ headers: OutLensaHeader[] }>({
                 task: 'out',
-                payload: {
+                creds,
+                buildPayload: () => ({
                     mode: 'headers',
-                    baseUrl: getLensaBaseUrl(),
-                    username: creds.username,
-                    password: creds.password,
                     existingIds: params.existingHeaderIds,
                     cutoffDate: getCutoffDateIso(),
                     masterWarehouses: getMasterWarehouseNames(),
                     perpage: params.perpage ?? 100,
-                },
+                }),
             });
             return { result: res.data.headers ?? [], metrics: res.metrics };
         },
@@ -116,16 +195,16 @@ export async function runOutDetailsWithWinFallback<
         task: 'out',
         label: `Out-Details[${creds.username}](n=${params.headersToScrape.length})`,
         winFn: async () => {
-            const res = await dispatchWinSyncJob<{ details: TDetail[] }>({
-                worker: 'lensa',
+            const res = await dispatchLensaJobWithMtmsSession<{ details: TDetail[] }>({
                 task: 'out',
-                payload: {
+                creds,
+                buildPayload: () => ({
                     mode: 'details',
-                    baseUrl: getLensaBaseUrl(),
-                    username: creds.username,
-                    password: creds.password,
-                    targets: params.headersToScrape,
-                },
+                    targets: params.headersToScrape.map((t) => ({
+                        id: t.id,
+                        reservationId: t.reservation_id,
+                    })),
+                }),
             });
             return { result: res.data.details ?? [], metrics: res.metrics };
         },
@@ -148,19 +227,16 @@ export async function runReservationWithWinFallback<TRes>(
         task: 'out',
         label: `Out-Reservation[${params.id}]`,
         winFn: async () => {
-            const res = await dispatchWinSyncJob<{
+            const res = await dispatchLensaJobWithMtmsSession<{
                 listData: unknown;
                 detailContent: unknown;
             }>({
-                worker: 'lensa',
                 task: 'out',
-                payload: {
+                creds,
+                buildPayload: () => ({
                     mode: 'reservation',
-                    baseUrl: getLensaBaseUrl(),
-                    username: creds.username,
-                    password: creds.password,
                     reservationId: params.id,
-                },
+                }),
             });
             return {
                 result: {
@@ -191,22 +267,19 @@ export async function runWoHeadersWithWinFallback(
         task: 'wo',
         label: `WO-Headers[${creds.username}]`,
         winFn: async () => {
-            const res = await dispatchWinSyncJob<{
+            const res = await dispatchLensaJobWithMtmsSession<{
                 headers: WOLensaHeader[];
                 rejectedHeaders?: RejectedWOLensaItem[];
             }>({
-                worker: 'lensa',
                 task: 'wo',
-                payload: {
+                creds,
+                buildPayload: () => ({
                     mode: 'headers',
-                    baseUrl: getLensaBaseUrl(),
-                    username: creds.username,
-                    password: creds.password,
                     existingIds: params.existingPemakaianIds,
                     cutoffDate: getCutoffDateIso(),
                     masterWarehouses: getMasterWarehouseNames(),
                     perpage: params.perpage ?? 100,
-                },
+                }),
             });
             if (params.rejectedResults && res.data.rejectedHeaders?.length) {
                 params.rejectedResults.push(...res.data.rejectedHeaders);
@@ -237,23 +310,20 @@ export async function runWoNightlyWithWinFallback(
         task: 'wo_nightly',
         label: `WO-Nightly[${creds.username}](niks=${params.niks.length})`,
         winFn: async () => {
-            const res = await dispatchWinSyncJob<{
+            const res = await dispatchLensaJobWithMtmsSession<{
                 headers: WOLensaHeader[];
                 rejectedHeaders?: RejectedWOLensaItem[];
             }>({
-                worker: 'lensa',
                 task: 'wo_nightly',
-                payload: {
-                    baseUrl: getLensaBaseUrl(),
-                    username: creds.username,
-                    password: creds.password,
+                creds,
+                buildPayload: () => ({
                     niks: params.niks,
                     existingIds: params.existingPemakaianIds,
                     cutoffDate: getCutoffDateIso(),
                     masterWarehouses: getMasterWarehouseNames(),
                     perpage: params.perpage ?? 100,
                     retryLimit: params.retryLimit ?? 3,
-                },
+                }),
             });
             if (params.rejectedResults && res.data.rejectedHeaders?.length) {
                 params.rejectedResults.push(...res.data.rejectedHeaders);
@@ -282,20 +352,17 @@ export async function runWoSearchSingleWithWinFallback(
         task: 'wo',
         label: `WO-Search[${params.query.trim()}]`,
         winFn: async () => {
-            const res = await dispatchWinSyncJob<{
+            const res = await dispatchLensaJobWithMtmsSession<{
                 header: WOLensaHeader | null;
                 rejectedHeaders?: RejectedWOLensaItem[];
             }>({
-                worker: 'lensa',
                 task: 'wo',
-                payload: {
+                creds,
+                buildPayload: () => ({
                     mode: 'search_single',
-                    baseUrl: getLensaBaseUrl(),
-                    username: creds.username,
-                    password: creds.password,
                     query: params.query.trim(),
                     targetPemakaianId: params.targetPemakaianId,
-                },
+                }),
             });
             if (params.rejectedResults && res.data.rejectedHeaders?.length) {
                 params.rejectedResults.push(...res.data.rejectedHeaders);
@@ -322,16 +389,16 @@ export async function runWoGiBackfillWithWinFallback(
         task: 'wo',
         label: `WO-GI-Backfill[${creds.username}](n=${params.targets.length})`,
         winFn: async () => {
-            const res = await dispatchWinSyncJob<MissingWOGiScrapeResult>({
-                worker: 'lensa',
+            const res = await dispatchLensaJobWithMtmsSession<MissingWOGiScrapeResult>({
                 task: 'wo',
-                payload: {
+                creds,
+                buildPayload: () => ({
                     mode: 'gi_backfill',
-                    baseUrl: getLensaBaseUrl(),
-                    username: creds.username,
-                    password: creds.password,
-                    giTargets: params.targets,
-                },
+                    giTargets: params.targets.map((t) => ({
+                        pemakaianId: t.pemakaian_id,
+                        woNumber: t.wo_number,
+                    })),
+                }),
             });
             return {
                 result: {
@@ -367,16 +434,17 @@ export async function runWoDetailsWithWinFallback<
         task: 'wo',
         label: `WO-Details[${creds.username}](n=${params.headersToSync.length})`,
         winFn: async () => {
-            const res = await dispatchWinSyncJob<{ details: TDetail[] }>({
-                worker: 'lensa',
+            const res = await dispatchLensaJobWithMtmsSession<{ details: TDetail[] }>({
                 task: 'wo',
-                payload: {
+                creds,
+                buildPayload: () => ({
                     mode: 'details',
-                    baseUrl: getLensaBaseUrl(),
-                    username: creds.username,
-                    password: creds.password,
-                    targets: params.headersToSync,
-                },
+                    targets: params.headersToSync.map((t) => ({
+                        id: t.id,
+                        pemakaianId: t.pemakaian_id,
+                        type: t.type ?? 'assurance',
+                    })),
+                }),
             });
             return { result: res.data.details ?? [], metrics: res.metrics };
         },
@@ -399,15 +467,12 @@ export async function runIntechSingleWithWinFallback(
         task: 'intech',
         label: `Intech-Single[${params.nik}]`,
         winFn: async () => {
-            const res = await dispatchWinSyncJob<{ results: WinIntechNikOutcome[] }>({
-                worker: 'lensa',
+            const res = await dispatchLensaJobWithMtmsSession<{ results: WinIntechNikOutcome[] }>({
                 task: 'intech',
-                payload: {
-                    baseUrl: getLensaBaseUrl(),
-                    username: creds.username,
-                    password: creds.password,
+                creds,
+                buildPayload: () => ({
                     niks: [params.nik],
-                },
+                }),
             });
             const item = res.data.results?.[0];
             if (!item || !item.success) {
@@ -426,7 +491,11 @@ export async function runIntechSingleWithWinFallback(
     });
 }
 
-/** Bulk Intech Stock (all NIKs of 1 warehouse in AIMD >10 parallel): Windows Hub -> returns null on offline/error to failback. */
+/**
+ * Bulk Intech Stock (all NIKs of 1 warehouse in AIMD >10 parallel):
+ * MTMS mengotentikasi kandidat PIC pertama yang valid via Playwright Redis cache,
+ * lalu mengirim cookie sesi ke Windows Hub untuk mengeksekusi seluruh NIK secara paralel.
+ */
 export async function runIntechBatchWithWinFallback<T>(
     params: {
         warehouseName: string;
@@ -444,27 +513,40 @@ export async function runIntechBatchWithWinFallback<T>(
         task: 'intech',
         label: `Intech-Batch[${params.warehouseName}](niks=${params.niks.length})`,
         winFn: async () => {
-            const res = await dispatchWinSyncJob<{
-                usedUsername?: string | null;
-                results: WinIntechNikOutcome[];
-            }>({
-                worker: 'lensa',
-                task: 'intech',
-                payload: {
-                    baseUrl: getLensaBaseUrl(),
-                    candidates: params.candidates.map((c) => ({
-                        username: c.username,
-                        password: c.password,
-                        source: c.source,
-                    })),
-                    niks: params.niks,
-                },
-            });
-            const mapped = await params.onWinSuccess(
-                res.data.results ?? [],
-                res.data.usedUsername ?? null
+            let lastAuthErr: Error | null = null;
+            for (const cand of params.candidates) {
+                try {
+                    const res = await dispatchLensaJobWithMtmsSession<{
+                        usedUsername?: string | null;
+                        results: WinIntechNikOutcome[];
+                    }>({
+                        task: 'intech',
+                        creds: { username: cand.username, password: cand.password },
+                        sessionSource: cand.source,
+                        buildPayload: () => ({
+                            niks: params.niks,
+                        }),
+                    });
+                    const mapped = await params.onWinSuccess(
+                        res.data.results ?? [],
+                        res.data.usedUsername ?? cand.username
+                    );
+                    return { result: mapped, metrics: res.metrics };
+                } catch (err) {
+                    lastAuthErr = err instanceof Error ? err : new Error(String(err));
+                    actionLogger.warn(
+                        `[WIN-SYNC][Intech-Batch][${params.warehouseName}] Kandidat ${cand.username} (${cand.source || 'pic'}) gagal (${lastAuthErr.message}); mencoba kandidat berikutnya...`
+                    );
+                }
+            }
+            throw (
+                lastAuthErr ||
+                new WinSyncBridgeError(
+                    'LENSA_LOGIN_FAILED',
+                    `Seluruh kandidat Lensa untuk ${params.warehouseName} gagal autentikasi.`,
+                    true
+                )
             );
-            return { result: mapped, metrics: res.metrics };
         },
         fallbackFn,
     });

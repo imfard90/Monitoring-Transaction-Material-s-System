@@ -1,6 +1,35 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const mockEnsureLensaCookies = vi.fn();
+const mockSaveCachedLensaCookies = vi.fn();
+const mockClearCachedLensaCookies = vi.fn();
+
+vi.mock('@/lib/redis', () => ({
+    redis: {
+        get: vi.fn(),
+        set: vi.fn(),
+        del: vi.fn(),
+    },
+}));
+
+vi.mock('@/lib/workers/worker-client', () => ({
+    WORKER_BROWSER_KEY: 'worker:lensa:browser',
+    WORKER_BROWSER_TTL_SECONDS: 30,
+}));
+
+vi.mock('@/lib/lensa-scraper/lensa-browser', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('@/lib/lensa-scraper/lensa-browser')>();
+    return {
+        ...actual,
+        ensureLensaSessionCookies: (...args: unknown[]) => mockEnsureLensaCookies(...args),
+        saveCachedLensaCookies: (...args: unknown[]) => mockSaveCachedLensaCookies(...args),
+        clearCachedLensaCookies: (...args: unknown[]) => mockClearCachedLensaCookies(...args),
+    };
+});
+
 import {
     runIntechBatchWithWinFallback,
+    runWoDetailsWithWinFallback,
     runWoHeadersWithWinFallback,
 } from '@/lib/lensa-scraper/lensa-win-bridge';
 import type { RejectedWOLensaItem, WOLensaHeader } from '@/lib/lensa-scraper/lensa-wo-scraper';
@@ -9,7 +38,17 @@ describe('lensa-win-bridge', () => {
     beforeEach(() => {
         vi.stubEnv('WIN_SYNC_BRIDGE_URL', 'http://192.168.196.61:4081');
         vi.stubEnv('WIN_SYNC_BRIDGE_TOKEN', 'secret-token');
-        vi.restoreAllMocks();
+        vi.clearAllMocks();
+        mockEnsureLensaCookies.mockResolvedValue([
+            {
+                name: 'ui_laravel_session',
+                value: 'cookie-init',
+                domain: 'lensa-inventory.telkomakses.co.id',
+                path: '/',
+            },
+        ]);
+        mockSaveCachedLensaCookies.mockResolvedValue(undefined);
+        mockClearCachedLensaCookies.mockResolvedValue(undefined);
     });
 
     afterEach(() => {
@@ -17,7 +56,7 @@ describe('lensa-win-bridge', () => {
         vi.unstubAllGlobals();
     });
 
-    it('returns WO headers and populates rejectedResults when Windows Hub succeeds', async () => {
+    it('sends MTMS cookies (no plaintext password), returns WO headers, and persists refreshed cookies', async () => {
         const winHeader: WOLensaHeader = {
             pemakaian_id: '100611036',
             gi_number: '490001234',
@@ -36,42 +75,43 @@ describe('lensa-win-bridge', () => {
             nik_pemakai: '16050953',
         };
 
-        vi.stubGlobal(
-            'fetch',
-            vi
-                .fn()
-                .mockResolvedValueOnce(
-                    new Response(JSON.stringify({ ok: true, hostname: 'HP' }), { status: 200 })
+        const fetchMock = vi
+            .fn()
+            .mockResolvedValueOnce(
+                new Response(JSON.stringify({ ok: true, hostname: 'HP' }), { status: 200 })
+            )
+            .mockResolvedValueOnce(
+                new Response(
+                    JSON.stringify({
+                        ok: true,
+                        schemaVersion: 1,
+                        jobId: 'lensa-wo-1',
+                        worker: 'lensa',
+                        task: 'wo',
+                        failbackRecommended: false,
+                        metrics: {
+                            itemsExtracted: 1,
+                            pagesFetched: 18,
+                            bytesDownloaded: 42000,
+                            durationMs: 1200,
+                            concurrencyInitial: 12,
+                            concurrencyPeak: 16,
+                            concurrencyFinal: 16,
+                            peakRssMb: 24.5,
+                            errorsNonFatal: 0,
+                        },
+                        data: {
+                            headers: [winHeader],
+                            rejectedHeaders: [rejItem],
+                            updatedCookies: [
+                                { name: 'ui_laravel_session', value: 'cookie-refreshed' },
+                            ],
+                        },
+                    }),
+                    { status: 200, headers: { 'Content-Type': 'application/json' } }
                 )
-                .mockResolvedValueOnce(
-                    new Response(
-                        JSON.stringify({
-                            ok: true,
-                            schemaVersion: 1,
-                            jobId: 'lensa-wo-1',
-                            worker: 'lensa',
-                            task: 'wo',
-                            failbackRecommended: false,
-                            metrics: {
-                                itemsExtracted: 1,
-                                pagesFetched: 18,
-                                bytesDownloaded: 42000,
-                                durationMs: 1200,
-                                concurrencyInitial: 12,
-                                concurrencyPeak: 16,
-                                concurrencyFinal: 16,
-                                peakRssMb: 24.5,
-                                errorsNonFatal: 0,
-                            },
-                            data: {
-                                headers: [winHeader],
-                                rejectedHeaders: [rejItem],
-                            },
-                        }),
-                        { status: 200, headers: { 'Content-Type': 'application/json' } }
-                    )
-                )
-        );
+            );
+        vi.stubGlobal('fetch', fetchMock);
 
         const rejectedOut: RejectedWOLensaItem[] = [];
         const fallbackFn = vi.fn();
@@ -88,9 +128,116 @@ describe('lensa-win-bridge', () => {
         expect(fallbackFn).not.toHaveBeenCalled();
         expect(headers).toEqual([winHeader]);
         expect(rejectedOut).toEqual([rejItem]);
+        expect(mockEnsureLensaCookies).toHaveBeenCalledWith('20950080', 'secret');
+        expect(mockSaveCachedLensaCookies).toHaveBeenCalledWith(
+            '20950080',
+            expect.arrayContaining([
+                expect.objectContaining({
+                    name: 'ui_laravel_session',
+                    value: 'cookie-refreshed',
+                }),
+            ])
+        );
+
+        const runBody = JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body));
+        expect(runBody.payload.cookies).toHaveLength(1);
+        expect(runBody.payload.password).toBeUndefined();
     });
 
-    it('executes Intech batch across Windows Hub with >10 AIMD peak concurrency and falls back cleanly on error', async () => {
+    it('normalizes WO details pemakaianId camelCase and refreshes cookies once when Windows reports LENSA_SESSION_EXPIRED', async () => {
+        mockEnsureLensaCookies
+            .mockResolvedValueOnce([{ name: 'ui_laravel_session', value: 'stale' }])
+            .mockResolvedValueOnce([{ name: 'ui_laravel_session', value: 'fresh' }]);
+
+        const fetchMock = vi
+            .fn()
+            .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true }), { status: 200 }))
+            .mockResolvedValueOnce(
+                new Response(
+                    JSON.stringify({
+                        ok: false,
+                        schemaVersion: 1,
+                        jobId: 'lensa-wo-det-1',
+                        worker: 'lensa',
+                        task: 'wo',
+                        failbackRecommended: true,
+                        errorCode: 'LENSA_SESSION_EXPIRED',
+                        errorMessage: 'Cookie kedaluwarsa',
+                        metrics: {
+                            itemsExtracted: 0,
+                            pagesFetched: 1,
+                            bytesDownloaded: 0,
+                            durationMs: 200,
+                            concurrencyInitial: 1,
+                            concurrencyPeak: 1,
+                            concurrencyFinal: 1,
+                            peakRssMb: 12,
+                            errorsNonFatal: 0,
+                        },
+                        data: null,
+                    }),
+                    { status: 502 }
+                )
+            )
+            .mockResolvedValueOnce(
+                new Response(
+                    JSON.stringify({
+                        ok: true,
+                        schemaVersion: 1,
+                        jobId: 'lensa-wo-det-2',
+                        worker: 'lensa',
+                        task: 'wo',
+                        failbackRecommended: false,
+                        metrics: {
+                            itemsExtracted: 1,
+                            pagesFetched: 1,
+                            bytesDownloaded: 2048,
+                            durationMs: 300,
+                            concurrencyInitial: 16,
+                            concurrencyPeak: 16,
+                            concurrencyFinal: 16,
+                            peakRssMb: 18,
+                            errorsNonFatal: 0,
+                        },
+                        data: {
+                            details: [
+                                {
+                                    header_id: 1,
+                                    pemakaian_id: '55501',
+                                    materials: [{ 'ID MATERIAL': 'MAT-1' }],
+                                },
+                            ],
+                        },
+                    }),
+                    { status: 200 }
+                )
+            );
+        vi.stubGlobal('fetch', fetchMock);
+
+        const fallbackFn = vi.fn();
+        const details = await runWoDetailsWithWinFallback(
+            {
+                headersToSync: [{ id: 1, pemakaian_id: '55501', type: 'assurance' }],
+                customUsername: '20950080',
+                customPassword: 'secret',
+            },
+            fallbackFn
+        );
+
+        expect(fallbackFn).not.toHaveBeenCalled();
+        expect(details).toHaveLength(1);
+        expect(mockClearCachedLensaCookies).toHaveBeenCalledWith('20950080');
+        expect(mockEnsureLensaCookies).toHaveBeenNthCalledWith(2, '20950080', 'secret', {
+            forceRefresh: true,
+        });
+        const retryBody = JSON.parse(String(fetchMock.mock.calls[2]?.[1]?.body));
+        expect(retryBody.payload.targets).toEqual([
+            { id: 1, pemakaianId: '55501', type: 'assurance' },
+        ]);
+        expect(retryBody.payload.cookies[0].value).toBe('fresh');
+    });
+
+    it('executes Intech batch using MTMS-authenticated candidate cookies and falls back cleanly on error', async () => {
         const fetchMock = vi
             .fn()
             .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true }), { status: 200 }))
@@ -156,6 +303,11 @@ describe('lensa-win-bridge', () => {
             ],
             user: '20950080',
         });
+
+        const intechReqBody = JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body));
+        expect(intechReqBody.payload.cookies).toHaveLength(1);
+        expect(intechReqBody.payload.candidates).toBeUndefined();
+        expect(intechReqBody.payload.password).toBeUndefined();
 
         // Simulasikan Windows Hub gagal -> otomatis fallback ke Playwright
         vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('ETIMEDOUT')));

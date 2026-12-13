@@ -356,6 +356,169 @@ export interface LensaResponse {
     pagination?: { current_page?: number; last_page?: number; per_page?: number; total?: number };
 }
 
+export interface LensaCookieEntry {
+    name: string;
+    value: string;
+    domain?: string;
+    path?: string;
+    expires?: number;
+    httpOnly?: boolean;
+    secure?: boolean;
+    sameSite?: 'Strict' | 'Lax' | 'None';
+}
+
+export async function getCachedLensaCookies(username: string): Promise<LensaCookieEntry[] | null> {
+    const clean = username.trim();
+    if (!clean) return null;
+    try {
+        const raw = await redis.get(`lensa_session:${clean}`);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw) as unknown;
+        if (!Array.isArray(parsed) || parsed.length === 0) return null;
+        return parsed.filter(
+            (c): c is LensaCookieEntry =>
+                Boolean(c && typeof c === 'object' && 'name' in c && 'value' in c)
+        );
+    } catch {
+        return null;
+    }
+}
+
+export async function saveCachedLensaCookies(
+    username: string,
+    cookies: LensaCookieEntry[]
+): Promise<void> {
+    const clean = username.trim();
+    if (!clean || cookies.length === 0) return;
+    await redis
+        .set(`lensa_session:${clean}`, JSON.stringify(cookies), 'EX', SESSION_TTL)
+        .catch(() => {});
+}
+
+export async function clearCachedLensaCookies(username: string): Promise<void> {
+    const clean = username.trim();
+    if (!clean) return;
+    await redis.del(`lensa_session:${clean}`).catch(() => {});
+}
+
+export function mergeRefreshedLensaCookies(
+    original: LensaCookieEntry[],
+    updates?: Array<{ name: string; value: string; domain?: string; path?: string }>
+): LensaCookieEntry[] {
+    if (!updates || updates.length === 0) return original;
+    const byName = new Map(original.map((c) => [c.name, c]));
+    for (const u of updates) {
+        if (!u.name) continue;
+        const prev = byName.get(u.name);
+        byName.set(u.name, {
+            name: u.name,
+            value: u.value,
+            domain: u.domain ?? prev?.domain ?? 'lensa-inventory.telkomakses.co.id',
+            path: u.path ?? prev?.path ?? '/',
+            expires: prev?.expires ?? -1,
+            httpOnly: prev?.httpOnly ?? false,
+            secure: prev?.secure ?? true,
+            sameSite: prev?.sameSite ?? 'Lax',
+        });
+    }
+    return Array.from(byName.values());
+}
+
+async function loginLensaViaContext(
+    page: Page,
+    context: Awaited<ReturnType<Browser['newContext']>>,
+    sessionKey: string,
+    username: string,
+    password: string
+): Promise<LensaCookieEntry[]> {
+    await page.goto(`${LENSA_URL}/login`, {
+        waitUntil: 'domcontentloaded',
+        timeout: 30000,
+    });
+    await page
+        .waitForSelector('input[type="text"], input[name="username"]', {
+            timeout: 15000,
+        })
+        .catch(() => null);
+    await page.fill('input[type="text"], input[name="username"]', username);
+    await page.fill('input[type="password"], input[name="password"]', password);
+    await page.click('button[type="submit"]');
+    await page.waitForURL('**/dashboard**', { timeout: 15000 }).catch(() => null);
+
+    if (page.url().includes('login')) {
+        throw new Error('Gagal login ke sistem Lensa (masih tertahan di halaman login).');
+    }
+
+    const freshCookies = (await context.cookies()) as LensaCookieEntry[];
+    await redis.set(sessionKey, JSON.stringify(freshCookies), 'EX', SESSION_TTL);
+    return freshCookies;
+}
+
+/**
+ * Memastikan cookie sesi Lensa untuk `username` tersedia di Redis.
+ * Jika belum ada atau `forceRefresh=true`, MTMS login satu kali (single-flight lock per NIK)
+ * via Playwright headless lalu menutup context sementara tersebut tanpa menahannya di RAM.
+ */
+export async function ensureLensaSessionCookies(
+    username: string,
+    password: string,
+    options?: { forceRefresh?: boolean }
+): Promise<LensaCookieEntry[]> {
+    const cleanUser = username.trim();
+    if (!cleanUser || !password) {
+        throw new Error('Username dan password Lensa wajib diisi untuk autentikasi.');
+    }
+
+    if (!options?.forceRefresh) {
+        const cached = await getCachedLensaCookies(cleanUser);
+        if (cached && cached.length > 0) {
+            return cached;
+        }
+    } else {
+        await clearCachedLensaCookies(cleanUser);
+    }
+
+    const sessionKey = `lensa_session:${cleanUser}`;
+    const activeLock = loginLocks.get(cleanUser);
+    if (activeLock) {
+        try {
+            await activeLock;
+            const fresh = await getCachedLensaCookies(cleanUser);
+            if (fresh && fresh.length > 0) {
+                return fresh;
+            }
+        } catch {
+            // Jika login paralel sebelumnya gagal, coba lagi di bawah
+        }
+    }
+
+    const executeLogin = (async () => {
+        acquireBrowserLease();
+        let context: Awaited<ReturnType<Browser['newContext']>> | null = null;
+        try {
+            const browser = await getBrowserInstance();
+            context = await browser.newContext();
+            const page = await context.newPage();
+            await loginLensaViaContext(page, context, sessionKey, cleanUser, password);
+        } finally {
+            if (context) {
+                await context.close().catch(() => {});
+            }
+            releaseBrowserLease();
+            loginLocks.delete(cleanUser);
+        }
+    })();
+
+    loginLocks.set(cleanUser, executeLogin);
+    await executeLogin;
+
+    const cookies = await getCachedLensaCookies(cleanUser);
+    if (!cookies || cookies.length === 0) {
+        throw new Error(`Cookie sesi Lensa untuk ${cleanUser} kosong setelah login.`);
+    }
+    return cookies;
+}
+
 export async function setupContext(username: string, password: string) {
     acquireBrowserLease();
     let leaseReleased = false;
@@ -442,33 +605,7 @@ export async function setupContext(username: string, password: string) {
                 }
 
                 try {
-                    await activePage.goto(`${LENSA_URL}/login`, {
-                        waitUntil: 'domcontentloaded',
-                        timeout: 30000,
-                    });
-                    await activePage
-                        .waitForSelector('input[type="text"], input[name="username"]', {
-                            timeout: 15000,
-                        })
-                        .catch(() => null);
-                    await activePage.fill('input[type="text"], input[name="username"]', username);
-                    await activePage.fill(
-                        'input[type="password"], input[name="password"]',
-                        password
-                    );
-                    await activePage.click('button[type="submit"]');
-                    await activePage
-                        .waitForURL('**/dashboard**', { timeout: 15000 })
-                        .catch(() => null);
-
-                    if (activePage.url().includes('login')) {
-                        throw new Error(
-                            'Gagal login ke sistem Lensa (masih tertahan di halaman login).'
-                        );
-                    }
-
-                    const freshCookies = await context.cookies();
-                    await redis.set(sessionKey, JSON.stringify(freshCookies), 'EX', SESSION_TTL);
+                    await loginLensaViaContext(activePage, context, sessionKey, username, password);
                 } finally {
                     if (shouldCloseActivePage) {
                         await activePage.close().catch(() => {});

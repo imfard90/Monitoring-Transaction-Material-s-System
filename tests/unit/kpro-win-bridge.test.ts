@@ -132,4 +132,58 @@ describe('kpro-win-bridge', () => {
         expect(res).toBeNull();
         expect(mockCreateImportJob).not.toHaveBeenCalled();
     });
+
+    it('returns null and triggers failback when Windows Hub returns incomplete witel/psb targets (e.g. 1 of 2)', async () => {
+        const fetchMock = vi
+            .fn()
+            .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true }), { status: 200 }))
+            .mockResolvedValueOnce(
+                new Response(
+                    JSON.stringify({
+                        ok: true,
+                        schemaVersion: 1,
+                        jobId: 'kpro-partial',
+                        worker: 'kpro',
+                        task: 'sync',
+                        failbackRecommended: false,
+                        metrics: {
+                            itemsExtracted: 1,
+                            pagesFetched: 2,
+                            bytesDownloaded: 1024,
+                            durationMs: 400,
+                            concurrencyInitial: 2,
+                            concurrencyPeak: 2,
+                            concurrencyFinal: 2,
+                            peakRssMb: 18,
+                            errorsNonFatal: 0,
+                        },
+                        data: {
+                            targets: [
+                                {
+                                    witel: 'SURAMADU',
+                                    psbType: 'PDA',
+                                    fileName: 'kpro_SURAMADU_PDA.html',
+                                    fileSize: 1024,
+                                    totalRows: 1,
+                                    headers: ['WONUM', 'STATUS'],
+                                    rawRecords: [{ WONUM: 'WO2', STATUS: 'COMPWORK' }],
+                                },
+                            ],
+                        },
+                    }),
+                    { status: 200 }
+                )
+            );
+        vi.stubGlobal('fetch', fetchMock);
+
+        const res = await tryExecuteKproSyncViaWindows({
+            witels: ['SURAMADU'],
+            psbTypes: ['CREATE', 'PDA'],
+            startStr: '2026-12-10',
+            endStr: '2026-12-12',
+        });
+
+        expect(res).toBeNull();
+        expect(mockCreateImportJob).not.toHaveBeenCalled();
+    });
 });

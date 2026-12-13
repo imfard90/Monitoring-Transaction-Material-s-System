@@ -167,6 +167,18 @@ export async function tryExecuteKproSyncViaWindows(params: {
         }
     }
 
+    const expectedKeys = new Set(targets.map((t) => `${t.witel}::${t.psbType}`));
+    const receivedKeys = new Set(
+        (env.data.targets ?? []).map((t) => `${t.witel}::${t.psbType}`)
+    );
+    const missingKeys = Array.from(expectedKeys).filter((key) => !receivedKeys.has(key));
+    if (missingKeys.length > 0) {
+        kproLogger.warn(
+            `[WIN-SYNC][KPRO] Hasil Windows Hub tidak lengkap (${receivedKeys.size}/${expectedKeys.size}, hilang: ${missingKeys.join(', ')}). Otomatis failback ke worker existing.`
+        );
+        return null;
+    }
+
     const refreshedCookies = mergeRefreshedCookies(cookies, env.data.updatedCookies);
     await saveCachedKproCookies(refreshedCookies);
 
