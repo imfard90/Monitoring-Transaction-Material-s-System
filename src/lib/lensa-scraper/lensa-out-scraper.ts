@@ -2,6 +2,7 @@ import { format } from 'date-fns';
 import { actionLogger } from '@/lib/logger';
 import { isMasterWarehouse } from '@/lib/warehouse-helper';
 import { redis } from '../redis';
+import { isLensaAuthError } from './lensa-auth-guard';
 import {
     asyncPool,
     fetchPageJSON,
@@ -347,6 +348,9 @@ export async function scrapeLensaDetails(
                     materials,
                 };
             } catch (err) {
+                if (isLensaAuthError(err)) {
+                    throw err;
+                }
                 actionLogger.error(
                     `Failed to scrape detail for reservation_id ${header.reservation_id}:`,
                     err instanceof Error ? err : new Error(String(err))
@@ -402,6 +406,7 @@ export async function scrapeReservation(
         await safeGoto(detailUrl);
 
         if (page.url().includes('login')) {
+            await redis.del(sessionKey);
             await performLogin(page);
             await safeGoto(detailUrl);
             if (page.url().includes('login')) {

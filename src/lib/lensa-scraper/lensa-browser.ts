@@ -7,6 +7,20 @@ import {
     type WorkerBrowserSnapshot,
 } from '@/lib/workers/worker-client';
 import { redis } from '../redis';
+import {
+    assertCanAttemptLensaLogin,
+    classifyLensaLoginFailure,
+    clearLensaAuthGuards,
+    computeLensaCredentialDigest,
+    isLensaAccountLockedError,
+    isLensaAuthError,
+    LENSA_SESSION_KEY_PREFIX,
+    LensaAuthError,
+    recordLensaAuthFailure,
+    recordLensaAuthSuccess,
+} from './lensa-auth-guard';
+
+export { clearLensaAuthGuards, isLensaAccountLockedError, isLensaAuthError, LensaAuthError };
 
 let globalBrowser: Browser | null = null;
 let globalServer: BrowserServer | null = null;
@@ -343,8 +357,13 @@ export const LENSA_URL = (process.env.LENSA_URL || '').replace(/\/+$/, '');
 const SESSION_TTL = 60 * 60 * 2;
 const MAX_RETRIES = 3;
 
+interface ActiveLoginLock {
+    digest: string;
+    promise: Promise<void>;
+}
+
 // Mutex in-memory untuk mencegah session stampede (multiple concurrent login form submissions)
-const loginLocks = new Map<string, Promise<void>>();
+const loginLocks = new Map<string, ActiveLoginLock>();
 
 export type LensaPage = Page;
 export type LensaPerformLogin = (targetPage?: Page) => Promise<void>;
@@ -369,9 +388,9 @@ export interface LensaCookieEntry {
 
 export async function getCachedLensaCookies(username: string): Promise<LensaCookieEntry[] | null> {
     const clean = username.trim();
-    if (!clean) return null;
+    if (!clean || typeof (redis as { get?: unknown })?.get !== 'function') return null;
     try {
-        const raw = await redis.get(`lensa_session:${clean}`);
+        const raw = await redis.get(`${LENSA_SESSION_KEY_PREFIX}${clean}`);
         if (!raw) return null;
         const parsed = JSON.parse(raw) as unknown;
         if (!Array.isArray(parsed) || parsed.length === 0) return null;
@@ -389,16 +408,18 @@ export async function saveCachedLensaCookies(
     cookies: LensaCookieEntry[]
 ): Promise<void> {
     const clean = username.trim();
-    if (!clean || cookies.length === 0) return;
+    if (!clean || cookies.length === 0 || typeof (redis as { set?: unknown })?.set !== 'function') {
+        return;
+    }
     await redis
-        .set(`lensa_session:${clean}`, JSON.stringify(cookies), 'EX', SESSION_TTL)
+        .set(`${LENSA_SESSION_KEY_PREFIX}${clean}`, JSON.stringify(cookies), 'EX', SESSION_TTL)
         .catch(() => {});
 }
 
 export async function clearCachedLensaCookies(username: string): Promise<void> {
     const clean = username.trim();
-    if (!clean) return;
-    await redis.del(`lensa_session:${clean}`).catch(() => {});
+    if (!clean || typeof (redis as { del?: unknown })?.del !== 'function') return;
+    await redis.del(`${LENSA_SESSION_KEY_PREFIX}${clean}`).catch(() => {});
 }
 
 export function mergeRefreshedLensaCookies(
@@ -424,33 +445,148 @@ export function mergeRefreshedLensaCookies(
     return Array.from(byName.values());
 }
 
+async function extractLoginPageErrorText(page: Page): Promise<string> {
+    try {
+        return await page.evaluate(() => {
+            const selectors = [
+                '.swal2-html-container',
+                '#swal2-html-container',
+                '.alert-danger',
+                '.alert',
+                '.invalid-feedback',
+                '[role="alert"]',
+                '.text-danger',
+            ];
+            const chunks: string[] = [];
+            for (const sel of selectors) {
+                for (const el of Array.from(document.querySelectorAll(sel))) {
+                    const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+                    if (text && !chunks.includes(text)) {
+                        chunks.push(text);
+                    }
+                }
+            }
+            if (chunks.length > 0) {
+                return chunks.join(' | ').slice(0, 260);
+            }
+            const lines = (document.body?.innerText || '')
+                .split('\n')
+                .map((l) => l.trim())
+                .filter(Boolean);
+            const matched = lines.find((line) =>
+                /terkunci|locked|salah|invalid|tidak\s*(?:cocok|sesuai|benar|valid)|gagal|update di sso/i.test(
+                    line
+                )
+            );
+            return matched ? matched.slice(0, 260) : '';
+        });
+    } catch {
+        return '';
+    }
+}
+
 async function loginLensaViaContext(
     page: Page,
     context: Awaited<ReturnType<Browser['newContext']>>,
-    sessionKey: string,
+    _sessionKey: string,
     username: string,
     password: string
 ): Promise<LensaCookieEntry[]> {
-    await page.goto(`${LENSA_URL}/login`, {
+    const cleanUser = username.trim();
+    await assertCanAttemptLensaLogin(cleanUser, password);
+
+    const gotoResp = await page.goto(`${LENSA_URL}/login`, {
         waitUntil: 'domcontentloaded',
         timeout: 30000,
     });
-    await page
-        .waitForSelector('input[type="text"], input[name="username"]', {
-            timeout: 15000,
-        })
-        .catch(() => null);
-    await page.fill('input[type="text"], input[name="username"]', username);
-    await page.fill('input[type="password"], input[name="password"]', password);
-    await page.click('button[type="submit"]');
-    await page.waitForURL('**/dashboard**', { timeout: 15000 }).catch(() => null);
-
-    if (page.url().includes('login')) {
-        throw new Error('Gagal login ke sistem Lensa (masih tertahan di halaman login).');
+    if (gotoResp && gotoResp.status() >= 500) {
+        throw new LensaAuthError(
+            'LENSA_LOGIN_PAGE_ERROR',
+            cleanUser,
+            `Halaman login Lensa mengembalikan HTTP ${gotoResp.status()}.`
+        );
     }
 
+    if (!page.url().toLowerCase().includes('login')) {
+        const freshCookies = (await context.cookies()) as LensaCookieEntry[];
+        await saveCachedLensaCookies(cleanUser, freshCookies);
+        return freshCookies;
+    }
+
+    const userSelector = 'input[name="nik"], input[name="username"], input[type="text"]';
+    const passSelector = 'input[name="password"], input[type="password"]';
+    const hasForm = await page
+        .waitForSelector(userSelector, {
+            timeout: 15000,
+        })
+        .then(() => true)
+        .catch(() => false);
+
+    if (!hasForm) {
+        throw new LensaAuthError(
+            'LENSA_LOGIN_PAGE_ERROR',
+            cleanUser,
+            'Form login Lensa tidak ditemukan (halaman gagal dimuat).'
+        );
+    }
+
+    await page.fill(userSelector, cleanUser);
+    await page.fill(passSelector, password);
+
+    const postRespPromise = page
+        .waitForResponse(
+            (r) => r.request().method() === 'POST' && r.url().toLowerCase().includes('login'),
+            { timeout: 15000 }
+        )
+        .catch(() => null);
+
+    await page.click('button[type="submit"]');
+
+    await Promise.race([
+        page.waitForURL((u) => !u.pathname.toLowerCase().includes('login'), { timeout: 15000 }),
+        page.waitForSelector(
+            '.alert, .alert-danger, .invalid-feedback, .swal2-html-container, [role="alert"]',
+            { timeout: 15000 }
+        ),
+    ]).catch(() => null);
+    await page.waitForLoadState('domcontentloaded', { timeout: 5000 }).catch(() => null);
+
+    const postResp = await postRespPromise;
+    if (postResp && postResp.status() >= 500) {
+        throw new LensaAuthError(
+            'LENSA_LOGIN_PAGE_ERROR',
+            cleanUser,
+            `Server Lensa/SSO mengembalikan HTTP ${postResp.status()} saat submit login.`
+        );
+    }
+
+    if (page.url().toLowerCase().includes('login')) {
+        const detailText = await extractLoginPageErrorText(page);
+        const code = classifyLensaLoginFailure(detailText);
+        const message = detailText
+            ? code === 'LENSA_ACCOUNT_LOCKED'
+                ? `Akun Lensa [${cleanUser}] terkunci di SSO: ${detailText}`
+                : `Login Lensa [${cleanUser}] ditolak: ${detailText}`
+            : `Gagal login ke sistem Lensa [${cleanUser}] (masih tertahan di halaman login).`;
+
+        await recordLensaAuthFailure({
+            username: cleanUser,
+            password,
+            code,
+            message,
+        });
+
+        throw new LensaAuthError(
+            code,
+            cleanUser,
+            message,
+            computeLensaCredentialDigest(cleanUser, password)
+        );
+    }
+
+    await recordLensaAuthSuccess(cleanUser, password);
     const freshCookies = (await context.cookies()) as LensaCookieEntry[];
-    await redis.set(sessionKey, JSON.stringify(freshCookies), 'EX', SESSION_TTL);
+    await saveCachedLensaCookies(cleanUser, freshCookies);
     return freshCookies;
 }
 
@@ -466,8 +602,14 @@ export async function ensureLensaSessionCookies(
 ): Promise<LensaCookieEntry[]> {
     const cleanUser = username.trim();
     if (!cleanUser || !password) {
-        throw new Error('Username dan password Lensa wajib diisi untuk autentikasi.');
+        throw new LensaAuthError(
+            'LENSA_INVALID_CREDENTIALS',
+            cleanUser,
+            'Username dan password Lensa wajib diisi untuk autentikasi.'
+        );
     }
+
+    await assertCanAttemptLensaLogin(cleanUser, password);
 
     if (!options?.forceRefresh) {
         const cached = await getCachedLensaCookies(cleanUser);
@@ -478,18 +620,25 @@ export async function ensureLensaSessionCookies(
         await clearCachedLensaCookies(cleanUser);
     }
 
-    const sessionKey = `lensa_session:${cleanUser}`;
+    const myDigest = computeLensaCredentialDigest(cleanUser, password);
+    const sessionKey = `${LENSA_SESSION_KEY_PREFIX}${cleanUser}`;
     const activeLock = loginLocks.get(cleanUser);
     if (activeLock) {
         try {
-            await activeLock;
+            await activeLock.promise;
             const fresh = await getCachedLensaCookies(cleanUser);
             if (fresh && fresh.length > 0) {
                 return fresh;
             }
-        } catch {
-            // Jika login paralel sebelumnya gagal, coba lagi di bawah
+        } catch (lockErr) {
+            if (
+                isLensaAccountLockedError(lockErr) ||
+                (isLensaAuthError(lockErr) && activeLock.digest === myDigest)
+            ) {
+                throw lockErr;
+            }
         }
+        await assertCanAttemptLensaLogin(cleanUser, password);
     }
 
     const executeLogin = (async () => {
@@ -509,7 +658,7 @@ export async function ensureLensaSessionCookies(
         }
     })();
 
-    loginLocks.set(cleanUser, executeLogin);
+    loginLocks.set(cleanUser, { digest: myDigest, promise: executeLogin });
     await executeLogin;
 
     const cookies = await getCachedLensaCookies(cleanUser);
@@ -520,6 +669,9 @@ export async function ensureLensaSessionCookies(
 }
 
 export async function setupContext(username: string, password: string) {
+    const cleanUser = username.trim();
+    await assertCanAttemptLensaLogin(cleanUser, password);
+
     acquireBrowserLease();
     let leaseReleased = false;
     const releaseOnce = () => {
@@ -543,14 +695,13 @@ export async function setupContext(username: string, password: string) {
             }
         };
 
-        const sessionKey = `lensa_session:${username}`;
-        const cachedCookies = await redis.get(sessionKey);
+        const sessionKey = `${LENSA_SESSION_KEY_PREFIX}${cleanUser}`;
+        const cachedCookies = await getCachedLensaCookies(cleanUser);
         let isAuthenticated = false;
 
-        if (cachedCookies) {
+        if (cachedCookies && cachedCookies.length > 0) {
             try {
-                const cookies = JSON.parse(cachedCookies);
-                await context.addCookies(cookies);
+                await context.addCookies(cachedCookies);
                 isAuthenticated = true;
             } catch (_parseErr) {
                 isAuthenticated = false;
@@ -574,21 +725,29 @@ export async function setupContext(username: string, password: string) {
             }
         };
 
+        const myDigest = computeLensaCredentialDigest(cleanUser, password);
         const performLogin: LensaPerformLogin = async (targetPage?: Page) => {
             // Cek apakah login untuk username ini sedang berjalan oleh worker lain
-            const activeLock = loginLocks.get(username);
+            const activeLock = loginLocks.get(cleanUser);
             if (activeLock) {
                 try {
-                    await activeLock;
-                    const freshCookies = await redis.get(sessionKey);
-                    if (freshCookies) {
-                        await context.addCookies(JSON.parse(freshCookies));
+                    await activeLock.promise;
+                    const freshCookies = await getCachedLensaCookies(cleanUser);
+                    if (freshCookies && freshCookies.length > 0) {
+                        await context.addCookies(freshCookies);
                         return;
                     }
-                } catch (_lockErr) {
-                    // Jika login sebelumnya gagal, coba lagi secara mandiri
+                } catch (lockErr) {
+                    if (
+                        isLensaAccountLockedError(lockErr) ||
+                        (isLensaAuthError(lockErr) && activeLock.digest === myDigest)
+                    ) {
+                        throw lockErr;
+                    }
                 }
             }
+
+            await assertCanAttemptLensaLogin(cleanUser, password);
 
             const executeLogin = (async () => {
                 let activePage: Page;
@@ -605,16 +764,16 @@ export async function setupContext(username: string, password: string) {
                 }
 
                 try {
-                    await loginLensaViaContext(activePage, context, sessionKey, username, password);
+                    await loginLensaViaContext(activePage, context, sessionKey, cleanUser, password);
                 } finally {
                     if (shouldCloseActivePage) {
                         await activePage.close().catch(() => {});
                     }
-                    loginLocks.delete(username);
+                    loginLocks.delete(cleanUser);
                 }
             })();
 
-            loginLocks.set(username, executeLogin);
+            loginLocks.set(cleanUser, { digest: myDigest, promise: executeLogin });
             await executeLogin;
         };
 
@@ -622,7 +781,7 @@ export async function setupContext(username: string, password: string) {
             try {
                 await performLogin(page);
             } catch (loginErr) {
-                await redis.del(sessionKey).catch(() => {});
+                await clearCachedLensaCookies(cleanUser);
                 await context.close().catch(() => {});
                 throw loginErr;
             }
@@ -668,6 +827,7 @@ export async function fetchPageJSON(
     performLogin: LensaPerformLogin,
     safeGoto: LensaSafeGoto
 ): Promise<LensaResponse> {
+    let sessionRefreshed = false;
     for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
         try {
             // 1. Eksekusi cepat melalui context.request (APIRequestContext)
@@ -687,11 +847,21 @@ export async function fetchPageJSON(
                 status === 401 ||
                 status === 403 ||
                 text.includes('name="username"') ||
+                text.includes('name="nik"') ||
+                text.includes('/post-alista-login') ||
                 (text.includes('<html') && text.includes('login'));
 
             if (isLoginRedirect) {
+                if (sessionRefreshed) {
+                    throw new LensaAuthError(
+                        'LENSA_AUTH_COOLDOWN',
+                        '',
+                        `Sesi Lensa masih ditolak setelah relogin pada ${url}.`
+                    );
+                }
+                sessionRefreshed = true;
                 actionLogger.warn(
-                    `[fetchPageJSON] Sesi expired terdeteksi pada ${url} (status: ${status}), relogin ulang...`
+                    `[fetchPageJSON] Sesi expired terdeteksi pada ${url} (status: ${status}), relogin ulang 1x...`
                 );
                 await performLogin(page);
                 await page.waitForTimeout(1000 * attempt);
@@ -716,6 +886,9 @@ export async function fetchPageJSON(
                 );
             }
         } catch (err) {
+            if (isLensaAuthError(err)) {
+                throw err;
+            }
             actionLogger.info(
                 `[fetchPageJSON] Request error attempt ${attempt}/${MAX_RETRIES} for ${url}: ${
                     err instanceof Error ? err.message : String(err)
@@ -739,6 +912,9 @@ export async function fetchPageJSON(
                     const parsed = JSON.parse(body || '{}') as LensaResponse;
                     return parsed;
                 } catch (fallbackErr) {
+                    if (isLensaAuthError(fallbackErr)) {
+                        throw fallbackErr;
+                    }
                     actionLogger.error(
                         `Max retries (${MAX_RETRIES}) reached for ${url}. — ${
                             fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr)

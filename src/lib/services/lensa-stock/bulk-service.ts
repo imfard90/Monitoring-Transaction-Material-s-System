@@ -12,6 +12,10 @@ import { sql } from 'kysely';
 import type { BrowserContext } from 'playwright';
 import { db } from '@/lib/db/db';
 import {
+    isLensaAccountLockedError,
+    isLensaAuthError,
+} from '@/lib/lensa-scraper/lensa-auth-guard';
+import {
     runIntechBatchWithWinFallback,
     scrapeStockTeknisiOnPage,
     setupContext,
@@ -249,8 +253,16 @@ async function scrapeWarehouseWorkerPlaywright(
     let performLogin: ((targetPage?: any) => Promise<void>) | null = null;
     let sessionKey: string | null = null;
 
+    const lockedUsernames = new Set<string>();
     for (let cIdx = 0; cIdx < candidates.length; cIdx++) {
         const creds = candidates[cIdx];
+        const cleanUser = creds.username.trim();
+        if (lockedUsernames.has(cleanUser)) {
+            actionLogger.warn(
+                `[BulkScrape][${warehouseName}] Melewati kandidat ${creds.source.toUpperCase()} (${creds.username}) karena username tersebut dilaporkan terkunci.`
+            );
+            continue;
+        }
         try {
             const setup = await setupContext(creds.username, creds.password);
             context = setup.context;
@@ -271,6 +283,9 @@ async function scrapeWarehouseWorkerPlaywright(
             if (context) {
                 await context.close().catch(() => {});
                 context = null;
+            }
+            if (isLensaAccountLockedError(setupErr)) {
+                lockedUsernames.add(cleanUser);
             }
             const isLast = cIdx === candidates.length - 1;
             actionLogger.warn(
@@ -342,6 +357,9 @@ async function scrapeWarehouseWorkerPlaywright(
                             warehouseName,
                         };
                     } catch (err) {
+                        if (isLensaAuthError(err)) {
+                            throw err;
+                        }
                         lastError = err instanceof Error ? err : new Error(String(err));
                         actionLogger.warn(
                             `[BulkScrape] Gagal NIK ${tech.nik} (${warehouseName}) attempt ${attempt}/2: ${lastError.message}`

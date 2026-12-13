@@ -8,6 +8,10 @@ import {
     type WinSyncWorkerEnvelope,
 } from '@/lib/workers/win-sync-bridge-client';
 import {
+    isLensaAccountLockedError,
+    isLensaAuthError,
+} from './lensa-auth-guard';
+import {
     clearCachedLensaCookies,
     ensureLensaSessionCookies,
     type LensaCookieEntry,
@@ -109,7 +113,21 @@ async function dispatchLensaJobWithMtmsSession<TData>(params: {
             },
         });
 
-    let activeCookies = await ensureLensaSessionCookies(params.creds.username, params.creds.password);
+    let activeCookies: LensaCookieEntry[];
+    try {
+        activeCookies = await ensureLensaSessionCookies(
+            params.creds.username,
+            params.creds.password
+        );
+    } catch (authErr) {
+        if (isLensaAuthError(authErr)) {
+            // Autentikasi Lensa gagal di Playwright MTMS sendiri: jangan failback ke Playwright ulang
+            // untuk mencoba password yang sama (mencegah 2x-3x strike lockout di SSO).
+            throw new WinSyncBridgeError(authErr.code, authErr.message, false);
+        }
+        throw authErr;
+    }
+
     let env: WinSyncWorkerEnvelope<TData & WinCookieResponseShape>;
 
     try {
@@ -120,11 +138,18 @@ async function dispatchLensaJobWithMtmsSession<TData>(params: {
                 `[WIN-SYNC][Lensa] Cookie sesi ${params.creds.username} kedaluwarsa di Windows Hub; me-refresh via MTMS Playwright...`
             );
             await clearCachedLensaCookies(params.creds.username);
-            activeCookies = await ensureLensaSessionCookies(
-                params.creds.username,
-                params.creds.password,
-                { forceRefresh: true }
-            );
+            try {
+                activeCookies = await ensureLensaSessionCookies(
+                    params.creds.username,
+                    params.creds.password,
+                    { forceRefresh: true }
+                );
+            } catch (authErr) {
+                if (isLensaAuthError(authErr)) {
+                    throw new WinSyncBridgeError(authErr.code, authErr.message, false);
+                }
+                throw authErr;
+            }
             env = await sendWithCookies(activeCookies);
         } else {
             throw err;
@@ -514,7 +539,15 @@ export async function runIntechBatchWithWinFallback<T>(
         label: `Intech-Batch[${params.warehouseName}](niks=${params.niks.length})`,
         winFn: async () => {
             let lastAuthErr: Error | null = null;
+            const lockedUsernames = new Set<string>();
             for (const cand of params.candidates) {
+                const cleanUser = cand.username.trim();
+                if (lockedUsernames.has(cleanUser)) {
+                    actionLogger.warn(
+                        `[WIN-SYNC][Intech-Batch][${params.warehouseName}] Melewati kandidat ${cand.username} (${cand.source || 'pic'}) karena username tersebut terkunci.`
+                    );
+                    continue;
+                }
                 try {
                     const res = await dispatchLensaJobWithMtmsSession<{
                         usedUsername?: string | null;
@@ -533,19 +566,40 @@ export async function runIntechBatchWithWinFallback<T>(
                     );
                     return { result: mapped, metrics: res.metrics };
                 } catch (err) {
-                    lastAuthErr = err instanceof Error ? err : new Error(String(err));
+                    const normalized = err instanceof Error ? err : new Error(String(err));
+                    const isCredOrSessionErr =
+                        isLensaAuthError(err) ||
+                        (err instanceof WinSyncBridgeError &&
+                            (!err.failbackRecommended ||
+                                err.code === 'LENSA_SESSION_EXPIRED' ||
+                                err.code === 'LENSA_LOGIN_FAILED' ||
+                                err.code === 'LENSA_INVALID_CREDENTIALS' ||
+                                err.code === 'LENSA_ACCOUNT_LOCKED' ||
+                                err.code === 'LENSA_AUTH_COOLDOWN'));
+
+                    if (!isCredOrSessionErr) {
+                        throw normalized;
+                    }
+
+                    lastAuthErr = normalized;
+                    if (isLensaAccountLockedError(err)) {
+                        lockedUsernames.add(cleanUser);
+                    }
                     actionLogger.warn(
                         `[WIN-SYNC][Intech-Batch][${params.warehouseName}] Kandidat ${cand.username} (${cand.source || 'pic'}) gagal (${lastAuthErr.message}); mencoba kandidat berikutnya...`
                     );
                 }
             }
-            throw (
-                lastAuthErr ||
-                new WinSyncBridgeError(
-                    'LENSA_LOGIN_FAILED',
+            if (lastAuthErr instanceof WinSyncBridgeError) {
+                throw lastAuthErr;
+            }
+            const errCode = isLensaAuthError(lastAuthErr) ? lastAuthErr.code : 'LENSA_LOGIN_FAILED';
+            const shouldFailback = !isLensaAuthError(lastAuthErr);
+            throw new WinSyncBridgeError(
+                errCode,
+                lastAuthErr?.message ||
                     `Seluruh kandidat Lensa untuk ${params.warehouseName} gagal autentikasi.`,
-                    true
-                )
+                shouldFailback
             );
         },
         fallbackFn,

@@ -73,6 +73,8 @@ export interface LensaAccount {
     username: string;
     /** AES-encrypted password; decrypt via `decryptLensaPassword`. */
     password: string;
+    /** ISO timestamp when credentials were last saved in user profile. */
+    updated_at?: string;
 }
 
 export interface AuthUser {

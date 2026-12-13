@@ -3,6 +3,7 @@ import { actionLogger } from '@/lib/logger';
 import { isMasterWarehouse } from '@/lib/warehouse-helper';
 import { redis } from '../redis';
 import { parseBapbPdfBuffer } from './bapb-pdf-parser';
+import { isLensaAuthError } from './lensa-auth-guard';
 import {
     asyncPool,
     fetchPageJSON,
@@ -340,6 +341,9 @@ export async function scrapeWOLensaHeadersByNik(
 
                     success = true;
                 } catch (err) {
+                    if (isLensaAuthError(err)) {
+                        throw err;
+                    }
                     actionLogger.warn(
                         `[WO-NIK][Attempt ${attempt}/${retryLimit}] Gagal scrape NIK ${nik}: ${
                             err instanceof Error ? err.message : String(err)
@@ -438,6 +442,9 @@ export async function searchSingleWOLensaHeader(
             wo_number: target.wo_number?.toString().trim() || null,
         };
     } catch (error) {
+        if (isLensaAuthError(error)) {
+            throw error;
+        }
         actionLogger.error(
             `[searchSingleWOLensaHeader] Error searching header for '${cleanQuery}':`,
             error instanceof Error ? error : new Error(String(error))
@@ -539,6 +546,9 @@ export async function scrapeMissingWOGiHeaders(
                     wo_number: woNumber,
                 });
             } catch (err) {
+                if (isLensaAuthError(err)) {
+                    throw err;
+                }
                 actionLogger.warn(
                     `[scrapeMissingWOGiHeaders] Gagal cek GI WO ${cleanWo} (pemakaian_id=${itemTarget.pemakaian_id}):`,
                     {
@@ -622,6 +632,9 @@ export async function scrapeWOLensaDetails(
                 }
             }
         } catch (pdfErr) {
+            if (isLensaAuthError(pdfErr)) {
+                throw pdfErr;
+            }
             actionLogger.warn(`BAPB PDF fallback failed for pemakaian_id ${header.pemakaian_id}`, {
                 error: pdfErr instanceof Error ? pdfErr.message : String(pdfErr),
             });
@@ -699,6 +712,9 @@ export async function scrapeWOLensaDetails(
 
                     materials = tablesData.find((t) => t.type === 'materials')?.data || [];
                 } catch (_err) {
+                    if (isLensaAuthError(_err)) {
+                        throw _err;
+                    }
                     htmlScrapeFailed = true;
                 }
 
@@ -716,6 +732,9 @@ export async function scrapeWOLensaDetails(
                     materials,
                 };
             } catch (err) {
+                if (isLensaAuthError(err)) {
+                    throw err;
+                }
                 actionLogger.error(
                     `Failed to scrape detail for pemakaian_id ${header.pemakaian_id}:`,
                     err instanceof Error ? err : new Error(String(err))

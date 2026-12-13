@@ -27,6 +27,94 @@ export interface ResolveLensaCandidatesParams {
     includeSystemFallback?: boolean;
 }
 
+function parseUpdatedAtMs(raw: string | null | undefined): number {
+    if (!raw) return 0;
+    const ms = Date.parse(raw);
+    return Number.isFinite(ms) ? ms : 0;
+}
+
+/**
+ * Kolektor kandidat kredensial Lensa:
+ * - Menduplikasi berdasarkan pasangan `(username, password)`, bukan username saja.
+ *   Jika PIC 1 dan PIC 2 memakai username Lensa yang sama dengan password berbeda
+ *   (mis. salah satu baru update password), keduanya tetap masuk daftar failback.
+ * - Jika ada beberapa kandidat dengan username yang sama dan memiliki timestamp `updated_at`,
+ *   kandidat yang paling baru diperbarui diprioritaskan pada slot username tersebut.
+ */
+function createCandidateCollector() {
+    const seenCredentials = new Set<string>();
+    const entries: Array<{
+        index: number;
+        updatedAtMs: number;
+        candidate: LensaCredentialCandidate;
+    }> = [];
+
+    return {
+        add(
+            username: string | null | undefined,
+            encryptedPassword: string | null | undefined,
+            source: LensaCredentialCandidate['source'],
+            picNik?: string,
+            updatedAt?: string | null
+        ) {
+            const u = (username || '').trim();
+            if (!u || !encryptedPassword) return;
+
+            let password: string;
+            try {
+                password = decryptLensaPassword(encryptedPassword);
+            } catch (err) {
+                actionLogger.warn(
+                    `[LensaCredentials] Gagal mendekripsi password Lensa untuk ${source} (${u}${picNik ? ` - NIK: ${picNik}` : ''}):`,
+                    { error: err instanceof Error ? err.message : String(err) }
+                );
+                return;
+            }
+
+            if (!password) return;
+            const credKey = `${u}\0${password}`;
+            if (seenCredentials.has(credKey)) return;
+
+            seenCredentials.add(credKey);
+            const candidate: LensaCredentialCandidate = {
+                username: u,
+                password,
+                picNik: picNik ? picNik.trim() : undefined,
+                source,
+            };
+            entries.push({
+                index: entries.length,
+                updatedAtMs: parseUpdatedAtMs(updatedAt),
+                candidate,
+            });
+        },
+
+        toCandidates(): LensaCredentialCandidate[] {
+            const byUser = new Map<string, typeof entries>();
+            for (const entry of entries) {
+                const list = byUser.get(entry.candidate.username) || [];
+                list.push(entry);
+                byUser.set(entry.candidate.username, list);
+            }
+
+            const result: LensaCredentialCandidate[] = entries.map((e) => e.candidate);
+            for (const group of byUser.values()) {
+                if (group.length <= 1) continue;
+                const hasTimestamps = group.some((g) => g.updatedAtMs > 0);
+                if (!hasTimestamps) continue;
+                const slots = group.map((g) => g.index);
+                const sorted = [...group].sort(
+                    (a, b) => b.updatedAtMs - a.updatedAtMs || a.index - b.index
+                );
+                slots.forEach((slotIdx, pos) => {
+                    result[slotIdx] = sorted[pos].candidate;
+                });
+            }
+            return result;
+        },
+    };
+}
+
 /**
  * Mengambil seluruh gudang operasional beserta kandidat akun Lensa (PIC 1 lalu PIC 2).
  * Digunakan secara terpadu oleh seluruh batch scraping / cronjob:
@@ -73,44 +161,30 @@ export async function getActiveWarehousesWithLensaCandidates(options?: {
         const pic1Nik = w.pic_1 ? String(w.pic_1).trim() : null;
         const pic2Nik = w.pic_2 ? String(w.pic_2).trim() : null;
 
-        const candidates: LensaCredentialCandidate[] = [];
-        const seenUsernames = new Set<string>();
-
-        const addCandidate = (
-            userObj: (typeof usersWithLensa)[number] | undefined,
-            source: 'pic1' | 'pic2',
-            nik: string | null
-        ) => {
-            if (!userObj?.lensa_acount?.username || !userObj.lensa_acount.password) return;
-            const u = userObj.lensa_acount.username.trim();
-            if (!u || seenUsernames.has(u)) return;
-
-            try {
-                const pass = decryptLensaPassword(userObj.lensa_acount.password);
-                if (pass) {
-                    candidates.push({
-                        username: u,
-                        password: pass,
-                        picNik: nik || undefined,
-                        source,
-                    });
-                    seenUsernames.add(u);
-                }
-            } catch (err) {
-                actionLogger.warn(
-                    `[LensaCredentials] Gagal mendekripsi password Lensa untuk gudang ${w.name} (${source} - NIK: ${nik}):`,
-                    { error: err instanceof Error ? err.message : String(err) }
-                );
-            }
-        };
+        const collector = createCandidateCollector();
 
         if (pic1Nik) {
-            addCandidate(userByNik.get(pic1Nik), 'pic1', pic1Nik);
+            const u1 = userByNik.get(pic1Nik);
+            collector.add(
+                u1?.lensa_acount?.username,
+                u1?.lensa_acount?.password,
+                'pic1',
+                pic1Nik,
+                u1?.lensa_acount?.updated_at
+            );
         }
         if (pic2Nik) {
-            addCandidate(userByNik.get(pic2Nik), 'pic2', pic2Nik);
+            const u2 = userByNik.get(pic2Nik);
+            collector.add(
+                u2?.lensa_acount?.username,
+                u2?.lensa_acount?.password,
+                'pic2',
+                pic2Nik,
+                u2?.lensa_acount?.updated_at
+            );
         }
 
+        const candidates = collector.toCandidates();
         if (candidates.length > 0) {
             tasks.push({
                 warehouseId: w.id,
@@ -132,44 +206,14 @@ export async function getActiveWarehousesWithLensaCandidates(options?: {
 /**
  * Mengambil seluruh kandidat kredensial Lensa yang tersedia secara berurutan:
  * 1. PIC 1 gudang (prioritas utama)
- * 2. PIC 2 gudang (fallback jika PIC 1 gagal / belum terhubung)
+ * 2. PIC 2 gudang (fallback jika PIC 1 gagal / belum terhubung, termasuk jika username sama tapi password berbeda)
  * 3. User login (jika ada session/user)
  * 4. Akun Lensa aktif lainnya di sistem
  */
 export async function getWarehouseLensaCandidates(
     params: ResolveLensaCandidatesParams = {}
 ): Promise<LensaCredentialCandidate[]> {
-    const candidates: LensaCredentialCandidate[] = [];
-    const seenUsernames = new Set<string>();
-
-    const addCandidate = (
-        username: string | null | undefined,
-        encryptedPassword: string | null | undefined,
-        source: LensaCredentialCandidate['source'],
-        picNik?: string
-    ) => {
-        const u = (username || '').trim();
-        if (!u || !encryptedPassword) return;
-        if (seenUsernames.has(u)) return;
-
-        try {
-            const password = decryptLensaPassword(encryptedPassword);
-            if (password) {
-                candidates.push({
-                    username: u,
-                    password,
-                    picNik: picNik ? picNik.trim() : undefined,
-                    source,
-                });
-                seenUsernames.add(u);
-            }
-        } catch (err) {
-            actionLogger.warn(
-                `[LensaCredentials] Gagal mendekripsi password Lensa untuk ${source} (${u}${picNik ? ` - NIK: ${picNik}` : ''}):`,
-                { error: err instanceof Error ? err.message : String(err) }
-            );
-        }
-    };
+    const collector = createCandidateCollector();
 
     // 1 & 2: Cari master warehouse
     let targetWh: { id: number; name: string; pic_1: string | null; pic_2: string | null } | null =
@@ -210,15 +254,17 @@ export async function getWarehouseLensaCandidates(
                 .select([
                     sql<string | null>`lensa_acount->>'username'`.as('lensa_username'),
                     sql<string | null>`lensa_acount->>'password'`.as('lensa_password'),
+                    sql<string | null>`lensa_acount->>'updated_at'`.as('lensa_updated_at'),
                 ])
                 .where('nik', '=', targetWh.pic_1)
                 .executeTakeFirst();
             if (pic1User) {
-                addCandidate(
+                collector.add(
                     pic1User.lensa_username,
                     pic1User.lensa_password,
                     'pic1',
-                    targetWh.pic_1
+                    targetWh.pic_1,
+                    pic1User.lensa_updated_at
                 );
             }
         }
@@ -230,15 +276,17 @@ export async function getWarehouseLensaCandidates(
                 .select([
                     sql<string | null>`lensa_acount->>'username'`.as('lensa_username'),
                     sql<string | null>`lensa_acount->>'password'`.as('lensa_password'),
+                    sql<string | null>`lensa_acount->>'updated_at'`.as('lensa_updated_at'),
                 ])
                 .where('nik', '=', targetWh.pic_2)
                 .executeTakeFirst();
             if (pic2User) {
-                addCandidate(
+                collector.add(
                     pic2User.lensa_username,
                     pic2User.lensa_password,
                     'pic2',
-                    targetWh.pic_2
+                    targetWh.pic_2,
+                    pic2User.lensa_updated_at
                 );
             }
         }
@@ -251,16 +299,18 @@ export async function getWarehouseLensaCandidates(
             .select([
                 sql<string | null>`lensa_acount->>'username'`.as('lensa_username'),
                 sql<string | null>`lensa_acount->>'password'`.as('lensa_password'),
+                sql<string | null>`lensa_acount->>'updated_at'`.as('lensa_updated_at'),
                 'nik',
             ])
             .where('id', '=', params.userId)
             .executeTakeFirst();
         if (userObj) {
-            addCandidate(
+            collector.add(
                 userObj.lensa_username,
                 userObj.lensa_password,
                 'user',
-                userObj.nik || undefined
+                userObj.nik || undefined,
+                userObj.lensa_updated_at
             );
         }
     }
@@ -271,11 +321,18 @@ export async function getWarehouseLensaCandidates(
             .select([
                 sql<string | null>`lensa_acount->>'username'`.as('lensa_username'),
                 sql<string | null>`lensa_acount->>'password'`.as('lensa_password'),
+                sql<string | null>`lensa_acount->>'updated_at'`.as('lensa_updated_at'),
             ])
             .where('nik', '=', params.sessionNik)
             .executeTakeFirst();
         if (userObj) {
-            addCandidate(userObj.lensa_username, userObj.lensa_password, 'user', params.sessionNik);
+            collector.add(
+                userObj.lensa_username,
+                userObj.lensa_password,
+                'user',
+                params.sessionNik,
+                userObj.lensa_updated_at
+            );
         }
     }
 
@@ -286,6 +343,7 @@ export async function getWarehouseLensaCandidates(
             .select([
                 sql<string | null>`lensa_acount->>'username'`.as('lensa_username'),
                 sql<string | null>`lensa_acount->>'password'`.as('lensa_password'),
+                sql<string | null>`lensa_acount->>'updated_at'`.as('lensa_updated_at'),
                 'nik',
             ])
             .where('lensa_acount', 'is not', null)
@@ -294,29 +352,47 @@ export async function getWarehouseLensaCandidates(
             .execute();
 
         for (const u of anyUsers) {
-            addCandidate(u.lensa_username, u.lensa_password, 'system', u.nik || undefined);
+            collector.add(
+                u.lensa_username,
+                u.lensa_password,
+                'system',
+                u.nik || undefined,
+                u.lensa_updated_at
+            );
         }
     }
+
+    const candidates = collector.toCandidates();
 
     // 5: Environment variable fallback (jika ada)
     if (candidates.length === 0 && process.env.LENSA_USERNAME && process.env.LENSA_PASSWORD) {
         const u = process.env.LENSA_USERNAME.trim();
-        if (!seenUsernames.has(u)) {
-            candidates.push({
-                username: u,
-                password: process.env.LENSA_PASSWORD,
-                source: 'system',
-            });
-            seenUsernames.add(u);
-        }
+        candidates.push({
+            username: u,
+            password: process.env.LENSA_PASSWORD,
+            source: 'system',
+        });
     }
 
     return candidates;
 }
 
+function isLockedAuthFailure(errOrMsg: unknown): boolean {
+    if (errOrMsg && typeof errOrMsg === 'object' && 'code' in errOrMsg) {
+        if ((errOrMsg as { code?: unknown }).code === 'LENSA_ACCOUNT_LOCKED') {
+            return true;
+        }
+    }
+    const msg =
+        errOrMsg instanceof Error ? errOrMsg.message : typeof errOrMsg === 'string' ? errOrMsg : '';
+    return /terkunci|locked|terblokir/i.test(msg);
+}
+
 /**
  * Menjalankan operasi scraping Lensa dengan mencoba kandidat kredensial satu per satu.
  * Jika kandidat pertama (misal PIC 1) gagal login / error sesi, otomatis mencoba PIC 2, dst.
+ * Bila suatu username dilaporkan terkunci di SSO, kandidat berikutnya yang memakai username
+ * yang sama dilewati agar tidak memperpanjang/mengulang percobaan ke akun terkunci.
  */
 export async function executeWithLensaFallback<T>(
     candidates: LensaCredentialCandidate[],
@@ -330,9 +406,18 @@ export async function executeWithLensaFallback<T>(
     }
 
     let lastError: Error | null = null;
+    const lockedUsernames = new Set<string>();
 
     for (let i = 0; i < candidates.length; i++) {
         const creds = candidates[i];
+        const cleanUser = creds.username.trim();
+        if (lockedUsernames.has(cleanUser)) {
+            actionLogger.warn(
+                `[${contextLabel}] Melewati kandidat ${creds.source.toUpperCase()} (${creds.username}) karena username tersebut dilaporkan terkunci di SSO.`
+            );
+            continue;
+        }
+
         try {
             actionLogger.info(
                 `[${contextLabel}] Mencoba Lensa via ${creds.source.toUpperCase()} (${creds.username}${creds.picNik ? ` - NIK: ${creds.picNik}` : ''})...`
@@ -355,28 +440,45 @@ export async function executeWithLensaFallback<T>(
                     lower.includes('username') ||
                     lower.includes('tertahan') ||
                     lower.includes('terputus') ||
-                    lower.includes('unauthorized');
+                    lower.includes('unauthorized') ||
+                    lower.includes('terkunci') ||
+                    lower.includes('locked') ||
+                    lower.includes('salah') ||
+                    lower.includes('kredensial') ||
+                    lower.includes('credential') ||
+                    lower.includes('cooldown');
 
-                if (isAuthOrLoginError && i < candidates.length - 1) {
-                    const next = candidates[i + 1];
-                    actionLogger.warn(
-                        `[${contextLabel}] Akun ${creds.username} (${creds.source}) gagal: "${errMsg}". Otomatis fallback ke ${next.source.toUpperCase()} (${next.username})...`
-                    );
-                    lastError = new Error(errMsg);
-                    continue;
+                if (isAuthOrLoginError) {
+                    if (isLockedAuthFailure(errMsg)) {
+                        lockedUsernames.add(cleanUser);
+                    }
+                    const next = candidates
+                        .slice(i + 1)
+                        .find((c) => !lockedUsernames.has(c.username.trim()));
+                    if (next) {
+                        actionLogger.warn(
+                            `[${contextLabel}] Akun ${creds.username} (${creds.source}) gagal: "${errMsg}". Otomatis fallback ke ${next.source.toUpperCase()} (${next.username})...`
+                        );
+                        lastError = new Error(errMsg);
+                        continue;
+                    }
                 }
             }
 
             return result;
         } catch (err: unknown) {
             lastError = err instanceof Error ? err : new Error(String(err));
-            const isLast = i === candidates.length - 1;
-            if (isLast) {
+            if (isLockedAuthFailure(err)) {
+                lockedUsernames.add(cleanUser);
+            }
+            const next = candidates
+                .slice(i + 1)
+                .find((c) => !lockedUsernames.has(c.username.trim()));
+            if (!next) {
                 actionLogger.error(
                     `[${contextLabel}] Seluruh kandidat akun Lensa gagal digunakan: ${lastError.message}`
                 );
             } else {
-                const next = candidates[i + 1];
                 actionLogger.warn(
                     `[${contextLabel}] Gagal pada akun ${creds.username} (${creds.source}): ${lastError.message}. Otomatis fallback ke ${next.source.toUpperCase()} (${next.username})...`
                 );

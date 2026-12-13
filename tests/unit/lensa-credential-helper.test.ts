@@ -187,6 +187,56 @@ describe('lensa-credential-helper Unit Tests', () => {
             expect(candidates[0].source).toBe('pic1');
         });
 
+        it('keeps PIC 2 fallback candidate when sharing the same username with a different password (Tuban case)', async () => {
+            const whChain = createChain();
+            whChain.executeTakeFirst.mockResolvedValue({
+                id: 5,
+                name: 'SO Tuban',
+                pic_1: '21970126',
+                pic_2: '20981116',
+            });
+
+            const pic1Chain = createChain();
+            pic1Chain.executeTakeFirst.mockResolvedValue({
+                lensa_username: '21970126',
+                lensa_password: 'enc_old_wrong_pass',
+            });
+
+            const pic2Chain = createChain();
+            pic2Chain.executeTakeFirst.mockResolvedValue({
+                lensa_username: '21970126',
+                lensa_password: 'enc_new_valid_pass',
+                lensa_updated_at: '2026-12-13T10:15:00.000Z',
+            });
+
+            mockDbSelectFrom
+                .mockReturnValueOnce(whChain)
+                .mockReturnValueOnce(pic1Chain)
+                .mockReturnValueOnce(pic2Chain);
+
+            mockDecryptLensaPassword.mockImplementation((cipher: string) => `dec_${cipher}`);
+
+            const candidates = await getWarehouseLensaCandidates({
+                warehouseId: 5,
+                includeSystemFallback: false,
+            });
+
+            expect(candidates).toHaveLength(2);
+            // PIC 2 has newer updated_at on shared username slot so it runs first, keeping PIC 1 as fallback
+            expect(candidates[0]).toEqual({
+                username: '21970126',
+                password: 'dec_enc_new_valid_pass',
+                picNik: '20981116',
+                source: 'pic2',
+            });
+            expect(candidates[1]).toEqual({
+                username: '21970126',
+                password: 'dec_enc_old_wrong_pass',
+                picNik: '21970126',
+                source: 'pic1',
+            });
+        });
+
         it('skips candidates where password decryption fails', async () => {
             const whChain = createChain();
             whChain.executeTakeFirst.mockResolvedValue({
@@ -347,6 +397,42 @@ describe('lensa-credential-helper Unit Tests', () => {
             );
 
             expect(op).toHaveBeenCalledTimes(2);
+        });
+
+        it('continues fallback across shared username with different passwords on invalid password, but skips same username when locked', async () => {
+            const sharedUserCandidates = [
+                { username: '21970126', password: 'wrong', picNik: '21970126', source: 'pic1' as const },
+                { username: '21970126', password: 'right', picNik: '20981116', source: 'pic2' as const },
+                { username: '906536', password: 'other', picNik: '20971503', source: 'user' as const },
+            ];
+
+            // Wrong password -> falls back to PIC 2 sharing username 21970126
+            const opWrongPass = vi
+                .fn()
+                .mockRejectedValueOnce(new Error('Login Lensa [21970126] ditolak: Password salah'))
+                .mockResolvedValueOnce({ ok: true });
+
+            await expect(executeWithLensaFallback(sharedUserCandidates, opWrongPass)).resolves.toEqual({
+                ok: true,
+            });
+            expect(opWrongPass).toHaveBeenCalledTimes(2);
+            expect(opWrongPass).toHaveBeenNthCalledWith(2, sharedUserCandidates[1]);
+
+            // Locked SSO -> skips PIC 2 with same username 21970126, jumps straight to different username 906536
+            const lockedErr = Object.assign(
+                new Error('User / Password Anda Terkunci, Silahkan Update di SSO'),
+                { code: 'LENSA_ACCOUNT_LOCKED' }
+            );
+            const opLocked = vi
+                .fn()
+                .mockRejectedValueOnce(lockedErr)
+                .mockResolvedValueOnce({ ok: 'other_user' });
+
+            await expect(executeWithLensaFallback(sharedUserCandidates, opLocked)).resolves.toEqual({
+                ok: 'other_user',
+            });
+            expect(opLocked).toHaveBeenCalledTimes(2);
+            expect(opLocked).toHaveBeenNthCalledWith(2, sharedUserCandidates[2]);
         });
     });
 });

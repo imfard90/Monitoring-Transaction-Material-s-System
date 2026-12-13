@@ -27,6 +27,7 @@ vi.mock('@/lib/lensa-scraper/lensa-browser', async (importOriginal) => {
     };
 });
 
+import { LensaAuthError } from '@/lib/lensa-scraper/lensa-auth-guard';
 import {
     runIntechBatchWithWinFallback,
     runWoDetailsWithWinFallback,
@@ -322,5 +323,123 @@ describe('lensa-win-bridge', () => {
         );
         expect(fbOut).toEqual(['playwright-fallback']);
         expect(fallbackFn).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not fall back to Playwright when MTMS credential login fails (prevents duplicate SSO strikes)', async () => {
+        vi.stubGlobal(
+            'fetch',
+            vi.fn(() => Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200 })))
+        );
+        mockEnsureLensaCookies.mockRejectedValueOnce(
+            new LensaAuthError('LENSA_INVALID_CREDENTIALS', '21970126', 'Password salah')
+        );
+
+        const fallbackFn = vi.fn();
+        await expect(
+            runWoHeadersWithWinFallback(
+                {
+                    existingPemakaianIds: [],
+                    customUsername: '21970126',
+                    customPassword: 'wrong',
+                },
+                fallbackFn
+            )
+        ).rejects.toThrow('Password salah');
+        expect(fallbackFn).not.toHaveBeenCalled();
+
+        // In Intech batch: PIC 1 fails wrong password -> fails back to PIC 2 (same username, right password) -> succeeds!
+        mockEnsureLensaCookies
+            .mockRejectedValueOnce(
+                new LensaAuthError('LENSA_INVALID_CREDENTIALS', '21970126', 'Password salah')
+            )
+            .mockResolvedValueOnce([
+                { name: 'ui_laravel_session', value: 'pic2-fresh', domain: 'lensa', path: '/' },
+            ]);
+        vi.stubGlobal(
+            'fetch',
+            vi
+                .fn()
+                .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true }), { status: 200 }))
+                .mockResolvedValueOnce(
+                    new Response(
+                        JSON.stringify({
+                            ok: true,
+                            schemaVersion: 1,
+                            jobId: 'lensa-intech-tuban',
+                            worker: 'lensa',
+                            task: 'intech',
+                            failbackRecommended: false,
+                            metrics: {
+                                itemsExtracted: 1,
+                                pagesFetched: 1,
+                                bytesDownloaded: 512,
+                                durationMs: 250,
+                                concurrencyInitial: 8,
+                                concurrencyPeak: 8,
+                                concurrencyFinal: 8,
+                                peakRssMb: 15,
+                                errorsNonFatal: 0,
+                            },
+                            data: {
+                                usedUsername: '21970126',
+                                results: [
+                                    {
+                                        nik: '15887335',
+                                        success: true,
+                                        nik_teknisi: '15887335',
+                                        nama_teknisi: 'AGUS',
+                                        materials: [],
+                                    },
+                                ],
+                            },
+                        }),
+                        { status: 200 }
+                    )
+                )
+        );
+
+        const fallbackIntech = vi.fn();
+        const tubanRes = await runIntechBatchWithWinFallback(
+            {
+                warehouseName: 'SO Tuban',
+                candidates: [
+                    { username: '21970126', password: 'wrong', source: 'pic1' },
+                    { username: '21970126', password: 'right', source: 'pic2' },
+                ],
+                niks: ['15887335'],
+                onWinSuccess: async (rows) => rows,
+            },
+            fallbackIntech
+        );
+        expect(fallbackIntech).not.toHaveBeenCalled();
+        expect(tubanRes).toHaveLength(1);
+
+        // If all candidates fail authentication, Playwright failback must NOT re-submit the same credentials
+        vi.stubGlobal(
+            'fetch',
+            vi.fn(() => Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200 })))
+        );
+        mockEnsureLensaCookies
+            .mockRejectedValueOnce(
+                new LensaAuthError('LENSA_INVALID_CREDENTIALS', '21970126', 'Password 1 salah')
+            )
+            .mockRejectedValueOnce(
+                new LensaAuthError('LENSA_ACCOUNT_LOCKED', '21970126', 'User Terkunci')
+            );
+        await expect(
+            runIntechBatchWithWinFallback(
+                {
+                    warehouseName: 'SO Tuban',
+                    candidates: [
+                        { username: '21970126', password: 'wrong1', source: 'pic1' },
+                        { username: '21970126', password: 'wrong2', source: 'pic2' },
+                    ],
+                    niks: ['15887335'],
+                    onWinSuccess: async (rows) => rows,
+                },
+                fallbackIntech
+            )
+        ).rejects.toThrow('User Terkunci');
+        expect(fallbackIntech).not.toHaveBeenCalled();
     });
 });

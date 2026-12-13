@@ -22,6 +22,20 @@ import {
 import { asyncPool } from '../lensa-crypto';
 import type { OutLensaScrapeOutcome } from './types';
 
+function isLoginFailureMessage(msg: string): boolean {
+    const lower = msg.toLowerCase();
+    return (
+        lower.includes('sesi') ||
+        lower.includes('login') ||
+        lower.includes('terkunci') ||
+        lower.includes('locked') ||
+        lower.includes('password') ||
+        lower.includes('kredensial') ||
+        lower.includes('cooldown') ||
+        lower.includes('salah')
+    );
+}
+
 /**
  * Service murni untuk eksekusi scraping Out Lensa (headers + details).
  * Bebas dari ketergantungan HTTP request Next.js (bisa dijalankan via Worker PM2 atau CLI).
@@ -105,8 +119,7 @@ export async function executeOutLensaScraping(
                 return newHeaders;
             } catch (e: unknown) {
                 const msg = e instanceof Error ? e.message : String(e);
-                const isLoginErr =
-                    msg.toLowerCase().includes('sesi') || msg.toLowerCase().includes('login');
+                const isLoginErr = isLoginFailureMessage(msg);
                 accountResults.push({
                     username: task.candidates[0]?.username || 'UNKNOWN',
                     phase: 'headers',
@@ -212,8 +225,7 @@ export async function executeOutLensaScraping(
                     return details;
                 } catch (e: unknown) {
                     const msg = e instanceof Error ? e.message : String(e);
-                    const isLoginErr =
-                        msg.toLowerCase().includes('sesi') || msg.toLowerCase().includes('login');
+                    const isLoginErr = isLoginFailureMessage(msg);
                     accountResults.push({
                         username: candidates[0]?.username || 'UNKNOWN',
                         phase: 'details',

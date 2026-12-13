@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { getSessionUser } from '@/lib/auth-server';
 import { encryptLensaPassword } from '@/lib/crypto/lensa-credential';
+import { clearLensaAuthGuards } from '@/lib/lensa-scraper/lensa-auth-guard';
 import { userRepository } from '@/lib/repositories/user.repository';
 
 const lensAccountSchema = z.object({
@@ -55,7 +56,10 @@ export async function saveLensaAccount(
         await userRepository.setLensaAccountByUserId(userId, {
             username: parsed.data.username,
             password: encryptedPassword,
+            updated_at: new Date().toISOString(),
         });
+
+        await clearLensaAuthGuards(parsed.data.username, parsed.data.passwordRaw);
 
         revalidatePath('/management/user-profile');
         return { success: true };
