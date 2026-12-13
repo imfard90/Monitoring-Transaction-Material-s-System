@@ -13,6 +13,7 @@ import {
     scraperLogRepository,
 } from '@/lib/repositories/scraper-log.repository';
 import { findMatchingMasterWarehouse, isMasterWarehouse } from '@/lib/warehouse-helper';
+import { isWinSyncBridgeConfigured } from '@/lib/workers/win-sync-bridge-client';
 import {
     executeWithLensaFallback,
     getActiveWarehousesWithLensaCandidates,
@@ -60,7 +61,7 @@ export async function executeOutLensaScraping(
         const existingHeaderIds = existingHeaders.map((h) => h.reservation_id);
 
         let totalInserted = 0;
-        let totalUsersScraped = 0;
+        let headerUsersSucceeded = 0;
 
         const accountResults: Array<{
             username: string;
@@ -71,8 +72,10 @@ export async function executeOutLensaScraping(
             error?: string;
         }> = [];
 
+        const warehousePoolSize = isWinSyncBridgeConfigured() ? 2 : 5;
+
         // PHASE 1: SCRAPE HEADERS (Per Gudang via PIC 1 dengan Failback ke PIC 2)
-        const headerResults = await asyncPool(5, whTasks, async (task) => {
+        const headerResults = await asyncPool(warehousePoolSize, whTasks, async (task) => {
             try {
                 const newHeaders = await executeWithLensaFallback(
                     task.candidates,
@@ -98,7 +101,7 @@ export async function executeOutLensaScraping(
                     },
                     `Out-Lensa[${task.warehouseName}]`
                 );
-                totalUsersScraped++;
+                headerUsersSucceeded++;
                 return newHeaders;
             } catch (e: unknown) {
                 const msg = e instanceof Error ? e.message : String(e);
@@ -183,7 +186,7 @@ export async function executeOutLensaScraping(
                 })
             ).then((t) => t.filter((item): item is NonNullable<typeof item> => item !== null));
 
-            const detailResults = await asyncPool(5, userDetailTasks, async (task) => {
+            const detailResults = await asyncPool(warehousePoolSize, userDetailTasks, async (task) => {
                 const { candidates, headers, gudang } = task;
                 try {
                     const details = await executeWithLensaFallback(
@@ -206,7 +209,6 @@ export async function executeOutLensaScraping(
                         },
                         `Out-Lensa-Detail[${gudang}]`
                     );
-                    totalUsersScraped++;
                     return details;
                 } catch (e: unknown) {
                     const msg = e instanceof Error ? e.message : String(e);
@@ -252,17 +254,20 @@ export async function executeOutLensaScraping(
                     await lensaEltRepository.processOutLensaStaging(detailBatchId);
                 }
             }
-        } else {
-            totalUsersScraped = whTasks.length;
         }
 
         // Refresh MViews Lensa secara aman dengan advisory lock
         await lensaEltRepository.refreshLensaMaterializedViewsSafe();
 
+        const akunLabel =
+            headerUsersSucceeded < whTasks.length
+                ? `${headerUsersSucceeded}/${whTasks.length} akun`
+                : `${headerUsersSucceeded} akun`;
+
         const summary = {
             totalAccounts: whTasks.length,
             headersInserted: totalInserted,
-            usersScraped: totalUsersScraped,
+            usersScraped: headerUsersSucceeded,
             accountResults,
         };
         actionLogger.info('[OUT-Lensa] Scrape summary:', {
@@ -271,8 +276,8 @@ export async function executeOutLensaScraping(
 
         const resumeResult =
             totalInserted > 0
-                ? `Sukses ${totalInserted} data baru (${totalUsersScraped} akun)`
-                : `Selesai: Tidak ada data baru (${totalUsersScraped} akun)`;
+                ? `Sukses ${totalInserted} data baru (${akunLabel})`
+                : `Selesai: Tidak ada data baru (${akunLabel})`;
 
         await scraperLogRepository
             .insertLog({
@@ -287,7 +292,7 @@ export async function executeOutLensaScraping(
         return {
             success: true,
             newCount: totalInserted,
-            usersScraped: totalUsersScraped,
+            usersScraped: headerUsersSucceeded,
             accountResults,
         };
     } catch (error: unknown) {

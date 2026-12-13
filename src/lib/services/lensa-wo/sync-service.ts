@@ -24,6 +24,7 @@ import {
     scraperLogRepository,
 } from '@/lib/repositories/scraper-log.repository';
 import { findMatchingMasterWarehouse, isMasterWarehouse } from '@/lib/warehouse-helper';
+import { isWinSyncBridgeConfigured } from '@/lib/workers/win-sync-bridge-client';
 import {
     executeWithLensaFallback,
     getActiveWarehousesWithLensaCandidates,
@@ -79,10 +80,13 @@ export async function executeWOLensaScraping(
         const existingPemakaianIds = await getExistingCompletedWOPemakaianIds();
 
         let totalInserted = 0;
+        let trulyNewCount = 0;
+        let updatedHeaderCount = 0;
         let totalUsersScraped = 0;
         const allRejectedHeaders: RejectedWOLensaItem[] = [];
+        const warehousePoolSize = isWinSyncBridgeConfigured() ? 2 : 5;
 
-        const headerResults = await asyncPool(5, whTasks, async (task) => {
+        const headerResults = await asyncPool(warehousePoolSize, whTasks, async (task) => {
             try {
                 const newHeaders = await executeWithLensaFallback(
                     task.candidates,
@@ -144,6 +148,22 @@ export async function executeWOLensaScraping(
 
         // Ingest headers ke staging dan proses via Database-Centric ELT (ADR-007)
         if (deduplicatedHeaders.length > 0) {
+            const numericCandidateIds = deduplicatedHeaders
+                .map((h) => String(h.pemakaian_id).trim())
+                .filter((id) => /^\d+$/.test(id));
+            const preExistingRows =
+                numericCandidateIds.length > 0
+                    ? await db
+                          .selectFrom('inventory.wo_lensa_header')
+                          .select(['pemakaian_id'])
+                          .where(sql<boolean>`pemakaian_id = ANY(${numericCandidateIds}::bigint[])`)
+                          .execute()
+                    : [];
+            const preExistingSet = new Set(preExistingRows.map((r) => String(r.pemakaian_id)));
+            trulyNewCount = deduplicatedHeaders.filter(
+                (h) => !preExistingSet.has(String(h.pemakaian_id))
+            ).length;
+
             const batchId = crypto.randomUUID();
             await lensaEltRepository.insertWOLensaStagingBatch(
                 batchId,
@@ -152,6 +172,7 @@ export async function executeWOLensaScraping(
             );
             const { processedCount } = await lensaEltRepository.processWOLensaStaging(batchId);
             totalInserted += processedCount;
+            updatedHeaderCount = Math.max(0, processedCount - trulyNewCount);
             for (const h of deduplicatedHeaders) {
                 existingPemakaianIds.push(String(h.pemakaian_id));
             }
@@ -168,11 +189,16 @@ export async function executeWOLensaScraping(
             return 0;
         });
 
-        const totalSynced = totalInserted + syncedGiCount;
+        const totalUpdatedCount = syncedGiCount + updatedHeaderCount;
+        const totalSynced = trulyNewCount + totalUpdatedCount;
+        const akunLabel =
+            totalUsersScraped < whTasks.length
+                ? `${totalUsersScraped}/${whTasks.length} akun`
+                : `${totalUsersScraped} akun`;
         const resumeResult =
             totalSynced > 0
-                ? `Sukses ${totalInserted} data WO baru${syncedGiCount > 0 ? `, ${syncedGiCount} GI diperbarui` : ''} (${totalUsersScraped} akun)`
-                : `Selesai: Tidak ada data WO baru (${totalUsersScraped} akun)`;
+                ? `Sukses ${trulyNewCount} data WO baru${totalUpdatedCount > 0 ? `, ${totalUpdatedCount} diperbarui` : ''} (${akunLabel})`
+                : `Selesai: Tidak ada data WO baru (${akunLabel})`;
 
         await scraperLogRepository
             .insertLog({
@@ -186,8 +212,8 @@ export async function executeWOLensaScraping(
 
         return {
             success: true,
-            message: `Scraping selesai. ${totalInserted} data WO Lensa baru berhasil disimpan.`,
-            newCount: totalInserted,
+            message: `Scraping selesai. ${trulyNewCount} data WO Lensa baru berhasil disimpan (${totalUpdatedCount} header diperbarui).`,
+            newCount: trulyNewCount,
         };
     } catch (error: unknown) {
         actionLogger.error(
@@ -258,7 +284,8 @@ export async function syncMissingWOLensaDetails(): Promise<number> {
 
     let insertedDetailsCount = 0;
 
-    const detailResults = await asyncPool(5, tasks, async (task) => {
+    const detailPoolSize = isWinSyncBridgeConfigured() ? 2 : 5;
+    const detailResults = await asyncPool(detailPoolSize, tasks, async (task) => {
         const { candidates, headers, gudang } = task;
         try {
             return await executeWithLensaFallback(
@@ -415,8 +442,9 @@ export async function syncMissingWOGiNumbers(options?: {
 
     if (tasks.length === 0) return 0;
 
+    const giPoolSize = isWinSyncBridgeConfigured() ? 2 : 5;
     const batchResults = await asyncPool(
-        5,
+        giPoolSize,
         tasks,
         async (task): Promise<MissingWOGiScrapeResult> => {
             try {

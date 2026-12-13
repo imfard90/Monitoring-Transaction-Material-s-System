@@ -19,6 +19,7 @@ import {
 } from '@/lib/lensa-scraper/lensa-scraper';
 import { actionLogger } from '@/lib/logger';
 import { redis } from '@/lib/redis';
+import { isWinSyncBridgeConfigured } from '@/lib/workers/win-sync-bridge-client';
 import {
     getWarehouseLensaCandidates,
     type LensaCredentialCandidate,
@@ -111,35 +112,59 @@ async function saveTechnicianIntechCache(params: {
     errorMessage: string | null;
     materials: StockTeknisiLensa['materials'];
 }) {
+    if (params.status === 'success') {
+        await db
+            .updateTable('hr.technicians')
+            .set({
+                ref_intech_lensa: sql`${JSON.stringify({
+                    status: 'success',
+                    scraped_at: new Date().toISOString(),
+                    error_message: null,
+                    materials: params.materials,
+                })}::jsonb`,
+            })
+            .where('nik', '=', params.nik)
+            .execute();
+        return;
+    }
+
+    await saveBatchTechnicianFailureCache([params.nik], params.errorMessage ?? 'Scrape gagal');
+}
+
+async function saveBatchTechnicianFailureCache(niks: string[], errorMessage: string) {
+    if (niks.length === 0) return;
+    const nowIso = new Date().toISOString();
+    const failedPayload = JSON.stringify({
+        status: 'failed',
+        scraped_at: nowIso,
+        error_message: errorMessage,
+        materials: [],
+    });
     await db
         .updateTable('hr.technicians')
         .set({
-            ref_intech_lensa: sql`${JSON.stringify({
-                status: params.status,
-                scraped_at: new Date().toISOString(),
-                error_message: params.errorMessage,
-                materials: params.materials,
-            })}::jsonb`,
+            ref_intech_lensa: sql`CASE
+                WHEN ${sql.ref('ref_intech_lensa')}->>'status' = 'success' THEN
+                    ${sql.ref('ref_intech_lensa')} || jsonb_build_object(
+                        'last_sync_error', ${errorMessage}::text,
+                        'last_failed_at', ${nowIso}::text
+                    )
+                ELSE
+                    ${failedPayload}::jsonb
+            END`,
         })
-        .where('nik', '=', params.nik)
+        .where(sql<boolean>`${sql.ref('nik')} = ANY(${niks}::text[])`)
         .execute();
 }
 
 /**
  * Worker untuk 1 gudang:
- * - Primary: Windows Sync Hub menjalankan seluruh NIK gudang paralel (AIMD >10, <=50% RAM).
- * - Failback otomatis: Playwright BrowserContext PIC gudang + micro-pool tab.
+ * - Primary: Windows Sync Hub menjalankan seluruh NIK gudang paralel (AIMD, <=50% RAM).
+ * - Failback otomatis: Playwright BrowserContext PIC gudang + micro-pool tab, termasuk penyelamatan NIK yang gagal parsial.
  */
 async function scrapeWarehouseWorker(param: WarehouseWorkerParam): Promise<ScrapingResult[]> {
-    const {
-        warehouseId,
-        warehouseName,
-        candidates,
-        technicians,
-        concurrency,
-        chunkSize,
-        onChunkComplete,
-    } = param;
+    const { warehouseId, warehouseName, candidates, technicians, chunkSize, onChunkComplete } =
+        param;
 
     actionLogger.info(
         `[BulkScrape] Memulai worker gudang ${warehouseName} (id=${warehouseId}) untuk total ${technicians.length} teknisi (chunk: ${chunkSize} per putaran)`
@@ -156,6 +181,8 @@ async function scrapeWarehouseWorker(param: WarehouseWorkerParam): Promise<Scrap
                 );
                 const byNik = new Map(winResults.map((r) => [r.nik, r]));
                 const mapped: ScrapingResult[] = [];
+                const failedTechs: Array<{ nik: string; name: string }> = [];
+
                 for (const tech of technicians) {
                     const row = byNik.get(tech.nik);
                     if (row?.success) {
@@ -172,22 +199,22 @@ async function scrapeWarehouseWorker(param: WarehouseWorkerParam): Promise<Scrap
                             warehouseName,
                         });
                     } else {
-                        const errMsg = row?.error || 'Data stok tidak ditemukan di Lensa';
-                        await saveTechnicianIntechCache({
-                            nik: tech.nik,
-                            status: 'failed',
-                            errorMessage: errMsg,
-                            materials: [],
-                        });
-                        mapped.push({
-                            nik: tech.nik,
-                            status: 'failed',
-                            error: errMsg,
-                            warehouseId,
-                            warehouseName,
-                        });
+                        failedTechs.push(tech);
                     }
                 }
+
+                if (failedTechs.length > 0) {
+                    actionLogger.warn(
+                        `[BulkScrape][${warehouseName}] ${failedTechs.length} NIK gagal di Windows Hub; menyelamatkan via Playwright failback...`
+                    );
+                    const rescued = await scrapeWarehouseWorkerPlaywright({
+                        ...param,
+                        technicians: failedTechs,
+                        onChunkComplete: undefined,
+                    });
+                    mapped.push(...rescued);
+                }
+
                 for (let i = 0; i < mapped.length; i += chunkSize) {
                     if (onChunkComplete) {
                         try {
@@ -254,20 +281,10 @@ async function scrapeWarehouseWorkerPlaywright(
 
     if (!activeCreds || !context || !performLogin || !sessionKey) {
         const errorMsg = 'Seluruh akun Lensa (PIC 1 & PIC 2) gagal login ke sistem Lensa';
-        for (const tech of technicians) {
-            await db
-                .updateTable('hr.technicians')
-                .set({
-                    ref_intech_lensa: sql`${JSON.stringify({
-                        status: 'failed',
-                        scraped_at: new Date().toISOString(),
-                        error_message: errorMsg,
-                        materials: [],
-                    })}::jsonb`,
-                })
-                .where('nik', '=', tech.nik)
-                .execute();
-        }
+        await saveBatchTechnicianFailureCache(
+            technicians.map((t) => t.nik),
+            errorMsg
+        );
 
         return technicians.map((tech) => ({
             nik: tech.nik,
@@ -307,19 +324,12 @@ async function scrapeWarehouseWorkerPlaywright(
                     try {
                         const scraped = await scrapeStockTeknisiOnPage(page, tech.nik);
 
-                        // Simpan sukses ke DB
-                        await db
-                            .updateTable('hr.technicians')
-                            .set({
-                                ref_intech_lensa: sql`${JSON.stringify({
-                                    status: 'success',
-                                    scraped_at: new Date().toISOString(),
-                                    error_message: null,
-                                    materials: scraped.materials,
-                                })}::jsonb`,
-                            })
-                            .where('nik', '=', tech.nik)
-                            .execute();
+                        await saveTechnicianIntechCache({
+                            nik: tech.nik,
+                            status: 'success',
+                            errorMessage: null,
+                            materials: scraped.materials,
+                        });
 
                         actionLogger.info(
                             `[BulkScrape] Sukses NIK ${tech.nik} (${warehouseName}) - attempt ${attempt}`
@@ -351,19 +361,12 @@ async function scrapeWarehouseWorkerPlaywright(
                 await page.close().catch(() => {});
 
                 const errorMsg = lastError?.message || 'Scrape gagal';
-                // Simpan status gagal ke DB
-                await db
-                    .updateTable('hr.technicians')
-                    .set({
-                        ref_intech_lensa: sql`${JSON.stringify({
-                            status: 'failed',
-                            scraped_at: new Date().toISOString(),
-                            error_message: errorMsg,
-                            materials: [],
-                        })}::jsonb`,
-                    })
-                    .where('nik', '=', tech.nik)
-                    .execute();
+                await saveTechnicianIntechCache({
+                    nik: tech.nik,
+                    status: 'failed',
+                    errorMessage: errorMsg,
+                    materials: [],
+                });
 
                 return {
                     nik: tech.nik,
@@ -393,21 +396,10 @@ async function scrapeWarehouseWorkerPlaywright(
         );
 
         const errorMsg = err instanceof Error ? err.message : 'Koneksi akun gudang gagal';
-        // Simpan status gagal untuk semua teknisi di gudang ini
-        for (const tech of technicians) {
-            await db
-                .updateTable('hr.technicians')
-                .set({
-                    ref_intech_lensa: sql`${JSON.stringify({
-                        status: 'failed',
-                        scraped_at: new Date().toISOString(),
-                        error_message: errorMsg,
-                        materials: [],
-                    })}::jsonb`,
-                })
-                .where('nik', '=', tech.nik)
-                .execute();
-        }
+        await saveBatchTechnicianFailureCache(
+            technicians.map((t) => t.nik),
+            errorMsg
+        );
 
         return technicians.map((tech) => ({
             nik: tech.nik,
@@ -538,13 +530,13 @@ export async function bulkScrapeStockTeknisi(
     }
 
     actionLogger.info(
-        `[BulkScrape] Meluncurkan ${workerParams.length} instance gudang paralel (total target seluruh teknisi: ${grandTotal})...`
+        `[BulkScrape] Meluncurkan ${workerParams.length} instance gudang (${isWinSyncBridgeConfigured() ? 'pool=2 Windows Hub' : 'paralel Playwright'}, total target seluruh teknisi: ${grandTotal})...`
     );
 
-    // 3. Jalankan seluruh gudang secara PARALEL (1 context per gudang, loop internal 10 per putaran)
-    const warehouseExecutionResults = await Promise.all(
-        workerParams.map((param) => scrapeWarehouseWorker(param))
-    );
+    // 3. Jalankan seluruh gudang (dibatasi 2 paralel saat Windows Hub aktif agar tidak membanjiri TCP Lensa)
+    const warehouseExecutionResults = isWinSyncBridgeConfigured()
+        ? await asyncPool(2, workerParams, (param) => scrapeWarehouseWorker(param))
+        : await Promise.all(workerParams.map((param) => scrapeWarehouseWorker(param)));
 
     // 4. Kumpulkan hasil keseluruhan dan ringkasan per gudang
     const allDetails = warehouseExecutionResults.flat();
