@@ -311,16 +311,16 @@ export const createStoredProcedureRepository = (dbClient: Kysely<DB> | Transacti
         const cleanPemakaianId = pemakaianId.trim();
         const cleanWoNumber = woNumber?.trim();
         let query = dbClient.updateTable('inventory.wo_lensa_header').set({ rekon_check: true });
+        const pemakaianExpr = /^\d+$/.test(cleanPemakaianId)
+            ? sql<boolean>`pemakaian_id = ${cleanPemakaianId}::bigint`
+            : sql<boolean>`CAST(pemakaian_id AS VARCHAR) = ${cleanPemakaianId}`;
 
         if (cleanPemakaianId && cleanWoNumber) {
             query = query.where((eb) =>
-                eb.and([
-                    eb(sql`CAST(pemakaian_id AS VARCHAR)`, '=', cleanPemakaianId),
-                    eb('wo_number', '=', cleanWoNumber),
-                ])
+                eb.and([pemakaianExpr, eb('wo_number', '=', cleanWoNumber)])
             );
         } else if (cleanPemakaianId) {
-            query = query.where(sql`CAST(pemakaian_id AS VARCHAR)`, '=', cleanPemakaianId);
+            query = query.where(pemakaianExpr);
         } else if (cleanWoNumber) {
             query = query.where('wo_number', '=', cleanWoNumber);
         } else {

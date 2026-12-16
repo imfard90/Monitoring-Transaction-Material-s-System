@@ -50,14 +50,17 @@ export async function scrapeSingleWODetailService(
         }
 
         // 1. Cek database lokal MTMS (berdasarkan pemakaian_id atau wo_number, utamakan yang non-rejected)
+        const isNumericInput = /^\d+$/.test(cleanInput);
         let header = await db
             .selectFrom('inventory.wo_lensa_header')
             .selectAll()
             .where((eb) =>
-                eb.or([
-                    sql<boolean>`CAST(pemakaian_id AS VARCHAR) = ${cleanInput}`,
-                    sql<boolean>`UPPER(wo_number) = UPPER(${cleanInput})`,
-                ])
+                isNumericInput
+                    ? eb.or([
+                          sql<boolean>`pemakaian_id = ${cleanInput}::bigint`,
+                          sql<boolean>`UPPER(wo_number) = UPPER(${cleanInput})`,
+                      ])
+                    : sql<boolean>`UPPER(wo_number) = UPPER(${cleanInput})`
             )
             .orderBy(sql`CASE WHEN UPPER(wo_number) LIKE '%REJECTED%' THEN 1 ELSE 0 END`, 'asc')
             .orderBy('id', 'desc')
@@ -400,10 +403,15 @@ export async function scrapeSingleWODetailService(
         await lensaEltRepository.refreshLensaMaterializedViewsSafe();
 
         // Ambil data terbaru dari database
+        const resolvedIdStr = String(resolvedPemakaianId).trim();
         const updatedHeader = await db
             .selectFrom('inventory.wo_lensa_header')
             .selectAll()
-            .where(sql<boolean>`CAST(pemakaian_id AS VARCHAR) = ${String(resolvedPemakaianId)}`)
+            .where(
+                /^\d+$/.test(resolvedIdStr)
+                    ? sql<boolean>`pemakaian_id = ${resolvedIdStr}::bigint`
+                    : sql<boolean>`CAST(pemakaian_id AS VARCHAR) = ${resolvedIdStr}`
+            )
             .executeTakeFirst();
 
         const savedItems = updatedHeader

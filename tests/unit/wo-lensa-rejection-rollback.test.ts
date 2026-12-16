@@ -91,11 +91,22 @@ describe('WO Lensa Rejection Rollback Service', () => {
         );
     });
 
-    it('processRejectedWOLensaItems handles batch of rejected items cleanly', async () => {
-        mockSelectFrom.mockReturnValue({
-            select: vi.fn().mockReturnThis(),
-            where: vi.fn().mockReturnThis(),
-            executeTakeFirst: vi.fn().mockResolvedValue({ id: '1', wo_number: 'WO-REJECT' }),
+    it('processRejectedWOLensaItems batches DB existence lookup and rolls back only matching items', async () => {
+        let queryIdx = 0;
+        mockSelectFrom.mockImplementation((table: string) => {
+            queryIdx++;
+            const currentIdx = queryIdx;
+            return {
+                select: vi.fn().mockReturnThis(),
+                where: vi.fn().mockReturnThis(),
+                execute: vi
+                    .fn()
+                    .mockResolvedValue(
+                        table === 'inventory.wo_lensa_header' && currentIdx <= 2
+                            ? [{ pemakaian_id: '1001', wo_number: 'WO-1-REJECTED' }]
+                            : []
+                    ),
+            };
         });
 
         const items = [
@@ -106,8 +117,40 @@ describe('WO Lensa Rejection Rollback Service', () => {
 
         const results = await processRejectedWOLensaItems(items, 'cron');
         expect(results).toHaveLength(2);
-        expect(results[0].rolledBack).toBe(true);
-        expect(results[1].rolledBack).toBe(true);
-        expect(mockRollback).toHaveBeenCalledTimes(2);
+        expect(results[0]).toMatchObject({ pemakaianId: '1001', rolledBack: true });
+        expect(results[1]).toMatchObject({
+            pemakaianId: '1002',
+            rolledBack: false,
+            reason: 'Data tidak ditemukan di database MTMS',
+        });
+        // Only 2 batched pre-check queries (wo_lensa_header + rekon_used_header), and 1 rollback
+        expect(mockSelectFrom).toHaveBeenCalledTimes(2);
+        expect(mockRollback).toHaveBeenCalledTimes(1);
+        expect(mockRollback).toHaveBeenCalledWith(
+            '1001',
+            expect.stringContaining('WO berstatus REJECTED di Lensa'),
+            'cron'
+        );
+    });
+
+    it('processRejectedWOLensaItems skips all rollbacks when none match existing MTMS rows', async () => {
+        mockSelectFrom.mockReturnValue({
+            select: vi.fn().mockReturnThis(),
+            where: vi.fn().mockReturnThis(),
+            execute: vi.fn().mockResolvedValue([]),
+        });
+
+        const results = await processRejectedWOLensaItems(
+            [
+                { pemakaian_id: '9001', wo_number: 'WO-A-REJECTED' },
+                { pemakaian_id: '9002', wo_number: 'WO-B-REJECTED' },
+            ],
+            'sync-service'
+        );
+
+        expect(results).toHaveLength(2);
+        expect(results.every((r) => !r.rolledBack)).toBe(true);
+        expect(mockSelectFrom).toHaveBeenCalledTimes(2);
+        expect(mockRollback).not.toHaveBeenCalled();
     });
 });
