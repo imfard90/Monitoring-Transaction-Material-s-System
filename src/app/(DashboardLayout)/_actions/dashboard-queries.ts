@@ -117,6 +117,8 @@ export async function getDashboardKpis() {
                     intechClose: 0,
                     stockInventoryRp: 0,
                     stockIntechRp: 0,
+                    stockNteTifReady: 0,
+                    stockNteTelkomReady: 0,
                 },
             };
         }
@@ -139,6 +141,8 @@ export async function getDashboardKpis() {
             intechClose: 0,
             stockInventoryRp: 0,
             stockIntechRp: 0,
+            stockNteTifReady: 0,
+            stockNteTelkomReady: 0,
         };
 
         // 0. Online Users (non-blocking SCAN on distinct presence index keys)
@@ -221,12 +225,38 @@ export async function getDashboardKpis() {
             );
         }
 
-        const [sapOutKpi, tagKpi, returnTek, invStock, intechStock] = await Promise.all([
+        // 7. Stock NTE Siap Pakai (TIF & TELKOM)
+        let nteStockQuery = db
+            .selectFrom('nte_inventory.mas_sn_nte as sn')
+            .innerJoin('nte_inventory.mas_address_nte as a', 'a.address_name', 'sn.address')
+            .innerJoin(
+                'nte_inventory.mas_status_nte as st',
+                'st.status_code',
+                'sn.inventory_status'
+            )
+            .select([
+                sql<number>`COUNT(*) FILTER (WHERE a.owner = 'tif')`.as('tif_ready'),
+                sql<number>`COUNT(*) FILTER (WHERE a.owner = 'telkom')`.as('telkom_ready'),
+            ])
+            .where('a.sync_enabled', '=', true)
+            .where('st.is_stock_available', '=', true);
+        if (scope.kind === 'scoped') {
+            const branch = user.scopeBoundary?.branch?.trim().toUpperCase() ?? null;
+            const includeDistrict = !user.isStaff && (!branch || branch === 'LAMONGAN');
+            nteStockQuery = nteStockQuery.where(
+                includeDistrict
+                    ? sql<boolean>`(${sql.ref('a.mapping_mas_wh')} = ANY(${scope.ids}::int[]) OR ${sql.ref('a.address_name')} = 'tif_district_lamongan_wh')`
+                    : sql<boolean>`${sql.ref('a.mapping_mas_wh')} = ANY(${scope.ids}::int[])`
+            );
+        }
+
+        const [sapOutKpi, tagKpi, returnTek, invStock, intechStock, nteStock] = await Promise.all([
             sapOutKpiQuery.executeTakeFirst(),
             tagKpiQuery.executeTakeFirst(),
             returnTekQuery.executeTakeFirst(),
             invStockQuery.executeTakeFirst(),
             intechStockQuery.executeTakeFirst(),
+            nteStockQuery.executeTakeFirst(),
         ]);
 
         data.intechOpen = Number(sapOutKpi?.intech_open || 0);
@@ -237,6 +267,12 @@ export async function getDashboardKpis() {
         data.returnTek = Number(returnTek?.total || 0);
         data.stockInventoryRp = Number(invStock?.total_rp || 0);
         data.stockIntechRp = Number(intechStock?.total_rp || 0);
+        data.stockNteTifReady = Number(
+            (nteStock as { tif_ready?: number | string } | undefined)?.tif_ready || 0
+        );
+        data.stockNteTelkomReady = Number(
+            (nteStock as { telkom_ready?: number | string } | undefined)?.telkom_ready || 0
+        );
 
         await encryptedCache.setGeneral('dashboard', data, cacheKey, 60);
         return { success: true, data };

@@ -64,6 +64,15 @@ const SidebarContent: MenuItem[] = [
                 isPro: false,
                 requiredPermission: 'stock:view',
             },
+            {
+                id: 'home-stock-nte',
+                name: 'Stock NTE',
+                icon: 'solar:server-minimalistic-linear',
+                iconActive: 'solar:server-minimalistic-bold',
+                url: '/stock-nte',
+                isPro: false,
+                requiredPermission: 'stock:view',
+            },
         ],
     },
     {

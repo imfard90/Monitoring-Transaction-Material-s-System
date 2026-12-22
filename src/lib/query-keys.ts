@@ -76,6 +76,17 @@ export const queryKeys = {
         otherLocation: (materialCode?: string) =>
             [...queryKeys.liveStock.all, 'other-location', materialCode ?? 'all'] as const,
     },
+    nteStock: {
+        all: ['nte-stock'] as const,
+        overview: (tab: string, scope: string) =>
+            [...queryKeys.nteStock.all, 'overview', tab, scope] as const,
+        models: (filters: Record<string, unknown>) =>
+            [...queryKeys.nteStock.all, 'models', filters] as const,
+        serials: (filters: Record<string, unknown>) =>
+            [...queryKeys.nteStock.all, 'serials', filters] as const,
+        detail: (serialNumber: string) =>
+            [...queryKeys.nteStock.all, 'detail', serialNumber] as const,
+    },
 
     // Dashboard analytics & overview
     dashboard: {

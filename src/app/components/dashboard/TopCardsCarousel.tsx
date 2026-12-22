@@ -19,6 +19,8 @@ interface TopCardsCarouselProps {
         intechClose: number;
         stockInventoryRp?: number;
         stockIntechRp?: number;
+        stockNteTifReady?: number;
+        stockNteTelkomReady?: number;
     };
 }
 
@@ -46,6 +48,22 @@ const kpiConfig = [
         bgcolor: 'bg-warning/10 dark:bg-warning/10',
         iconColor: 'text-warning',
         url: '/stock-intech',
+    },
+    {
+        key: 'stockNteTifReady',
+        title: 'Stock NTE TIF',
+        icon: 'solar:server-minimalistic-bold-duotone',
+        bgcolor: 'bg-info/10 dark:bg-info/10',
+        iconColor: 'text-info',
+        url: '/stock-nte?tab=tif',
+    },
+    {
+        key: 'stockNteTelkomReady',
+        title: 'Stock NTE TELKOM',
+        icon: 'solar:server-square-bold-duotone',
+        bgcolor: 'bg-secondary/10 dark:bg-secondary/10',
+        iconColor: 'text-secondary',
+        url: '/stock-nte?tab=telkom',
     },
     {
         key: 'requestTag',
@@ -128,6 +146,15 @@ function formatKpiDisplay(key: string, value: number): { formatted: string; full
         return { formatted: full, full };
     }
 
+    if (key === 'stockNteTifReady' || key === 'stockNteTelkomReady') {
+        const val = value ?? 0;
+        const countStr = val.toLocaleString('id-ID');
+        return {
+            formatted: `${countStr} unit`,
+            full: `${countStr} unit NTE siap pakai`,
+        };
+    }
+
     const val = value ?? 0;
     return {
         formatted: val.toLocaleString('id-ID'),
@@ -162,6 +189,14 @@ export function TopCardsCarousel({ kpis: initialKpis }: TopCardsCarouselProps) {
         }),
         stockIntechRp: useNumberCounter(kpis.stockIntechRp ?? 0, (n) => {
             const { formatted } = formatKpiDisplay('stockIntechRp', Math.floor(n));
+            return formatted;
+        }),
+        stockNteTifReady: useNumberCounter(kpis.stockNteTifReady ?? 0, (n) => {
+            const { formatted } = formatKpiDisplay('stockNteTifReady', Math.floor(n));
+            return formatted;
+        }),
+        stockNteTelkomReady: useNumberCounter(kpis.stockNteTelkomReady ?? 0, (n) => {
+            const { formatted } = formatKpiDisplay('stockNteTelkomReady', Math.floor(n));
             return formatted;
         }),
         requestTag: useNumberCounter(kpis.requestTag, (n) => Math.floor(n).toLocaleString('id-ID')),
@@ -233,9 +268,13 @@ export function TopCardsCarousel({ kpis: initialKpis }: TopCardsCarouselProps) {
             <div className="relative w-full overflow-hidden mask-[linear-gradient(to_right,transparent,black_20px,black_calc(100%-20px),transparent)]">
                 <div className="animate-kpi-marquee flex gap-3.5 sm:gap-4 pr-3.5 sm:pr-4">
                     {kpiConfig.map((item, idx) => renderCard(item, idx, false))}
-                    {kpiConfig.map((item, idx) => renderCard(item, idx + 9, true))}
-                    {kpiConfig.map((item, idx) => renderCard(item, idx + 18, true))}
-                    {kpiConfig.map((item, idx) => renderCard(item, idx + 27, true))}
+                    {kpiConfig.map((item, idx) => renderCard(item, idx + kpiConfig.length, true))}
+                    {kpiConfig.map((item, idx) =>
+                        renderCard(item, idx + kpiConfig.length * 2, true)
+                    )}
+                    {kpiConfig.map((item, idx) =>
+                        renderCard(item, idx + kpiConfig.length * 3, true)
+                    )}
                 </div>
             </div>
         </section>

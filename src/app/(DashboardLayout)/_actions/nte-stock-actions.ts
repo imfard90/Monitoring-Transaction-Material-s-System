@@ -4,14 +4,64 @@ import { z } from 'zod';
 import { getSessionUser } from '@/lib/auth-server';
 import { db } from '@/lib/db/db';
 import { actionLogger } from '@/lib/logger';
+import type {
+    NteModelSummaryRow,
+    NteSerialDetail,
+    NteSerialRow,
+    NteStockOverviewData,
+    PaginatedResult,
+} from '@/lib/nte-stock.types';
+import {
+    type NteScopeBucket,
+    type NteTabKey,
+    resolveNteWarehouseAccess,
+} from '@/lib/nte-stock-scope';
 import { createNteRepository } from '@/lib/repositories/nte.repository';
+import {
+    createEmptyOverview,
+    createNteStockRepository,
+} from '@/lib/repositories/nte-stock.repository';
 
 const pageSchema = z.number().int().min(1).max(100_000);
-const pageSize = 50;
+const LEGACY_PAGE_SIZE = 50;
+
+const tabSchema = z.enum(['tif', 'telkom']).default('tif');
+const scopeSchema = z.enum(['warehouse', 'technician', 'installed', 'all']).default('warehouse');
+
+const overviewInputSchema = z.object({
+    tab: tabSchema,
+    scope: scopeSchema,
+});
+
+const listFilterSchema = z.object({
+    tab: tabSchema,
+    scope: scopeSchema,
+    warehouse: z.string().trim().max(80).optional(),
+    statusGroup: z.string().trim().max(30).optional(),
+    statusCode: z.string().trim().max(40).optional(),
+    itemType: z.string().trim().max(40).optional(),
+    merek: z.string().trim().max(50).optional(),
+    owner: z.string().trim().max(40).optional(),
+    search: z.string().trim().max(120).optional(),
+    page: z.number().int().min(1).max(100_000).default(1),
+    pageSize: z.number().int().min(5).max(100).default(20),
+});
+
+const serialNumberSchema = z.string().trim().min(1).max(100);
+
+function assertAuthenticatedUser(user: {
+    role: string | null;
+    isSuperUser?: boolean;
+    roleKey?: string | null;
+}) {
+    if (!user.role && !user.isSuperUser && !user.roleKey) {
+        throw new Error('Unauthorized');
+    }
+}
 
 export async function getNteStock(pageInput: unknown) {
     const user = await getSessionUser();
-    if (!user.role) throw new Error('Unauthorized');
+    assertAuthenticatedUser(user);
 
     const parsedPage = pageSchema.safeParse(pageInput);
     if (!parsedPage.success) {
@@ -25,16 +75,19 @@ export async function getNteStock(pageInput: unknown) {
     }
 
     const page = parsedPage.data;
-    const warehouseIds: number[] | null = user.isStaff ? (user.warehouseIds ?? []) : null;
-    if (user.isStaff && warehouseIds?.length === 0) {
+    const access = resolveNteWarehouseAccess(user);
+    if (access.kind === 'none') {
         return { success: true as const, rows: [], page, total: 0 };
     }
+
+    const warehouseIds: number[] | null =
+        access.kind === 'scoped' && access.isStaff ? access.warehouseIds : null;
 
     try {
         const result = await createNteRepository(db).getStockSummary({
             warehouseIds,
-            limit: pageSize,
-            offset: (page - 1) * pageSize,
+            limit: LEGACY_PAGE_SIZE,
+            offset: (page - 1) * LEGACY_PAGE_SIZE,
         });
         const rows = result.rows;
         return {
@@ -55,5 +108,121 @@ export async function getNteStock(pageInput: unknown) {
             page,
             total: 0,
         };
+    }
+}
+
+export async function getNteStockOverviewAction(input: {
+    tab?: NteTabKey;
+    scope?: NteScopeBucket;
+}): Promise<
+    | { success: true; data: NteStockOverviewData; hasAccess: boolean }
+    | { success: false; error: string }
+> {
+    const user = await getSessionUser();
+    assertAuthenticatedUser(user);
+
+    const parsed = overviewInputSchema.safeParse(input);
+    if (!parsed.success) {
+        return { success: false, error: 'Parameter overview stok NTE tidak valid.' };
+    }
+
+    const access = resolveNteWarehouseAccess(user);
+    if (access.kind === 'none') {
+        return {
+            success: true,
+            hasAccess: false,
+            data: createEmptyOverview(parsed.data.tab, parsed.data.scope),
+        };
+    }
+
+    try {
+        const data = await createNteStockRepository(db).getOverview({
+            tab: parsed.data.tab,
+            scope: parsed.data.scope,
+            access,
+        });
+        return { success: true, hasAccess: true, data };
+    } catch (error) {
+        actionLogger.error(
+            'getNteStockOverviewAction failed',
+            error instanceof Error ? error : new Error(String(error))
+        );
+        return { success: false, error: 'Gagal memuat ringkasan stok NTE.' };
+    }
+}
+
+export async function getNteStockModelsAction(
+    input: unknown
+): Promise<
+    { success: true; data: PaginatedResult<NteModelSummaryRow> } | { success: false; error: string }
+> {
+    const user = await getSessionUser();
+    assertAuthenticatedUser(user);
+
+    const parsed = listFilterSchema.safeParse(input);
+    if (!parsed.success) {
+        return { success: false, error: 'Filter ringkasan model NTE tidak valid.' };
+    }
+
+    const access = resolveNteWarehouseAccess(user);
+    try {
+        const data = await createNteStockRepository(db).listModels(parsed.data, access);
+        return { success: true, data };
+    } catch (error) {
+        actionLogger.error(
+            'getNteStockModelsAction failed',
+            error instanceof Error ? error : new Error(String(error))
+        );
+        return { success: false, error: 'Gagal memuat ringkasan model NTE.' };
+    }
+}
+
+export async function getNteStockSerialsAction(
+    input: unknown
+): Promise<
+    { success: true; data: PaginatedResult<NteSerialRow> } | { success: false; error: string }
+> {
+    const user = await getSessionUser();
+    assertAuthenticatedUser(user);
+
+    const parsed = listFilterSchema.safeParse(input);
+    if (!parsed.success) {
+        return { success: false, error: 'Filter daftar SN NTE tidak valid.' };
+    }
+
+    const access = resolveNteWarehouseAccess(user);
+    try {
+        const data = await createNteStockRepository(db).listSerials(parsed.data, access);
+        return { success: true, data };
+    } catch (error) {
+        actionLogger.error(
+            'getNteStockSerialsAction failed',
+            error instanceof Error ? error : new Error(String(error))
+        );
+        return { success: false, error: 'Gagal memuat daftar serial number NTE.' };
+    }
+}
+
+export async function getNteSerialDetailAction(
+    serialNumberInput: unknown
+): Promise<{ success: true; data: NteSerialDetail | null } | { success: false; error: string }> {
+    const user = await getSessionUser();
+    assertAuthenticatedUser(user);
+
+    const parsed = serialNumberSchema.safeParse(serialNumberInput);
+    if (!parsed.success) {
+        return { success: false, error: 'Serial number tidak valid.' };
+    }
+
+    const access = resolveNteWarehouseAccess(user);
+    try {
+        const data = await createNteStockRepository(db).getSerialDetail(parsed.data, access);
+        return { success: true, data };
+    } catch (error) {
+        actionLogger.error(
+            'getNteSerialDetailAction failed',
+            error instanceof Error ? error : new Error(String(error))
+        );
+        return { success: false, error: 'Gagal memuat detail serial number.' };
     }
 }

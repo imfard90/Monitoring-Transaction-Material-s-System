@@ -15,6 +15,8 @@ export async function TopCards() {
                   intechClose: number;
                   stockInventoryRp: number;
                   stockIntechRp: number;
+                  stockNteTifReady?: number;
+                  stockNteTelkomReady?: number;
               })
             : {
                   onlineUsers: 0,
@@ -26,6 +28,8 @@ export async function TopCards() {
                   intechClose: 0,
                   stockInventoryRp: 0,
                   stockIntechRp: 0,
+                  stockNteTifReady: 0,
+                  stockNteTelkomReady: 0,
               };
 
     return <TopCardsCarousel kpis={kpis} />;

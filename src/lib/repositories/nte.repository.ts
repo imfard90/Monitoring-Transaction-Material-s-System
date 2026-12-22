@@ -198,15 +198,27 @@ export const createNteRepository = (_db: Kysely<DB>) => ({
             total_count: string;
         }>`
             WITH grouped_stock AS (
-                SELECT w.branch AS branch, w.name AS gudang, sn.owner::text AS owner,
-                       item.type, item.merek, item.type_sn, COUNT(*)::text AS jumlah
+                SELECT COALESCE(w.branch, 'Lamongan') AS branch,
+                       REPLACE(address.ui_label, 'Karangpilang', 'Bambe') AS gudang,
+                       sn.owner::text AS owner,
+                       item.type,
+                       item.merek,
+                       item.type_sn,
+                       COUNT(*)::text AS jumlah
                 FROM nte_inventory.mas_sn_nte sn
                 JOIN nte_inventory.mas_address_nte address ON address.address_name = sn.address
-                JOIN inventory.mas_wh w ON w.id = address.mapping_mas_wh
-                JOIN nte_inventory.mas_item_nte item ON item.item_description = sn.item_description
-                WHERE sn.inventory_status = 'available'
-                  AND (${params.warehouseIds}::integer[] IS NULL OR w.id = ANY(${params.warehouseIds}::integer[]))
-                GROUP BY w.branch, w.name, sn.owner, item.type, item.merek, item.type_sn
+                JOIN nte_inventory.mas_status_nte st ON st.status_code = sn.inventory_status
+                JOIN nte_inventory.mas_item_nte item ON item.id = sn.item_id
+                LEFT JOIN inventory.mas_wh w ON w.id = address.mapping_mas_wh
+                WHERE address.sync_enabled = TRUE
+                  AND st.is_stock_available = TRUE
+                  AND (${params.warehouseIds}::integer[] IS NULL OR address.mapping_mas_wh = ANY(${params.warehouseIds}::integer[]))
+                GROUP BY COALESCE(w.branch, 'Lamongan'),
+                         REPLACE(address.ui_label, 'Karangpilang', 'Bambe'),
+                         sn.owner,
+                         item.type,
+                         item.merek,
+                         item.type_sn
             )
             SELECT *, COUNT(*) OVER()::text AS total_count
             FROM grouped_stock

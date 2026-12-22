@@ -1,133 +1,117 @@
 import type { Metadata } from 'next';
+import { Suspense } from 'react';
 import BreadcrumbComp from '@/app/(DashboardLayout)/layout/shared/breadcrumb/BreadcrumbComp';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { getNteStock } from '../_actions/nte-stock-actions';
+import { LoadingSkeleton } from '@/app/components/shared/LoadingSkeleton';
+import { Card } from '@/components/ui/card';
+import { StaggerContainer } from '@/components/ui/motion/stagger-container';
+import { StaggerItem } from '@/components/ui/motion/stagger-item';
+import { getPageSessionUser } from '@/lib/auth-server';
+import type { NteScopeBucket, NteTabKey, NteViewMode } from '@/lib/nte-stock-presentation';
+import {
+    getNteStockModelsAction,
+    getNteStockOverviewAction,
+    getNteStockSerialsAction,
+} from '../_actions/nte-stock-actions';
+import { StockNteDashboardClient } from './_components/StockNteDashboardClient';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = {
-    title: 'Stock NTE | MTMS',
-    description: 'Ringkasan stok NTE tersedia per gudang.',
+    title: 'Stock NTE',
+    description: 'Monitoring stok perangkat NTE/ONT TIF & TELKOM terintegrasi SCMT',
 };
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
+function parseTab(raw: unknown): NteTabKey {
+    return raw === 'telkom' ? 'telkom' : 'tif';
+}
+
+function parseScope(raw: unknown): NteScopeBucket {
+    if (raw === 'technician' || raw === 'installed' || raw === 'all') {
+        return raw;
+    }
+    return 'warehouse';
+}
+
+function parseView(raw: unknown): NteViewMode {
+    return raw === 'serials' ? 'serials' : 'summary';
+}
+
 export default async function StockNtePage({ searchParams }: { searchParams: SearchParams }) {
+    await getPageSessionUser();
     const params = await searchParams;
-    const rawPage = typeof params.page === 'string' ? Number(params.page) : 1;
-    const page = Number.isInteger(rawPage) && rawPage > 0 ? rawPage : 1;
-    const result = await getNteStock(page);
-    const rows = result.success ? result.rows : [];
-    const total = result.success ? result.total : 0;
-    const pageCount = Math.max(1, Math.ceil(total / 50));
+
+    const initialTab = parseTab(params.tab);
+    const initialScope = parseScope(params.scope);
+    const initialView = parseView(params.view);
+
+    const overviewRes = await getNteStockOverviewAction({
+        tab: initialTab,
+        scope: initialScope,
+    });
+
+    const emptyPage = { rows: [], total: 0, page: 1, pageSize: 20, totalPages: 1 };
+
+    const [modelsRes, serialsRes] =
+        overviewRes.success && overviewRes.hasAccess
+            ? await Promise.all([
+                  initialView === 'summary'
+                      ? getNteStockModelsAction({
+                            tab: initialTab,
+                            scope: initialScope,
+                            page: 1,
+                            pageSize: 20,
+                        })
+                      : Promise.resolve({ success: true as const, data: emptyPage }),
+                  initialView === 'serials'
+                      ? getNteStockSerialsAction({
+                            tab: initialTab,
+                            scope: initialScope,
+                            page: 1,
+                            pageSize: 20,
+                        })
+                      : Promise.resolve({ success: true as const, data: emptyPage }),
+              ])
+            : [
+                  { success: true as const, data: emptyPage },
+                  { success: true as const, data: emptyPage },
+              ];
 
     return (
-        <div className="flex flex-col gap-4">
-            <BreadcrumbComp
-                title="Stock NTE"
-                items={[{ to: '/', title: 'Beranda' }, { title: 'Stock NTE' }]}
-            />
-            <Card className="overflow-hidden border-border/70 shadow-sm">
-                <CardHeader className="flex flex-row items-center justify-between gap-3 border-b bg-muted/30 px-5 py-4">
-                    <div>
-                        <CardTitle className="text-lg">Ringkasan stok tersedia</CardTitle>
-                        <p className="mt-1 text-sm text-muted-foreground">
-                            Jumlah SN berstatus tersedia, dikelompokkan per lokasi dan model.
-                        </p>
-                    </div>
-                    <span className="rounded-full bg-primary/10 px-3 py-1 text-sm font-semibold text-primary">
-                        {total.toLocaleString('id-ID')} baris
-                    </span>
-                </CardHeader>
-                <CardContent className="p-0">
-                    {result.success ? (
-                        <div className="overflow-x-auto">
-                            <table className="w-full min-w-225 text-left text-sm">
-                                <thead className="sticky top-0 bg-muted text-xs uppercase tracking-wide text-muted-foreground">
-                                    <tr>
-                                        {[
-                                            'BRANCH',
-                                            'GUDANG',
-                                            'OWNER',
-                                            'TYPE',
-                                            'MEREK',
-                                            'TYPE SN',
-                                            'JUMLAH',
-                                        ].map((heading) => (
-                                            <th
-                                                key={heading}
-                                                scope="col"
-                                                className="px-4 py-3 font-semibold"
-                                            >
-                                                {heading}
-                                            </th>
-                                        ))}
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    {rows.length ? (
-                                        rows.map((row) => (
-                                            <tr
-                                                key={`${row.branch}-${row.gudang}-${row.owner}-${row.type}-${row.merek}-${row.type_sn}`}
-                                                className="border-t border-border/70 hover:bg-muted/40"
-                                            >
-                                                <td className="px-4 py-3">{row.branch}</td>
-                                                <td className="px-4 py-3 font-medium text-foreground">
-                                                    {row.gudang}
-                                                </td>
-                                                <td className="px-4 py-3 uppercase">{row.owner}</td>
-                                                <td className="px-4 py-3">{row.type}</td>
-                                                <td className="px-4 py-3">{row.merek}</td>
-                                                <td className="px-4 py-3">{row.type_sn}</td>
-                                                <td className="px-4 py-3 text-right font-semibold tabular-nums">
-                                                    {row.jumlah.toLocaleString('id-ID')}
-                                                </td>
-                                            </tr>
-                                        ))
-                                    ) : (
-                                        <tr>
-                                            <td
-                                                colSpan={7}
-                                                className="px-4 py-12 text-center text-muted-foreground"
-                                            >
-                                                Belum ada stok NTE tersedia untuk gudang yang dapat
-                                                diakses.
-                                            </td>
-                                        </tr>
-                                    )}
-                                </tbody>
-                            </table>
-                        </div>
+        <StaggerContainer className="flex flex-col flex-1 w-full min-w-0 max-w-full h-full min-h-0">
+            <StaggerItem className="shrink-0 w-full min-w-0">
+                <BreadcrumbComp
+                    title="Stock NTE"
+                    items={[{ to: '/', title: 'Home' }, { title: 'Stock NTE' }]}
+                />
+            </StaggerItem>
+            <StaggerItem className="flex flex-col flex-1 min-h-0 w-full min-w-0 max-w-full">
+                {overviewRes.success ? (
+                    overviewRes.hasAccess ? (
+                        <Suspense fallback={<LoadingSkeleton rows={6} columns={5} />}>
+                            <StockNteDashboardClient
+                                initialTab={initialTab}
+                                initialScope={initialScope}
+                                initialView={initialView}
+                                initialOverview={overviewRes.data}
+                                initialModels={modelsRes.success ? modelsRes.data : emptyPage}
+                                initialSerials={serialsRes.success ? serialsRes.data : emptyPage}
+                            />
+                        </Suspense>
                     ) : (
-                        <p role="alert" className="px-5 py-8 text-sm text-destructive">
-                            {result.error}
-                        </p>
-                    )}
-                    <nav
-                        aria-label="Navigasi halaman stok NTE"
-                        className="flex items-center justify-between border-t px-5 py-3 text-sm text-muted-foreground"
-                    >
-                        <span>
-                            Halaman {page} dari {pageCount}
-                        </span>
-                        <div className="flex gap-2">
-                            <a
-                                aria-disabled={page <= 1}
-                                className={`rounded-md border px-3 py-1.5 ${page <= 1 ? 'pointer-events-none opacity-50' : 'hover:bg-muted'}`}
-                                href={`/stock-nte?page=${page - 1}`}
-                            >
-                                Sebelumnya
-                            </a>
-                            <a
-                                aria-disabled={page >= pageCount}
-                                className={`rounded-md border px-3 py-1.5 ${page >= pageCount ? 'pointer-events-none opacity-50' : 'hover:bg-muted'}`}
-                                href={`/stock-nte?page=${page + 1}`}
-                            >
-                                Berikutnya
-                            </a>
-                        </div>
-                    </nav>
-                </CardContent>
-            </Card>
-        </div>
+                        <Card
+                            className="p-8 text-center text-sm text-muted-foreground"
+                            role="status"
+                        >
+                            Anda belum memiliki akses cakupan gudang untuk melihat data Stock NTE.
+                        </Card>
+                    )
+                ) : (
+                    <Card className="p-6 text-sm text-destructive" role="alert">
+                        {overviewRes.error}
+                    </Card>
+                )}
+            </StaggerItem>
+        </StaggerContainer>
     );
 }
