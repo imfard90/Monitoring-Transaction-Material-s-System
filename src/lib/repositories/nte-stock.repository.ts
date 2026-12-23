@@ -19,13 +19,15 @@ import type {
     PaginatedResult,
 } from '@/lib/nte-stock.types';
 import {
+    buildMatrixColumnTypes,
     deriveNteSoName,
     type NteScopeBucket,
     type NteStatusGroup,
     type NteTabKey,
-    type NteWarehouseAccess,
     sanitizeNteLabel,
-} from '@/lib/nte-stock-scope';
+    sortNteItemTypes,
+} from '@/lib/nte-stock-presentation';
+import type { NteWarehouseAccess } from '@/lib/nte-stock-scope';
 
 function toIso(value: Date | string | null | undefined): string | null {
     if (!value) return null;
@@ -227,6 +229,7 @@ export const createNteStockRepository = (_db: Kysely<DB>) => ({
         }
 
         const addrAccessSql = buildAddressAccessCondition(access, 'addr');
+        const addrCurAccessSql = buildAddressAccessCondition(access, 'a_cur');
         const snAccessSql = buildSnAccessCondition(access, scope);
         const tabExpr = buildEffectiveTabExpr();
         const bucketExpr = buildScopeBucketExpr();
@@ -309,41 +312,26 @@ export const createNteStockRepository = (_db: Kysely<DB>) => ({
                     ORDER BY st.sort_order
                 `.execute(_db),
 
-                // 3. Warehouse x Item Type Matrix for active tab + selected scope
+                // 3. Warehouse x Item Type Matrix (always pure AVAILABLE & AVAILABLE ASSET in active WH for the tab)
                 sql<{
                     wh_key: string;
                     item_type: string;
-                    ready: string;
                     avail_reguler: string;
                     avail_asset: string;
-                    in_transit: string;
-                    allocated_proc: string;
-                    technician: string;
-                    installed: string;
-                    unavailable: string;
-                    total: string;
                 }>`
-                    SELECT COALESCE(a_cur.address_name, a_last.address_name, '__external__') AS wh_key,
+                    SELECT a_cur.address_name AS wh_key,
                            item.type AS item_type,
-                           COUNT(*) FILTER (WHERE st.is_stock_available = TRUE)::text AS ready,
                            COUNT(*) FILTER (WHERE sn.inventory_status = 'AVAILABLE')::text AS avail_reguler,
-                           COUNT(*) FILTER (WHERE sn.inventory_status = 'AVAILABLE ASSET')::text AS avail_asset,
-                           COUNT(*) FILTER (WHERE st.status_group = 'in_transit')::text AS in_transit,
-                           COUNT(*) FILTER (WHERE st.status_group = 'allocated')::text AS allocated_proc,
-                           COUNT(*) FILTER (WHERE st.status_group = 'technician')::text AS technician,
-                           COUNT(*) FILTER (WHERE st.status_group = 'installed')::text AS installed,
-                           COUNT(*) FILTER (WHERE st.status_group = 'unavailable')::text AS unavailable,
-                           COUNT(*)::text AS total
+                           COUNT(*) FILTER (WHERE sn.inventory_status = 'AVAILABLE ASSET')::text AS avail_asset
                     FROM nte_inventory.mas_sn_nte sn
+                    JOIN nte_inventory.mas_address_nte a_cur ON a_cur.address_name = sn.address
                     JOIN nte_inventory.mas_item_nte item ON item.id = sn.item_id
-                    JOIN nte_inventory.mas_status_nte st ON st.status_code = sn.inventory_status
-                    LEFT JOIN nte_inventory.mas_address_nte a_cur ON a_cur.address_name = sn.address
-                    LEFT JOIN nte_inventory.mas_address_nte a_last ON a_last.address_name = sn.last_warehouse_address
-                    WHERE ${tabExpr} = ${tab}
-                      AND ${scopeBucketSql}
-                      AND ${snAccessSql}
-                    GROUP BY 1, item.type
-                    ORDER BY 1, item.type
+                    WHERE a_cur.sync_enabled = TRUE
+                      AND a_cur.owner::text = ${tab}
+                      AND sn.inventory_status IN ('AVAILABLE', 'AVAILABLE ASSET')
+                      AND ${addrCurAccessSql}
+                    GROUP BY a_cur.address_name, item.type
+                    ORDER BY a_cur.address_name, item.type
                 `.execute(_db),
 
                 // 4. Models + filter dropdowns for active tab + selected scope
@@ -442,15 +430,17 @@ export const createNteStockRepository = (_db: Kysely<DB>) => ({
                     scmtLocationCode: row.scmt_location_code,
                     lastSyncedAt: syncedAt,
                     syncStatus: row.sync_status,
-                    ready: 0,
-                    availableReguler: 0,
-                    availableAsset: 0,
-                    inTransit: 0,
-                    allocatedProcess: 0,
+                    ready: readyStock,
+                    availableReguler: availReg,
+                    availableAsset: availAsset,
+                    inTransit,
+                    allocatedProcess: allocatedProc,
                     technician: 0,
                     installed: 0,
-                    unavailable: 0,
-                    total: 0,
+                    unavailable,
+                    total: totalInWh,
+                    availableCategories: {},
+                    assetCategories: {},
                     categories: {},
                 });
             }
@@ -518,45 +508,27 @@ export const createNteStockRepository = (_db: Kysely<DB>) => ({
             .sort((a, b) => a.sortOrder - b.sortOrder)
             .map(({ sortOrder: _sortOrder, ...rest }) => rest);
 
-        // Merge Matrix Rows
+        // Merge Matrix Rows (AVAILABLE & AVAILABLE ASSET per warehouse x device type)
         const categorySet = new Set<string>();
         for (const r of matrixResult.rows) {
-            categorySet.add(r.item_type);
-            let whRow = activeWhMap.get(r.wh_key);
-            if (!whRow) {
-                whRow = {
-                    addressName: '__external__',
-                    uiLabel: 'Gudang Luar / Histori Tanpa Asal',
-                    soName: 'Luar Region',
-                    owner: tab,
-                    scmtLocationCode: null,
-                    lastSyncedAt: null,
-                    syncStatus: null,
-                    ready: 0,
-                    availableReguler: 0,
-                    availableAsset: 0,
-                    inTransit: 0,
-                    allocatedProcess: 0,
-                    technician: 0,
-                    installed: 0,
-                    unavailable: 0,
-                    total: 0,
-                    categories: {},
-                };
-                activeWhMap.set(r.wh_key, whRow);
-            }
+            const whRow = activeWhMap.get(r.wh_key);
+            if (!whRow) continue;
 
-            const ready = Number(r.ready);
-            const total = Number(r.total);
-            whRow.ready += ready;
-            whRow.availableReguler += Number(r.avail_reguler);
-            whRow.availableAsset += Number(r.avail_asset);
-            whRow.inTransit += Number(r.in_transit);
-            whRow.allocatedProcess += Number(r.allocated_proc);
-            whRow.technician += Number(r.technician);
-            whRow.installed += Number(r.installed);
-            whRow.unavailable += Number(r.unavailable);
-            whRow.total += total;
+            const availQty = Number(r.avail_reguler);
+            const assetQty = Number(r.avail_asset);
+            const ready = availQty + assetQty;
+
+            if (ready > 0) {
+                categorySet.add(r.item_type);
+            }
+            if (availQty > 0) {
+                whRow.availableCategories[r.item_type] =
+                    (whRow.availableCategories[r.item_type] ?? 0) + availQty;
+            }
+            if (assetQty > 0) {
+                whRow.assetCategories[r.item_type] =
+                    (whRow.assetCategories[r.item_type] ?? 0) + assetQty;
+            }
 
             const existingCat: NteWarehouseCategoryBreakdown = whRow.categories[r.item_type] ?? {
                 type: r.item_type,
@@ -565,20 +537,11 @@ export const createNteStockRepository = (_db: Kysely<DB>) => ({
                 total: 0,
             };
             existingCat.ready += ready;
-            existingCat.nonReady += total - ready;
-            existingCat.total += total;
+            existingCat.total += ready;
             whRow.categories[r.item_type] = existingCat;
         }
 
-        const preferredOrder = ['ONT', 'ACCESS POINT (AP)', 'STB', 'ADD ON', 'SFP', 'L2SW'];
-        const categories = Array.from(categorySet).sort((a, b) => {
-            const ia = preferredOrder.indexOf(a);
-            const ib = preferredOrder.indexOf(b);
-            if (ia !== -1 && ib !== -1) return ia - ib;
-            if (ia !== -1) return -1;
-            if (ib !== -1) return 1;
-            return a.localeCompare(b);
-        });
+        const categories = buildMatrixColumnTypes(categorySet);
 
         const topModels: NteTopModelItem[] = [];
         const typeSet = new Set<string>();
@@ -599,14 +562,7 @@ export const createNteStockRepository = (_db: Kysely<DB>) => ({
             }
         }
 
-        const typeOptions = Array.from(typeSet).sort((a, b) => {
-            const ia = preferredOrder.indexOf(a);
-            const ib = preferredOrder.indexOf(b);
-            if (ia !== -1 && ib !== -1) return ia - ib;
-            if (ia !== -1) return -1;
-            if (ib !== -1) return 1;
-            return a.localeCompare(b);
-        });
+        const typeOptions = sortNteItemTypes(typeSet);
 
         return {
             tab,

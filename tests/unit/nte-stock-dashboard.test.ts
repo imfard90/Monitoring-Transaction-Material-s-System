@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { buildMatrixColumnTypes, sortNteItemTypes } from '@/lib/nte-stock-presentation';
 import {
     deriveNteSoName,
     formatNteTransactionType,
@@ -351,5 +352,67 @@ describe('Stock NTE UI & Navigation Contracts', () => {
             expect(src).not.toContain('@/lib/logger');
             expect(src).not.toContain('@/lib/db');
         }
+    });
+
+    it('orders ONT tiers and matrix categories canonically while keeping 7 core types', () => {
+        expect(
+            sortNteItemTypes([
+                'L2SW',
+                'ADD ON',
+                'ONT BIG',
+                'SFP',
+                'ONT SINGLE',
+                'STB',
+                'ONT DUAL',
+                'ACCESS POINT (AP)',
+                'ONT PREMIUM',
+            ])
+        ).toEqual([
+            'ONT SINGLE',
+            'ONT DUAL',
+            'ONT PREMIUM',
+            'ONT BIG',
+            'ACCESS POINT (AP)',
+            'STB',
+            'ADD ON',
+            'SFP',
+            'L2SW',
+        ]);
+
+        // TELKOM tab (no SFP/L2SW) keeps 7 core types only
+        expect(buildMatrixColumnTypes(['ADD ON', 'STB', 'ONT DUAL'])).toEqual([
+            'ONT SINGLE',
+            'ONT DUAL',
+            'ONT PREMIUM',
+            'ONT BIG',
+            'ACCESS POINT (AP)',
+            'STB',
+            'ADD ON',
+        ]);
+
+        // TIF tab (with SFP & L2SW) includes SFP & L2SW at the end
+        expect(buildMatrixColumnTypes(['ONT PREMIUM', 'SFP', 'L2SW'])).toEqual([
+            'ONT SINGLE',
+            'ONT DUAL',
+            'ONT PREMIUM',
+            'ONT BIG',
+            'ACCESS POINT (AP)',
+            'STB',
+            'ADD ON',
+            'SFP',
+            'L2SW',
+        ]);
+    });
+
+    it('renders two stacked AVAILABLE and AVAILABLE ASSET matrix subtables', () => {
+        const matrixSrc = readFileSync(
+            join(
+                process.cwd(),
+                'src/app/(DashboardLayout)/stock-nte/_components/NteWarehouseMatrix.tsx'
+            ),
+            'utf8'
+        );
+        expect(matrixSrc).toContain('targetStatusCode="AVAILABLE"');
+        expect(matrixSrc).toContain('targetStatusCode="AVAILABLE ASSET"');
     });
 });

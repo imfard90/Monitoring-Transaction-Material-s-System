@@ -263,14 +263,25 @@ export function StockNteDashboardClient({
             warehouse?: string;
             itemType?: string;
             statusGroup?: string;
+            statusCode?: string;
             merek?: string;
             search?: string;
+            scope?: NteScopeBucket;
         }) => {
+            if (patch.scope !== undefined) setScope(patch.scope);
             if (patch.warehouse !== undefined) setWarehouse(patch.warehouse);
             if (patch.itemType !== undefined) setItemType(patch.itemType);
             if (patch.statusGroup !== undefined) {
                 setStatusGroup(patch.statusGroup);
-                setStatusCode('all');
+                if (patch.statusCode === undefined) {
+                    setStatusCode('all');
+                }
+            }
+            if (patch.statusCode !== undefined) {
+                setStatusCode(patch.statusCode);
+                if (patch.statusCode !== 'all') {
+                    setStatusGroup('all');
+                }
             }
             if (patch.merek !== undefined) setMerek(patch.merek);
             if (patch.search !== undefined) {
@@ -826,7 +837,7 @@ export function StockNteDashboardClient({
                     scope={scope}
                     selectedWarehouse={warehouse}
                     selectedItemType={itemType}
-                    selectedStatusGroup={statusGroup}
+                    selectedStatusCode={statusCode}
                     onSelectFilter={handleMatrixFilter}
                 />
             )}
@@ -1015,9 +1026,19 @@ export function StockNteDashboardClient({
                     {/* Result metadata bar */}
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
                         <div className="flex flex-wrap items-center gap-1.5">
+                            {statusCode !== 'all' && (
+                                <Badge variant="lightPrimary" className="text-[11px]">
+                                    Status: {statusCode}
+                                </Badge>
+                            )}
                             {statusGroup !== 'all' && (
                                 <Badge variant="lightPrimary" className="text-[11px]">
                                     Grup Status: {statusGroup}
+                                </Badge>
+                            )}
+                            {itemType !== 'all' && (
+                                <Badge variant="outline" className="text-[11px]">
+                                    Kategori: {itemType}
                                 </Badge>
                             )}
                             {warehouse !== 'all' && (

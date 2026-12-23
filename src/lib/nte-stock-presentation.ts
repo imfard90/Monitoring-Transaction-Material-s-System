@@ -2,6 +2,60 @@ export type NteTabKey = 'tif' | 'telkom';
 export type NteScopeBucket = 'warehouse' | 'technician' | 'installed' | 'all';
 export type NteViewMode = 'summary' | 'serials';
 
+export const NTE_CORE_ITEM_TYPES = [
+    'ONT SINGLE',
+    'ONT DUAL',
+    'ONT PREMIUM',
+    'ONT BIG',
+    'ACCESS POINT (AP)',
+    'STB',
+    'ADD ON',
+] as const;
+
+export const NTE_TYPE_DISPLAY_ORDER = [
+    ...NTE_CORE_ITEM_TYPES,
+    'SFP',
+    'L2SW',
+    'MODEM',
+    'REMOTE',
+    'AKSESORIS AP',
+] as const;
+
+const NTE_SHORT_TYPE_LABELS: Record<string, string> = {
+    'ONT SINGLE': 'ONT SINGLE',
+    'ONT DUAL': 'ONT DUAL',
+    'ONT PREMIUM': 'ONT PREMIUM',
+    'ONT BIG': 'ONT BIG',
+    'ACCESS POINT (AP)': 'AP',
+    STB: 'STB',
+    'ADD ON': 'ADD ON',
+    SFP: 'SFP',
+    L2SW: 'L2SW',
+    MODEM: 'MODEM',
+    REMOTE: 'REMOTE',
+    'AKSESORIS AP': 'AKS. AP',
+};
+
+export function getNteCategoryShortLabel(category: string): string {
+    return NTE_SHORT_TYPE_LABELS[category] ?? category;
+}
+
+export function sortNteItemTypes(types: Iterable<string>): string[] {
+    const order = NTE_TYPE_DISPLAY_ORDER as readonly string[];
+    return Array.from(new Set(types)).sort((a, b) => {
+        const ia = order.indexOf(a);
+        const ib = order.indexOf(b);
+        if (ia !== -1 && ib !== -1) return ia - ib;
+        if (ia !== -1) return -1;
+        if (ib !== -1) return 1;
+        return a.localeCompare(b);
+    });
+}
+
+export function buildMatrixColumnTypes(observedTypes: Iterable<string>): string[] {
+    return sortNteItemTypes([...NTE_CORE_ITEM_TYPES, ...observedTypes]);
+}
+
 export type NteStatusGroup =
     | 'available'
     | 'in_transit'

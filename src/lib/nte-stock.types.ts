@@ -62,6 +62,8 @@ export interface NteWarehouseMatrixRow {
     installed: number;
     unavailable: number;
     total: number;
+    availableCategories: Record<string, number>;
+    assetCategories: Record<string, number>;
     categories: Record<string, NteWarehouseCategoryBreakdown>;
 }
 
