@@ -7,6 +7,7 @@
 
 import type { Kysely, Transaction } from 'kysely';
 import { sql } from 'kysely';
+import { getWibDayBounds } from '@/lib/date-wib';
 import type { DB } from '@/lib/db/database.types';
 import { expandWarehouseAliases } from '@/lib/warehouse-helper';
 import type { HasilRekonItem, HasilRekonPaginatedFilter } from './types';
@@ -24,7 +25,11 @@ export const createHasilRekonRepository = (dbClient: Kysely<DB> | Transaction<DB
         let query = dbClient
             .selectFrom('inventory.rekon_used_header as ruh')
             .innerJoin('inventory.rekon_used_list as rul', 'rul.rekon_used_id', 'ruh.id')
-            .innerJoin('inventory.materials as m', 'm.code', 'rul.designator_id')
+            .innerJoin('inventory.materials as m', (join) =>
+                join.on(
+                    sql<boolean>`TRIM(${sql.ref('m.code')}) = TRIM(${sql.ref('rul.designator_id')})`
+                )
+            )
             .select([
                 'ruh.id as header_id',
                 'rul.id as item_id',
@@ -47,7 +52,11 @@ export const createHasilRekonRepository = (dbClient: Kysely<DB> | Transaction<DB
         if (params.warehouseIds !== undefined) {
             if (params.warehouseIds.length === 0) return [];
             query = query
-                .innerJoin('inventory.sap_out_header as soh', 'soh.sap_number', 'rul.out_sap')
+                .innerJoin('inventory.sap_out_header as soh', (join) =>
+                    join.on(
+                        sql<boolean>`TRIM(${sql.ref('soh.sap_number')}) = TRIM(${sql.ref('rul.out_sap')})`
+                    )
+                )
                 .where(
                     sql<boolean>`${sql.ref('soh.warehouse_id')} = ANY(${params.warehouseIds as number[]}::int[])`
                 );
@@ -168,15 +177,17 @@ export const createHasilRekonRepository = (dbClient: Kysely<DB> | Transaction<DB
         }
 
         if (options.startDate) {
-            const start = new Date(options.startDate);
-            start.setHours(0, 0, 0, 0);
-            whereConditions.push(sql`created_at >= ${start}`);
+            const bounds = getWibDayBounds(options.startDate);
+            if (bounds) {
+                whereConditions.push(sql`created_at >= ${bounds.start}`);
+            }
         }
 
         if (options.endDate) {
-            const end = new Date(options.endDate);
-            end.setHours(23, 59, 59, 999);
-            whereConditions.push(sql`created_at <= ${end}`);
+            const bounds = getWibDayBounds(options.endDate);
+            if (bounds) {
+                whereConditions.push(sql`created_at <= ${bounds.end}`);
+            }
         }
 
         if (options.search?.trim()) {
@@ -215,8 +226,8 @@ export const createHasilRekonRepository = (dbClient: Kysely<DB> | Transaction<DB
                     soh.warehouse_id as wh_id
                 FROM inventory.rekon_used_header ruh
                 JOIN inventory.rekon_used_list rul ON rul.rekon_used_id = ruh.id
-                JOIN inventory.materials m ON m.code = rul.designator_id
-                LEFT JOIN inventory.sap_out_header soh ON soh.sap_number = rul.out_sap
+                JOIN inventory.materials m ON m.code = TRIM(rul.designator_id)
+                LEFT JOIN inventory.sap_out_header soh ON soh.sap_number = TRIM(rul.out_sap)
                 UNION ALL
                 SELECT 
                     tuh.id as header_id,
@@ -314,36 +325,75 @@ export const createHasilRekonRepository = (dbClient: Kysely<DB> | Transaction<DB
      * Get distinct filter options for hasil rekon (warehouses, materials, types)
      */
     getHasilRekonFilterOptions: async (warehouseIds?: readonly number[]) => {
-        let whQuery = dbClient
-            .selectFrom('inventory.rekon_used_header as ruh')
-            .select('ruh.name_gudang as name')
-            .distinct()
-            .orderBy('ruh.name_gudang', 'asc');
-
-        if (warehouseIds !== undefined) {
-            if (warehouseIds.length === 0) {
-                return { warehouses: [], materials: [], types: ['psb', 'lensa', 'mt', 'ro'] };
-            }
-            whQuery = whQuery
-                .innerJoin('inventory.rekon_used_list as rul', 'rul.rekon_used_id', 'ruh.id')
-                .innerJoin('inventory.sap_out_header as soh', 'soh.sap_number', 'rul.out_sap')
-                .where(
-                    sql<boolean>`${sql.ref('soh.warehouse_id')} = ANY(${warehouseIds as number[]}::int[])`
-                );
+        if (warehouseIds !== undefined && warehouseIds.length === 0) {
+            return { warehouses: [], materials: [], types: [] };
         }
-        const whs = await whQuery.execute();
-        const warehouses = Array.from(new Set(whs.map((w) => w.name).filter(Boolean))) as string[];
 
-        const mats = await dbClient
-            .selectFrom('inventory.materials')
-            .select('code')
-            .orderBy('code', 'asc')
-            .execute();
+        const whFilterRekon =
+            warehouseIds !== undefined
+                ? sql`AND soh.warehouse_id = ANY(${warehouseIds as number[]}::int[])`
+                : sql``;
+        const whFilterTuh =
+            warehouseIds !== undefined
+                ? sql`AND soh.warehouse_id = ANY(${warehouseIds as number[]}::int[])`
+                : sql``;
+
+        const [whRes, typeRes, mats] = await Promise.all([
+            sql<{ name: string | null }>`
+                SELECT DISTINCT name
+                FROM (
+                    SELECT NULLIF(TRIM(ruh.name_gudang), '') AS name
+                    FROM inventory.rekon_used_header ruh
+                    ${
+                        warehouseIds !== undefined
+                            ? sql`JOIN inventory.rekon_used_list rul ON rul.rekon_used_id = ruh.id
+                                  JOIN inventory.sap_out_header soh ON soh.sap_number = TRIM(rul.out_sap)`
+                            : sql``
+                    }
+                    WHERE NULLIF(TRIM(ruh.name_gudang), '') IS NOT NULL
+                    ${whFilterRekon}
+                    UNION
+                    SELECT NULLIF(TRIM(tuh.name_wh), '') AS name
+                    FROM inventory.transaction_used_header tuh
+                    JOIN inventory.sap_out_header soh ON soh.id = tuh.sap_out_id
+                    WHERE NULLIF(TRIM(tuh.name_wh), '') IS NOT NULL
+                    ${whFilterTuh}
+                ) wh
+                ORDER BY name ASC
+            `.execute(dbClient),
+            sql<{ wo_type: string | null }>`
+                SELECT DISTINCT wo_type
+                FROM (
+                    SELECT NULLIF(TRIM(ruh.wo_type::text), '') AS wo_type
+                    FROM inventory.rekon_used_header ruh
+                    ${
+                        warehouseIds !== undefined
+                            ? sql`JOIN inventory.rekon_used_list rul ON rul.rekon_used_id = ruh.id
+                                  JOIN inventory.sap_out_header soh ON soh.sap_number = TRIM(rul.out_sap)`
+                            : sql``
+                    }
+                    WHERE NULLIF(TRIM(ruh.wo_type::text), '') IS NOT NULL
+                    ${whFilterRekon}
+                    UNION
+                    SELECT NULLIF(TRIM(tuh.wo_type::text), '') AS wo_type
+                    FROM inventory.transaction_used_header tuh
+                    JOIN inventory.sap_out_header soh ON soh.id = tuh.sap_out_id
+                    WHERE NULLIF(TRIM(tuh.wo_type::text), '') IS NOT NULL
+                    ${whFilterTuh}
+                ) tp
+                ORDER BY wo_type ASC
+            `.execute(dbClient),
+            dbClient
+                .selectFrom('inventory.materials')
+                .select('code')
+                .orderBy('code', 'asc')
+                .execute(),
+        ]);
 
         return {
-            warehouses,
+            warehouses: whRes.rows.map((w) => w.name).filter(Boolean) as string[],
             materials: mats.map((m) => m.code).filter(Boolean) as string[],
-            types: ['psb', 'lensa', 'mt', 'ro'],
+            types: typeRes.rows.map((t) => t.wo_type).filter(Boolean) as string[],
         };
     },
 
@@ -387,8 +437,8 @@ export const createHasilRekonRepository = (dbClient: Kysely<DB> | Transaction<DB
                     soh.warehouse_id as wh_id
                 FROM inventory.rekon_used_header ruh
                 JOIN inventory.rekon_used_list rul ON rul.rekon_used_id = ruh.id
-                JOIN inventory.materials m ON m.code = rul.designator_id
-                LEFT JOIN inventory.sap_out_header soh ON soh.sap_number = rul.out_sap
+                JOIN inventory.materials m ON m.code = TRIM(rul.designator_id)
+                LEFT JOIN inventory.sap_out_header soh ON soh.sap_number = TRIM(rul.out_sap)
                 UNION ALL
                 SELECT 
                     tuh.id as header_id,

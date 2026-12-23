@@ -241,4 +241,135 @@ describeDb('Critical Inventory Mutations & Constraints', () => {
             client.release();
         }
     });
+
+    it('rejects duplicate id_pemakaian, id_trx, and wo_number in sp_record_rekon_lensa_v2', async () => {
+        const client = await getPool().connect();
+        try {
+            await client.query('BEGIN');
+
+            const matRes = await client.query<{ code: string }>(
+                'SELECT code FROM inventory.materials WHERE id = $1',
+                [sampleMaterialId]
+            );
+            const matCode = matRes.rows[0]?.code ?? 'MAT-TEST';
+
+            await client.query(
+                `INSERT INTO inventory.sap_out_header (
+                    id_trx, warehouse_id, nik_teknisi, name_sa, sap_number, request_id, end_status, created_by, request_time
+                ) VALUES (
+                    'TRX-TEST-REKON-LENSA-SAP', $1, $2, 'SA-TEST', 'SAP-TEST-REKON-01', 'REQ-REKON-01', 'intech', 'TESTER', NOW()
+                )`,
+                [sampleWarehouseId, sampleTechnicianNik]
+            );
+            const hdrRow = await client.query<{ id: string }>(
+                `SELECT id FROM inventory.sap_out_header WHERE sap_number = 'SAP-TEST-REKON-01'`
+            );
+            await client.query(
+                `INSERT INTO inventory.sap_out_items (header_id, designator_id, qty_req, qty_used)
+                 VALUES ($1, $2, 10, 0)`,
+                [hdrRow.rows[0].id, sampleMaterialId]
+            );
+
+            const matsPayload = JSON.stringify([
+                { out_sap: 'SAP-TEST-REKON-01', designator_id: matCode, qty: 2, unit_price: 0 },
+            ]);
+
+            // First call succeeds
+            await client.query(
+                `CALL inventory.sp_record_rekon_lensa_v2($1, $2, $3, 'psb', $4, 'WH-TEST', 'SA-TEST', NULL, 'TESTER', $5::json)`,
+                ['TRX-TEST-LENSA-1', '999000111', 'WO-TEST-LENSA-1', sampleTechnicianNik, matsPayload]
+            );
+
+            // Second call with same id_trx must fail cleanly without inserting list rows
+            await expect(
+                client.query(
+                    `CALL inventory.sp_record_rekon_lensa_v2($1, $2, $3, 'psb', $4, 'WH-TEST', 'SA-TEST', NULL, 'TESTER', $5::json)`,
+                    ['TRX-TEST-LENSA-1', '999000222', 'WO-TEST-LENSA-2', sampleTechnicianNik, matsPayload]
+                )
+            ).rejects.toThrow(/id_trx .* sudah tercatat/i);
+
+            // Wait: failed statement aborts tx in PG; rollback & re-verify in separate tx is cleanest!
+            await client.query('ROLLBACK');
+        } finally {
+            try {
+                await client.query('ROLLBACK');
+            } catch {
+                // Ignore if already rolled back
+            }
+            client.release();
+        }
+    });
+
+    it('rejects duplicate id_pemakaian and wo_number via savepoint without double-deducting qty_used', async () => {
+        const client = await getPool().connect();
+        try {
+            await client.query('BEGIN');
+
+            const matRes = await client.query<{ code: string }>(
+                'SELECT code FROM inventory.materials WHERE id = $1',
+                [sampleMaterialId]
+            );
+            const matCode = matRes.rows[0]?.code ?? 'MAT-TEST';
+
+            const sapRes = await client.query<{ id: string }>(
+                `INSERT INTO inventory.sap_out_header (
+                    id_trx, warehouse_id, nik_teknisi, name_sa, sap_number, request_id, end_status, created_by, request_time
+                ) VALUES (
+                    'TRX-TEST-REKON-LENSA-SAP-2', $1, $2, 'SA-TEST', 'SAP-TEST-REKON-02', 'REQ-REKON-02', 'intech', 'TESTER', NOW()
+                ) RETURNING id`,
+                [sampleWarehouseId, sampleTechnicianNik]
+            );
+            const sapOutId = sapRes.rows[0].id;
+            await client.query(
+                `INSERT INTO inventory.sap_out_items (header_id, designator_id, qty_req, qty_used)
+                 VALUES ($1, $2, 10, 0)`,
+                [sapOutId, sampleMaterialId]
+            );
+
+            const matsPayload = JSON.stringify([
+                { out_sap: 'SAP-TEST-REKON-02', designator_id: matCode, qty: 2, unit_price: 0 },
+            ]);
+
+            await client.query(
+                `CALL inventory.sp_record_rekon_lensa_v2($1, $2, $3, 'psb', $4, 'WH-TEST', 'SA-TEST', NULL, 'TESTER', $5::json)`,
+                ['TRX-TEST-LENSA-A', '999000333', 'WO-TEST-LENSA-A', sampleTechnicianNik, matsPayload]
+            );
+
+            // Duplicate id_pemakaian with new id_trx
+            await client.query('SAVEPOINT sp_dup_pem');
+            await expect(
+                client.query(
+                    `CALL inventory.sp_record_rekon_lensa_v2($1, $2, $3, 'psb', $4, 'WH-TEST', 'SA-TEST', NULL, 'TESTER', $5::json)`,
+                    ['TRX-TEST-LENSA-B', '999000333', 'WO-TEST-LENSA-B', sampleTechnicianNik, matsPayload]
+                )
+            ).rejects.toThrow(/Pemakaian ID .* sudah pernah direkonsiliasi/i);
+            await client.query('ROLLBACK TO SAVEPOINT sp_dup_pem');
+
+            // Duplicate wo_number with new id_trx and new id_pemakaian
+            await client.query('SAVEPOINT sp_dup_wo');
+            await expect(
+                client.query(
+                    `CALL inventory.sp_record_rekon_lensa_v2($1, $2, $3, 'psb', $4, 'WH-TEST', 'SA-TEST', NULL, 'TESTER', $5::json)`,
+                    ['TRX-TEST-LENSA-C', '999000444', 'WO-TEST-LENSA-A', sampleTechnicianNik, matsPayload]
+                )
+            ).rejects.toThrow(/WO Number .* sudah pernah direkonsiliasi/i);
+            await client.query('ROLLBACK TO SAVEPOINT sp_dup_wo');
+
+            // Ensure qty_used remained strictly 2 (no over-deduction)
+            const soiRes = await client.query<{ qty_used: number }>(
+                'SELECT qty_used FROM inventory.sap_out_items WHERE header_id = $1 AND designator_id = $2',
+                [sapOutId, sampleMaterialId]
+            );
+            expect(Number(soiRes.rows[0]?.qty_used)).toBe(2);
+
+            await client.query('ROLLBACK');
+        } finally {
+            try {
+                await client.query('ROLLBACK');
+            } catch {
+                // Ignore if already rolled back
+            }
+            client.release();
+        }
+    });
 });

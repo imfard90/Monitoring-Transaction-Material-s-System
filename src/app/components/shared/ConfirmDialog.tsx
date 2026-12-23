@@ -40,7 +40,14 @@ export function ConfirmDialog({
     variant = 'default',
 }: ConfirmDialogProps) {
     return (
-        <Dialog open={isOpen} onOpenChange={onOpenChange}>
+        <Dialog
+            open={isOpen}
+            onOpenChange={(open) => {
+                if (!loading) {
+                    onOpenChange(open);
+                }
+            }}
+        >
             <DialogContent className="sm:max-w-150 bg-background text-foreground p-0 overflow-hidden border border-border rounded-xl">
                 <DialogHeader className="p-6 bg-muted/50 border-b border-border">
                     <DialogTitle className="text-xl text-foreground">{title}</DialogTitle>

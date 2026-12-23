@@ -155,7 +155,7 @@ export async function getHasilRekonFilterOptions() {
             return {
                 warehouses: [],
                 materials: [],
-                types: ['psb', 'lensa', 'mt', 'ro'],
+                types: [],
             };
         }
 
@@ -170,7 +170,7 @@ export async function getHasilRekonFilterOptions() {
         return {
             warehouses: [],
             materials: [],
-            types: ['psb', 'lensa', 'mt', 'ro'],
+            types: [],
         };
     }
 }

@@ -2,6 +2,7 @@
 
 import { z } from 'zod';
 import { getSessionUser } from '@/lib/auth-server';
+import { getWibMonthBounds } from '@/lib/date-wib';
 import { actionLogger } from '@/lib/logger';
 import { inventoryRepository } from '@/lib/repositories/inventory.repository';
 
@@ -60,8 +61,7 @@ export async function exportHasilRekonData(input: ExportRekonInput): Promise<Exp
         }
 
         const { month, year } = parseResult.data;
-        const startDate = new Date(year, month - 1, 1, 0, 0, 0, 0);
-        const endDate = new Date(year, month, 0, 23, 59, 59, 999);
+        const { start: startDate, end: endDate } = getWibMonthBounds(month, year);
 
         const data = await inventoryRepository.getHasilRekonExport({
             startDate,

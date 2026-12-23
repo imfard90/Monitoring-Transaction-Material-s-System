@@ -176,6 +176,7 @@ describe('rekon-actions server actions', () => {
 
             const res = await getHasilRekonFilterOptions();
             expect(res.warehouses).toEqual([]);
+            expect(res.types).toEqual([]);
             expect(mockInventoryRepo.getHasilRekonFilterOptions).not.toHaveBeenCalled();
         });
 

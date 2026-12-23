@@ -518,5 +518,37 @@ describeDb('L5 query logging migration tracked (018)', () => {
             `);
             expect(duplicateIndexes).toHaveLength(0);
         });
+
+        it('088_fix_rekon_lensa_duplicates_and_constraints.sql recorded and unique constraints enforced', async () => {
+            const logRow = await queryOne<{ filename: string }>(`
+                SELECT filename FROM inventory._migration_log
+                WHERE filename = '088_fix_rekon_lensa_duplicates_and_constraints.sql'
+            `);
+            expect(logRow?.filename).toBe('088_fix_rekon_lensa_duplicates_and_constraints.sql');
+
+            const dupCheck = await queryOne<{ cnt: string }>(`
+                SELECT COUNT(*)::text AS cnt
+                FROM (
+                    SELECT id_pemakaian FROM inventory.rekon_used_header GROUP BY id_pemakaian HAVING COUNT(*) > 1
+                    UNION ALL
+                    SELECT wo_number FROM inventory.rekon_used_header WHERE wo_number IS NOT NULL GROUP BY wo_number HAVING COUNT(*) > 1
+                    UNION ALL
+                    SELECT id_trx FROM inventory.rekon_used_header GROUP BY id_trx HAVING COUNT(*) > 1
+                ) d
+            `);
+            expect(dupCheck?.cnt).toBe('0');
+
+            const uqIndexes = await query<{ indexname: string }>(`
+                SELECT indexname FROM pg_indexes
+                WHERE schemaname = 'inventory'
+                  AND tablename = 'rekon_used_header'
+                  AND indexname IN (
+                      'uq_rekon_used_header_id_trx',
+                      'uq_rekon_used_header_id_pemakaian',
+                      'uq_rekon_used_header_wo_number'
+                  )
+            `);
+            expect(uqIndexes).toHaveLength(3);
+        });
     });
 });

@@ -11,6 +11,7 @@ import { StaggerContainer } from '@/components/ui/motion/stagger-container';
 import { StaggerItem } from '@/components/ui/motion/stagger-item';
 import { useDebouncedCallback } from '@/hooks/use-debounce';
 import { useTableFilterNavigation } from '@/hooks/use-table-filters';
+import { formatWibTimestamp, parseFilterDateParam } from '@/lib/date-wib';
 import type { HasilRekonData } from '../_actions/rekon-actions';
 import { exportHasilRekonData } from '../_actions/rekon-export-actions';
 import ExportLoadingOverlay from './ExportLoadingOverlay';
@@ -78,10 +79,11 @@ export default function HasilRekonClient({
     const [typeFilter, setTypeFilter] = useState(initialFilters?.type ?? 'all');
     const [materialFilter, setMaterialFilter] = useState(initialFilters?.material ?? 'all');
     const [dateRange, setDateRange] = useState<DateRange | undefined>(() => {
-        if (initialFilters?.startDate) {
+        const from = parseFilterDateParam(initialFilters?.startDate);
+        if (from) {
             return {
-                from: new Date(initialFilters.startDate),
-                to: initialFilters?.endDate ? new Date(initialFilters.endDate) : undefined,
+                from,
+                to: parseFilterDateParam(initialFilters?.endDate),
             };
         }
         return undefined;
@@ -98,8 +100,8 @@ export default function HasilRekonClient({
         extraParams: {
             type: typeFilter,
             material: materialFilter,
-            startDate: dateRange?.from?.toISOString(),
-            endDate: dateRange?.to?.toISOString(),
+            startDate: dateRange?.from ? format(dateRange.from, 'yyyy-MM-dd') : undefined,
+            endDate: dateRange?.to ? format(dateRange.to, 'yyyy-MM-dd') : undefined,
         },
     });
 
@@ -126,8 +128,8 @@ export default function HasilRekonClient({
                     type: overrides.type === undefined ? typeFilter : overrides.type,
                     material:
                         overrides.material === undefined ? materialFilter : overrides.material,
-                    startDate: date?.from?.toISOString(),
-                    endDate: date?.to?.toISOString(),
+                    startDate: date?.from ? format(date.from, 'yyyy-MM-dd') : undefined,
+                    endDate: date?.to ? format(date.to, 'yyyy-MM-dd') : undefined,
                 }
             );
         },
@@ -229,9 +231,7 @@ export default function HasilRekonClient({
 
             for (const item of result.data) {
                 worksheet.addRow({
-                    timestamp: item.created_at
-                        ? format(new Date(item.created_at), 'yyyy-MM-dd HH:mm:ss')
-                        : '-',
+                    timestamp: formatWibTimestamp(item.created_at),
                     trx_id: item.trx_id || '-',
                     sap_number: item.sap_number || '-',
                     warehouse: item.warehouse_name || '-',

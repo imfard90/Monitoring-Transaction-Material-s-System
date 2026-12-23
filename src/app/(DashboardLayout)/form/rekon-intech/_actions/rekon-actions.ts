@@ -185,46 +185,11 @@ export async function submitRekonIntech(nik: string, items: RekonItemPayload[], 
             idemKey,
             { nik, items },
             async (data) => {
-                // Validate that none of the WOs are managed by Rekon Lensa
                 const woNumbers = Array.from(
                     new Set(data.items.map((item) => item.wo_number.trim()))
-                ).filter(Boolean);
-
-                if (woNumbers.length > 0) {
-                    const lensaWos = await db
-                        .selectFrom('inventory.wo_lensa_header')
-                        .select(['wo_number', 'rekon_check'])
-                        .where(sql<boolean>`${sql.ref('wo_number')} = ANY(${woNumbers}::text[])`)
-                        .execute();
-
-                    if (lensaWos.length > 0) {
-                        const alreadyReconciled = lensaWos.find((w) => w.rekon_check === true);
-                        if (alreadyReconciled) {
-                            throw new Error(
-                                `WO ${alreadyReconciled.wo_number} sudah direkon melalui Rekon Lensa.`
-                            );
-                        }
-                        throw new Error(
-                            `WO ${lensaWos[0].wo_number} terdaftar di WO Lensa Ref. Silakan gunakan Rekon Lensa.`
-                        );
-                    }
-                }
-
-                // Validate WO number uniqueness in transaction_used_header
-                if (woNumbers.length > 0) {
-                    const existingWos = await db
-                        .selectFrom('inventory.transaction_used_header')
-                        .select('wo_number')
-                        .where(sql<boolean>`${sql.ref('wo_number')} = ANY(${woNumbers}::text[])`)
-                        .execute();
-
-                    if (existingWos.length > 0) {
-                        const duplicateWos = existingWos.map((w) => w.wo_number).join(', ');
-                        throw new Error(
-                            `WO Number berikut sudah pernah digunakan: ${duplicateWos}`
-                        );
-                    }
-                }
+                )
+                    .filter(Boolean)
+                    .sort();
 
                 // Group items by sap_out_id, wo_number, wo_type
                 const groups: { [key: string]: RekonItemPayload[] } = {};
@@ -240,6 +205,66 @@ export async function submitRekonIntech(nik: string, items: RekonItemPayload[], 
                 const createdBy = await getSessionNik();
 
                 await db.transaction().execute(async (trx) => {
+                    // Serialize concurrent submissions for the same WO Number
+                    for (const woNum of woNumbers) {
+                        await sql`SELECT pg_advisory_xact_lock(hashtext(${`rekon_wo:${woNum}`}))`.execute(
+                            trx
+                        );
+                    }
+
+                    // Validate that none of the WOs are managed by or already reconciled in Rekon Lensa
+                    if (woNumbers.length > 0) {
+                        const lensaWos = await trx
+                            .selectFrom('inventory.wo_lensa_header')
+                            .select(['wo_number', 'rekon_check'])
+                            .where(
+                                sql<boolean>`${sql.ref('wo_number')} = ANY(${woNumbers}::text[])`
+                            )
+                            .execute();
+
+                        if (lensaWos.length > 0) {
+                            const alreadyReconciled = lensaWos.find((w) => w.rekon_check === true);
+                            if (alreadyReconciled) {
+                                throw new Error(
+                                    `WO ${alreadyReconciled.wo_number} sudah direkon melalui Rekon Lensa.`
+                                );
+                            }
+                            throw new Error(
+                                `WO ${lensaWos[0].wo_number} terdaftar di WO Lensa Ref. Silakan gunakan Rekon Lensa.`
+                            );
+                        }
+
+                        const existingRekonLensa = await trx
+                            .selectFrom('inventory.rekon_used_header')
+                            .select('wo_number')
+                            .where(
+                                sql<boolean>`${sql.ref('wo_number')} = ANY(${woNumbers}::text[])`
+                            )
+                            .execute();
+
+                        if (existingRekonLensa.length > 0) {
+                            throw new Error(
+                                `WO ${existingRekonLensa[0].wo_number} sudah direkon melalui Rekon Lensa.`
+                            );
+                        }
+
+                        // Validate WO number uniqueness in transaction_used_header
+                        const existingWos = await trx
+                            .selectFrom('inventory.transaction_used_header')
+                            .select('wo_number')
+                            .where(
+                                sql<boolean>`${sql.ref('wo_number')} = ANY(${woNumbers}::text[])`
+                            )
+                            .execute();
+
+                        if (existingWos.length > 0) {
+                            const duplicateWos = existingWos.map((w) => w.wo_number).join(', ');
+                            throw new Error(
+                                `WO Number berikut sudah pernah digunakan: ${duplicateWos}`
+                            );
+                        }
+                    }
+
                     const now = new Date();
                     const yymm = `${now.getFullYear().toString().slice(2)}${(now.getMonth() + 1).toString().padStart(2, '0')}`;
 

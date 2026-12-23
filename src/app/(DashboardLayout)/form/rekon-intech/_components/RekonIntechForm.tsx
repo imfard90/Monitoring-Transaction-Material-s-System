@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { FileText } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import type React from 'react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { ConfirmDialog } from '@/app/components/shared/ConfirmDialog';
 import { SearchableSelect } from '@/app/components/shared/SearchableSelect';
@@ -89,6 +89,8 @@ export default function RekonIntechForm() {
     // Modal state
     const [isConfirmModalOpen, setIsConfirmModalOpen] = useState(false);
     const [itemsToSubmit, setItemsToSubmit] = useState<RekonItemPayload[]>([]);
+    const isSubmittingRef = useRef(false);
+    const pendingIdemKeyRef = useRef<string | null>(null);
 
     const { data: techData } = useQuery({
         queryKey: queryKeys.technicians.intech(),
@@ -206,36 +208,48 @@ export default function RekonIntechForm() {
             return;
         }
 
+        pendingIdemKeyRef.current = generateIdempotencyKey();
         setItemsToSubmit(preparedItems);
         setIsConfirmModalOpen(true);
     };
 
     const handleConfirmSubmit = async () => {
+        if (isSubmittingRef.current || loading) return;
+        isSubmittingRef.current = true;
         setLoading(true);
 
-        const idemKey = generateIdempotencyKey();
-        setIdempotencyKey(idemKey, 'inventoryTx');
+        try {
+            const idemKey = pendingIdemKeyRef.current ?? generateIdempotencyKey();
+            pendingIdemKeyRef.current = idemKey;
+            setIdempotencyKey(idemKey, 'inventoryTx');
 
-        const res = await submitRekonIntech(selectedNik, itemsToSubmit, idemKey);
+            const res = await submitRekonIntech(selectedNik, itemsToSubmit, idemKey);
 
-        if (res.success) {
-            toast.success('Rekon Intech berhasil disubmit!');
-            await Promise.all([
-                queryClient.invalidateQueries({ queryKey: queryKeys.technicians.all }),
-                queryClient.invalidateQueries({ queryKey: queryKeys.dashboard.stockIntech() }),
-            ]);
-            setSelectedNik('');
-            setGlobalWoType('');
-            setGlobalWoNumber('');
-            setGlobalNotes('');
-            setIsConfirmModalOpen(false);
-            router.refresh();
-            router.push('/apps/out-material');
-        } else {
-            toast.error(res.error || 'Failed to submit Rekon Intech');
+            if (res.success) {
+                pendingIdemKeyRef.current = null;
+                toast.success('Rekon Intech berhasil disubmit!');
+                await Promise.all([
+                    queryClient.invalidateQueries({ queryKey: queryKeys.technicians.all }),
+                    queryClient.invalidateQueries({ queryKey: queryKeys.dashboard.stockIntech() }),
+                ]);
+                setSelectedNik('');
+                setGlobalWoType('');
+                setGlobalWoNumber('');
+                setGlobalNotes('');
+                setIsConfirmModalOpen(false);
+                router.refresh();
+                router.push('/apps/out-material');
+            } else {
+                pendingIdemKeyRef.current = null;
+                toast.error(res.error || 'Failed to submit Rekon Intech');
+            }
+        } catch (error: unknown) {
+            pendingIdemKeyRef.current = null;
+            toast.error(error instanceof Error ? error.message : 'Failed to submit Rekon Intech');
+        } finally {
+            isSubmittingRef.current = false;
+            setLoading(false);
         }
-
-        setLoading(false);
     };
 
     const selectedTechName = techOptions.find((t) => t.value === selectedNik)?.label || '';
@@ -367,7 +381,12 @@ export default function RekonIntechForm() {
                 {/* Confirmation Modal */}
                 <ConfirmDialog
                     isOpen={isConfirmModalOpen}
-                    onOpenChange={setIsConfirmModalOpen}
+                    onOpenChange={(open) => {
+                        if (!loading) {
+                            setIsConfirmModalOpen(open);
+                            if (!open) pendingIdemKeyRef.current = null;
+                        }
+                    }}
                     title="Konfirmasi Pemakaian Material"
                     description="Periksa kembali ringkasan pemakaian material berikut sebelum mensubmit."
                     onConfirm={handleConfirmSubmit}

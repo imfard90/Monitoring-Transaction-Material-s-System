@@ -32,21 +32,31 @@ vi.mock('@/lib/repositories', () => ({
 }));
 
 const mockWoLensaExecute = vi.fn();
+const mockRekonLensaUsedExecute = vi.fn();
+
+const createIntechSelectFrom = (table: string) => ({
+    select: vi.fn(() => ({
+        where: vi.fn(() => ({
+            where: vi.fn().mockReturnThis(),
+            executeTakeFirst: mockDbExecuteTakeFirst,
+            execute:
+                table === 'inventory.wo_lensa_header'
+                    ? mockWoLensaExecute
+                    : table === 'inventory.rekon_used_header'
+                      ? mockRekonLensaUsedExecute
+                      : mockDbExecute,
+        })),
+    })),
+});
 
 vi.mock('@/lib/db/db', () => ({
     db: {
-        selectFrom: vi.fn((table: string) => ({
-            select: vi.fn(() => ({
-                where: vi.fn(() => ({
-                    where: vi.fn().mockReturnThis(),
-                    executeTakeFirst: mockDbExecuteTakeFirst,
-                    execute:
-                        table === 'inventory.wo_lensa_header' ? mockWoLensaExecute : mockDbExecute,
-                })),
-            })),
-        })),
+        selectFrom: vi.fn((table: string) => createIntechSelectFrom(table)),
         transaction: () => ({
-            execute: async (cb: any) => cb({}),
+            execute: async (cb: any) =>
+                cb({
+                    selectFrom: vi.fn((table: string) => createIntechSelectFrom(table)),
+                }),
         }),
     },
 }));
@@ -93,6 +103,7 @@ describe('rekon-intech-actions Unit Tests', () => {
         );
         mockDbExecuteTakeFirst.mockResolvedValue(null);
         mockWoLensaExecute.mockResolvedValue([]); // No wo_lensa_header conflict
+        mockRekonLensaUsedExecute.mockResolvedValue([]); // No rekon_used_header conflict
         mockDbExecute.mockResolvedValue([]); // No existing WO numbers
         mockSqlExecute.mockResolvedValue({ rows: [{ seq: '0005' }] });
         mockSubmitRekonIntechRepo.mockResolvedValue({ rows: [] });
@@ -128,6 +139,15 @@ describe('rekon-intech-actions Unit Tests', () => {
         mockWoLensaExecute.mockResolvedValueOnce([{ wo_number: 'WO-2026-001', rekon_check: true }]);
 
         const res = await submitRekonIntech('TKN01', [validItem], 'idem-key-2');
+        expect(res.success).toBe(false);
+        expect(res.error).toContain('sudah direkon melalui Rekon Lensa');
+    });
+
+    it('blocks submission if WO already exists in rekon_used_header', async () => {
+        mockWoLensaExecute.mockResolvedValueOnce([]);
+        mockRekonLensaUsedExecute.mockResolvedValueOnce([{ wo_number: 'WO-2026-001' }]);
+
+        const res = await submitRekonIntech('TKN01', [validItem], 'idem-key-2b');
         expect(res.success).toBe(false);
         expect(res.error).toContain('sudah direkon melalui Rekon Lensa');
     });

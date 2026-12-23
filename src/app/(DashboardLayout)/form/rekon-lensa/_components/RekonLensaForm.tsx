@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'framer-motion';
 import { AlertCircle, CheckCircle2, FileText, Info, PackageCheck } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { ConfirmDialog } from '@/app/components/shared/ConfirmDialog';
 import { SearchableSelect } from '@/app/components/shared/SearchableSelect';
@@ -57,6 +57,8 @@ export default function RekonLensaForm() {
     const [selectedNik, setSelectedNik] = useState<string>('');
     const [selectedWos, setSelectedWos] = useState<Set<string>>(new Set());
     const [showConfirm, setShowConfirm] = useState(false);
+    const isSubmittingRef = useRef(false);
+    const pendingIdemKeyRef = useRef<string | null>(null);
 
     const { data: techData } = useQuery({
         queryKey: queryKeys.technicians.intech(),
@@ -115,6 +117,7 @@ export default function RekonLensaForm() {
         if (!selectedWos.has(idStr)) {
             newSet.add(idStr);
         }
+        pendingIdemKeyRef.current = null;
         setSelectedWos(newSet);
     };
 
@@ -130,19 +133,26 @@ export default function RekonLensaForm() {
             return;
         }
 
+        if (!pendingIdemKeyRef.current) {
+            pendingIdemKeyRef.current = generateIdempotencyKey();
+        }
         setShowConfirm(true);
     };
 
     const confirmSubmit = async () => {
+        if (isSubmittingRef.current || loading) return;
+        isSubmittingRef.current = true;
         setLoading(true);
         try {
             const payload = buildFifoPayload();
-            const idemKey = generateIdempotencyKey();
+            const idemKey = pendingIdemKeyRef.current ?? generateIdempotencyKey();
+            pendingIdemKeyRef.current = idemKey;
             setIdempotencyKey(idemKey);
 
             const res = await submitRekonLensa(selectedNik, payload, idemKey);
 
             if (res.success) {
+                pendingIdemKeyRef.current = null;
                 toast.success('Rekon Lensa berhasil disimpan');
                 await Promise.all([
                     queryClient.invalidateQueries({ queryKey: queryKeys.technicians.all }),
@@ -154,11 +164,14 @@ export default function RekonLensaForm() {
                 router.refresh();
                 router.push('/apps/hasil-rekon');
             } else {
+                pendingIdemKeyRef.current = null;
                 toast.error(res.error || 'Gagal menyimpan Rekon Lensa');
             }
         } catch (error: unknown) {
+            pendingIdemKeyRef.current = null;
             toast.error(error instanceof Error ? error.message : 'Terjadi kesalahan');
         } finally {
+            isSubmittingRef.current = false;
             setLoading(false);
             setShowConfirm(false);
         }
@@ -183,6 +196,7 @@ export default function RekonLensaForm() {
                                 options={techOptions}
                                 value={selectedNik}
                                 onValueChange={(val: string) => {
+                                    pendingIdemKeyRef.current = null;
                                     setSelectedNik(val);
                                     setSelectedWos(new Set());
                                 }}
@@ -470,8 +484,14 @@ export default function RekonLensaForm() {
 
             <ConfirmDialog
                 isOpen={showConfirm}
-                onOpenChange={(open) => setShowConfirm(open)}
+                onOpenChange={(open) => {
+                    if (!loading) {
+                        setShowConfirm(open);
+                        if (!open) pendingIdemKeyRef.current = null;
+                    }
+                }}
                 onConfirm={confirmSubmit}
+                loading={loading}
                 title="Konfirmasi Rekon Lensa"
                 description="Pastikan data WO dan alokasi material sudah benar. Transaksi ini akan memotong stok di tangan teknisi."
                 confirmText={loading ? 'Memproses...' : 'Ya, Submit'}

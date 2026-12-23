@@ -132,6 +132,14 @@ export async function getWOLensa(nik: string) {
             .where('h.nik_pemakai', '=', nik)
             .where('h.wo_number', 'is not', null)
             .where('h.rekon_check', '=', false)
+            .where(
+                sql<boolean>`NOT EXISTS (
+                    SELECT 1
+                    FROM inventory.rekon_used_header ruh
+                    WHERE ruh.id_pemakaian = h.pemakaian_id::text
+                       OR ruh.wo_number = h.wo_number
+                )`
+            )
             .where('h.wo_number', 'not in', (eb) =>
                 eb
                     .selectFrom('inventory.transaction_used_header')
@@ -243,34 +251,81 @@ export async function submitRekonLensa(
             idemKey,
             { nik, items },
             async (data) => {
-                // Validate WO number uniqueness
-                const woNumbers = Array.from(new Set(data.items.map((item) => item.wo_number)));
-                if (woNumbers.length > 0) {
-                    const existingWos = await db
-                        .selectFrom('inventory.transaction_used_header')
-                        .select('wo_number')
-                        .where(sql<boolean>`${sql.ref('wo_number')} = ANY(${woNumbers}::text[])`)
-                        .execute();
-
-                    if (existingWos.length > 0) {
-                        const duplicateWos = existingWos.map((w) => w.wo_number).join(', ');
-                        throw new Error(
-                            `WO Number berikut sudah pernah digunakan: ${duplicateWos}`
-                        );
-                    }
-                }
-
-                // Group by sap_out_id + wo_number
-                const groups: Record<string, RekonLensaItemPayload[]> = {};
-                for (const item of data.items) {
-                    const key = `${item.sap_out_id}_${item.wo_number}`;
-                    if (!groups[key]) groups[key] = [];
-                    groups[key].push(item);
-                }
+                const woNumbers = Array.from(
+                    new Set(data.items.map((item) => item.wo_number.trim()))
+                )
+                    .filter(Boolean)
+                    .sort();
+                const pemakaianIds = Array.from(
+                    new Set(data.items.map((item) => item.pemakaian_id.trim()))
+                )
+                    .filter(Boolean)
+                    .sort();
 
                 const createdBy = await getSessionNik();
 
                 await db.transaction().execute(async (trx) => {
+                    // Serialize concurrent submissions for the same pemakaian_id or wo_number
+                    for (const pemId of pemakaianIds) {
+                        await sql`SELECT pg_advisory_xact_lock(hashtext(${`rekon_lensa_pem:${pemId}`}))`.execute(
+                            trx
+                        );
+                    }
+                    for (const woNum of woNumbers) {
+                        await sql`SELECT pg_advisory_xact_lock(hashtext(${`rekon_wo:${woNum}`}))`.execute(
+                            trx
+                        );
+                    }
+
+                    // Validate uniqueness in inventory.rekon_used_header (id_pemakaian & wo_number)
+                    if (pemakaianIds.length > 0 || woNumbers.length > 0) {
+                        const existingRekon = await trx
+                            .selectFrom('inventory.rekon_used_header')
+                            .select(['id_pemakaian', 'wo_number'])
+                            .where((eb) => {
+                                const conds = [];
+                                if (pemakaianIds.length > 0) {
+                                    conds.push(
+                                        sql<boolean>`${sql.ref('id_pemakaian')} = ANY(${pemakaianIds}::text[])`
+                                    );
+                                }
+                                if (woNumbers.length > 0) {
+                                    conds.push(
+                                        sql<boolean>`${sql.ref('wo_number')} = ANY(${woNumbers}::text[])`
+                                    );
+                                }
+                                return eb.or(conds);
+                            })
+                            .execute();
+
+                        if (existingRekon.length > 0) {
+                            const dupList = existingRekon
+                                .map((r) => r.wo_number || r.id_pemakaian)
+                                .join(', ');
+                            throw new Error(
+                                `WO / Pemakaian ID berikut sudah pernah direkon di Rekon Lensa: ${dupList}`
+                            );
+                        }
+                    }
+
+                    // Validate WO number uniqueness in inventory.transaction_used_header (Rekon Intech)
+                    if (woNumbers.length > 0) {
+                        const existingWos = await trx
+                            .selectFrom('inventory.transaction_used_header')
+                            .select('wo_number')
+                            .where(
+                                sql<boolean>`${sql.ref('wo_number')} = ANY(${woNumbers}::text[])`
+                            )
+                            .execute();
+
+                        if (existingWos.length > 0) {
+                            const duplicateWos = existingWos.map((w) => w.wo_number).join(', ');
+                            throw new Error(
+                                `WO Number berikut sudah pernah digunakan: ${duplicateWos}`
+                            );
+                        }
+                    }
+
                     const now = new Date();
                     const yymm = `${now.getFullYear().toString().slice(2)}${(now.getMonth() + 1).toString().padStart(2, '0')}`;
 

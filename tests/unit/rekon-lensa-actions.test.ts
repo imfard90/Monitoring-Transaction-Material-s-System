@@ -8,6 +8,8 @@ const mockGenerateTrxUsedLensaSeq = vi.fn();
 const mockMarkWoLensaReconciled = vi.fn();
 const mockDbExecuteTakeFirst = vi.fn();
 const mockDbExecute = vi.fn();
+const mockRekonUsedExecute = vi.fn();
+const mockTrxExecuteQuery = vi.fn();
 const mockRevalidatePath = vi.fn();
 
 vi.mock('next/cache', () => ({
@@ -32,14 +34,14 @@ vi.mock('@/lib/repositories', () => ({
     }),
 }));
 
-const createChain = () => {
+const createChain = (executeFn = mockDbExecute) => {
     const chain: any = {
         select: vi.fn(() => chain),
         selectAll: vi.fn(() => chain),
         where: vi.fn(() => chain),
         orderBy: vi.fn(() => chain),
         groupBy: vi.fn(() => chain),
-        execute: (...args: any[]) => mockDbExecute(...args),
+        execute: (...args: any[]) => executeFn(...args),
         executeTakeFirst: (...args: any[]) => mockDbExecuteTakeFirst(...args),
     };
     return chain;
@@ -47,20 +49,33 @@ const createChain = () => {
 
 vi.mock('@/lib/db/db', () => ({
     db: {
-        selectFrom: () => createChain(),
+        selectFrom: () => createChain(mockDbExecute),
         transaction: () => ({
             execute: async (cb: any) =>
                 cb({
-                    selectFrom: () => ({
-                        select: () => ({
-                            where: () => ({
-                                execute: vi.fn().mockResolvedValue([
-                                    { id: 10, code: 'MAT-01' },
-                                    { id: 20, code: 'MAT-02' },
-                                ]),
-                            }),
-                        }),
+                    getExecutor: () => ({
+                        transformQuery: (node: unknown) => node,
+                        compileQuery: () => ({ sql: '', parameters: [], query: {} }),
+                        executeQuery: (...args: any[]) => mockTrxExecuteQuery(...args),
                     }),
+                    selectFrom: (table: string) => {
+                        if (table === 'inventory.materials') {
+                            return {
+                                select: () => ({
+                                    where: () => ({
+                                        execute: vi.fn().mockResolvedValue([
+                                            { id: 10, code: 'MAT-01' },
+                                            { id: 20, code: 'MAT-02' },
+                                        ]),
+                                    }),
+                                }),
+                            };
+                        }
+                        if (table === 'inventory.rekon_used_header') {
+                            return createChain(mockRekonUsedExecute);
+                        }
+                        return createChain(mockDbExecute);
+                    },
                 }),
         }),
     },
@@ -91,6 +106,8 @@ describe('rekon-lensa-actions Unit Tests', () => {
         );
         mockDbExecuteTakeFirst.mockResolvedValue(null);
         mockDbExecute.mockResolvedValue([]);
+        mockRekonUsedExecute.mockResolvedValue([]);
+        mockTrxExecuteQuery.mockResolvedValue({ rows: [] });
         mockGenerateTrxUsedLensaSeq.mockResolvedValue('0012');
         mockRecordRekonLensa.mockResolvedValue({ rows: [] });
         mockMarkWoLensaReconciled.mockResolvedValue(undefined);
@@ -186,11 +203,37 @@ describe('rekon-lensa-actions Unit Tests', () => {
     });
 
     it('blocks submission if WO already exists in transaction_used_header', async () => {
+        mockRekonUsedExecute.mockResolvedValueOnce([]);
         mockDbExecute.mockResolvedValueOnce([{ wo_number: 'WO-LENSA-001' }]);
 
         const res = await submitRekonLensa('TKN01', [validItem], 'idem-lensa-4');
         expect(res.success).toBe(false);
         expect(res.error).toContain('sudah pernah digunakan');
+    });
+
+    it('blocks submission if WO or pemakaian_id already exists in rekon_used_header', async () => {
+        mockRekonUsedExecute.mockResolvedValueOnce([
+            { id_pemakaian: 'PEM-12345', wo_number: 'WO-LENSA-001' },
+        ]);
+
+        const res = await submitRekonLensa('TKN01', [validItem], 'idem-lensa-4b');
+        expect(res.success).toBe(false);
+        expect(res.error).toContain('sudah pernah direkon di Rekon Lensa');
+        expect(mockRecordRekonLensa).not.toHaveBeenCalled();
+    });
+
+    it('RekonLensaForm passes loading prop to ConfirmDialog to prevent double submit', async () => {
+        const fs = await import('node:fs');
+        const path = await import('node:path');
+        const source = fs.readFileSync(
+            path.join(
+                process.cwd(),
+                'src/app/(DashboardLayout)/form/rekon-lensa/_components/RekonLensaForm.tsx'
+            ),
+            'utf8'
+        );
+        expect(source).toMatch(/<ConfirmDialog[\s\S]*loading=\{loading\}/);
+        expect(source).toMatch(/isSubmittingRef\.current/);
     });
 
     it('successfully calls repository recordRekonLensa and markWoLensaReconciled on valid payload', async () => {
