@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -514,5 +515,110 @@ describe('SCMT Auto-Sync Schedule, SP ELT Migration, and Client Hygiene Contract
         expect(syncSheet).toContain('SheetDescription');
         expect(syncSheet).not.toContain('@/lib/policies');
         expect(syncSheet).not.toContain('@/lib/logger');
+    });
+
+    it('enforces quarantine lifecycle in migration 087, repository queries, and Python classifier', () => {
+        const mig087 = readFileSync(
+            join(process.cwd(), 'src/lib/db/migrations/087_nte_scmt_quarantine_scope.sql'),
+            'utf8'
+        );
+        expect(mig087).toContain('ADD COLUMN IF NOT EXISTS is_in_scope BOOLEAN');
+        expect(mig087).toContain("'QUARANTINED'");
+        expect(mig087).toContain(
+            'CREATE OR REPLACE PROCEDURE nte_inventory.sp_process_scmt_nte_batch'
+        );
+
+        const repoSrc = readFileSync(
+            join(process.cwd(), 'src/lib/repositories/nte-stock.repository.ts'),
+            'utf8'
+        );
+        const inScopeMatches = repoSrc.match(/sn\.is_in_scope\s*=\s*TRUE/g) ?? [];
+        expect(inScopeMatches.length).toBeGreaterThanOrEqual(6);
+
+        const dashSrc = readFileSync(
+            join(process.cwd(), 'src/app/(DashboardLayout)/_actions/dashboard-queries.ts'),
+            'utf8'
+        );
+        expect(dashSrc).toContain("where('sn.is_in_scope', '=', true)");
+
+        const pyCheck = execFileSync(
+            'python3',
+            [
+                '-B',
+                '-c',
+                `
+import importlib.util, json
+spec = importlib.util.spec_from_file_location("sync_scmt_nte", "scripts/sync-scmt-nte.py")
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+
+codes = {
+    "TIFDISTRICT30500": "tif_district_lamongan_wh",
+    "TIFSO30503": "tif_so_gresik_wh",
+    "WH-230601-172250-978388000": "ta_so_ccan_gresik_wh",
+}
+
+# 1. Tagged out to Surabaya then distributed by Jagir WH to external tech -> QUARANTINED
+r1 = mod.resolve_scope_and_last_wh(
+    "TECHNICIAN", "INTECHNICIAN", None, "16013783", "MIAKA",
+    [
+        {"location_source_type": "WAREHOUSE", "location_destination_type": "TECHNICIAN", "asal": "TIFSO31405 - TIF SO JAGIR WH", "tujuan": "16013783 - MIAKA"},
+        {"location_source_type": "WAREHOUSE", "location_destination_type": "WAREHOUSE", "asal": "TIFDISTRICT30500 - TIF DISTRICT LAMONGAN WH", "tujuan": "TIFDISTRICT31400 - TIF DISTRICT SURABAYA WH"},
+    ],
+    codes,
+)
+assert r1 == (False, "QUARANTINED", None, "TIFSO31405", "TIF SO JAGIR WH"), r1
+
+# 2. Installed after external warehouse distribution (after earlier Lamongan leg) -> QUARANTINED
+r2 = mod.resolve_scope_and_last_wh(
+    "CUSTOMER", "INSTALLED", None, "111", "CUST A",
+    [
+        {"location_source_type": "TECHNICIAN", "location_destination_type": "CUSTOMER", "asal": "16013783 - MIAKA", "tujuan": "111 - CUST A"},
+        {"location_source_type": "WAREHOUSE", "location_destination_type": "TECHNICIAN", "asal": "TIFSO31405 - TIF SO JAGIR WH", "tujuan": "16013783 - MIAKA"},
+        {"location_source_type": "WAREHOUSE", "location_destination_type": "WAREHOUSE", "asal": "TIFDISTRICT30500 - TIF DISTRICT LAMONGAN WH", "tujuan": "TIFDISTRICT31400 - TIF DISTRICT SURABAYA WH"},
+    ],
+    codes,
+)
+assert r2 == (False, "QUARANTINED", None, "TIFSO31405", "TIF SO JAGIR WH"), r2
+
+# 3. Legacy BULKUPLOAD without warehouse trace -> QUARANTINED
+r3 = mod.resolve_scope_and_last_wh(
+    "CUSTOMER", "INSTALLED", None, "111", "CUST B",
+    [{"location_source_type": None, "location_destination_type": "CUSTOMER", "asal": "-", "tujuan": "111 - CUST B"}],
+    codes,
+)
+assert r3 == (False, "QUARANTINED", None, "111", "CUST B"), r3
+
+# 4. External warehouse item -> QUARANTINED
+r4 = mod.resolve_scope_and_last_wh(
+    "WAREHOUSE", "AVAILABLE ASSET", None, "WH-230516-162437-394", "TA WITEL CCAN MADURA WH",
+    [{"location_source_type": "WAREHOUSE", "location_destination_type": "WAREHOUSE", "asal": "WH-X - OTHER", "tujuan": "WH-230516-162437-394 - TA WITEL CCAN MADURA WH"}],
+    codes,
+)
+assert r4 == (False, "QUARANTINED", None, "WH-230516-162437-394", "TA WITEL CCAN MADURA WH"), r4
+
+# 5. Technician ONPROCESS installation from 11 WH -> IN_TECHNICIAN (IN_SCOPE)
+r5 = mod.resolve_scope_and_last_wh(
+    "TECHNICIAN", "ONPROCESS", None, "25960073", "ANDIKA",
+    [
+        {"location_source_type": "TECHNICIAN", "location_destination_type": "CUSTOMER", "asal": "25960073 - ANDIKA", "tujuan": "123 - CUST C"},
+        {"location_source_type": "WAREHOUSE", "location_destination_type": "TECHNICIAN", "asal": "TIFSO30503 - TIF SO GRESIK WH", "tujuan": "25960073 - ANDIKA"},
+    ],
+    codes,
+)
+assert r5 == (True, "IN_TECHNICIAN", "tif_so_gresik_wh", None, None), r5
+
+# 6. Returned back into 11 WH -> IN_WAREHOUSE (re-entry wakes up quarantine)
+r6 = mod.resolve_scope_and_last_wh(
+    "WAREHOUSE", "AVAILABLE", "tif_so_gresik_wh", "TIFSO30503", "TIF SO GRESIK WH",
+    [], codes,
+)
+assert r6 == (True, "IN_WAREHOUSE", "tif_so_gresik_wh", None, None), r6
+print("PY_QUARANTINE_OK")
+`,
+            ],
+            { cwd: process.cwd(), encoding: 'utf8' }
+        );
+        expect(pyCheck.trim()).toBe('PY_QUARANTINE_OK');
     });
 });

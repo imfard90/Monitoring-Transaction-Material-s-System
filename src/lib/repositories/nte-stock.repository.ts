@@ -170,6 +170,7 @@ function buildFilterConditions(
     filters: Omit<NteStockFilterParams, 'page' | 'pageSize'>
 ): RawBuilder<unknown>[] {
     const conditions: RawBuilder<unknown>[] = [
+        sql`sn.is_in_scope = TRUE`,
         sql`${buildEffectiveTabExpr()} = ${filters.tab}`,
         buildScopeBucketCondition(filters.scope),
         buildSnAccessCondition(access, filters.scope),
@@ -300,7 +301,7 @@ export const createNteStockRepository = (_db: Kysely<DB>) => ({
                            COUNT(sn.id) FILTER (WHERE st.status_group = 'unavailable')::text AS unavailable
                     FROM nte_inventory.mas_address_nte addr
                     LEFT JOIN nte_inventory.sync_checkpoints cp ON cp.address_name = addr.address_name
-                    LEFT JOIN nte_inventory.mas_sn_nte sn ON sn.address = addr.address_name
+                    LEFT JOIN nte_inventory.mas_sn_nte sn ON sn.address = addr.address_name AND sn.is_in_scope = TRUE
                     LEFT JOIN nte_inventory.mas_status_nte st ON st.status_code = sn.inventory_status
                     WHERE addr.sync_enabled = TRUE
                       AND ${addrAccessSql}
@@ -344,6 +345,7 @@ export const createNteStockRepository = (_db: Kysely<DB>) => ({
                     LEFT JOIN nte_inventory.mas_address_nte a_cur ON a_cur.address_name = sn.address
                     LEFT JOIN nte_inventory.mas_address_nte a_last ON a_last.address_name = sn.last_warehouse_address
                     WHERE ${tabExpr} = ${tab}
+                      AND sn.is_in_scope = TRUE
                       AND ${snAllBucketAccessSql}
                     GROUP BY 1, st.status_code, st.display_label, st.status_group, st.is_stock_available, st.sort_order
                     ORDER BY st.sort_order
@@ -365,6 +367,7 @@ export const createNteStockRepository = (_db: Kysely<DB>) => ({
                     JOIN nte_inventory.mas_item_nte item ON item.id = sn.item_id
                     WHERE a_cur.sync_enabled = TRUE
                       AND a_cur.owner::text = ${tab}
+                      AND sn.is_in_scope = TRUE
                       AND sn.inventory_status IN ('AVAILABLE', 'AVAILABLE ASSET')
                       AND ${addrCurAccessSql}
                     GROUP BY a_cur.address_name, item.type
@@ -392,6 +395,7 @@ export const createNteStockRepository = (_db: Kysely<DB>) => ({
                     LEFT JOIN nte_inventory.mas_address_nte a_cur ON a_cur.address_name = sn.address
                     LEFT JOIN nte_inventory.mas_address_nte a_last ON a_last.address_name = sn.last_warehouse_address
                     WHERE ${tabExpr} = ${tab}
+                      AND sn.is_in_scope = TRUE
                       AND ${scopeBucketSql}
                       AND ${snAccessSql}
                     GROUP BY item.type, item.merek, item.type_sn
@@ -988,6 +992,7 @@ export const createNteStockRepository = (_db: Kysely<DB>) => ({
             LEFT JOIN nte_inventory.mas_address_nte a_cur ON a_cur.address_name = sn.address
             LEFT JOIN nte_inventory.mas_address_nte a_last ON a_last.address_name = sn.last_warehouse_address
             WHERE sn.serial_number = ${serialNumber}
+              AND sn.is_in_scope = TRUE
               AND ${snAccessSql}
             LIMIT 1
         `.execute(_db);

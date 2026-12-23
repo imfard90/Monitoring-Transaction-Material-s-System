@@ -167,19 +167,75 @@ def infer_type_sn(desc: str, merek: str) -> str:
     return desc[:50]
 
 
+def resolve_scope_and_last_wh(
+    loc_type: str,
+    inv_status: str,
+    cur_address: str | None,
+    loc_code: str | None,
+    loc_desc: str | None,
+    lb: list[dict[str, Any]],
+    enabled_code_to_addr: dict[str, str],
+) -> tuple[bool, str, str | None, str | None, str | None]:
+    """Determine whether an SN belongs in scope (11 Lamongan/TIF+CCAN locations) or is quarantined."""
+    clean_loc_code = (loc_code or "").strip()[:80] or None
+    clean_loc_desc = (loc_desc or "").strip()[:150] or None
+
+    if cur_address is not None:
+        return True, "IN_WAREHOUSE", cur_address, None, None
+
+    if loc_type == "WAREHOUSE":
+        if inv_status in ("ONDELIVERY", "ONDELIVERY REFURBISHED"):
+            for lr in lb:
+                ast = lr.get("location_source_type")
+                dst = lr.get("location_destination_type")
+                if ast != "WAREHOUSE" and dst != "WAREHOUSE":
+                    continue
+                tc, _ = split_party(lr.get("tujuan"))
+                if dst == "WAREHOUSE" and tc in enabled_code_to_addr:
+                    return True, "IN_WAREHOUSE", enabled_code_to_addr[tc], None, None
+                break
+        return False, "QUARANTINED", None, clean_loc_code, clean_loc_desc
+
+    # For TECHNICIAN / CUSTOMER: inspect only the MOST RECENT warehouse transaction in /log/{sn}
+    for lr in lb:
+        ast = lr.get("location_source_type")
+        dst = lr.get("location_destination_type")
+        if ast != "WAREHOUSE" and dst != "WAREHOUSE":
+            continue
+
+        ac, an = split_party(lr.get("asal"))
+        tc, tn = split_party(lr.get("tujuan"))
+
+        if dst == "WAREHOUSE" and tc in enabled_code_to_addr:
+            scope_status = "IN_TECHNICIAN" if loc_type == "TECHNICIAN" else "INSTALLED"
+            return True, scope_status, enabled_code_to_addr[tc], None, None
+
+        if ast == "WAREHOUSE" and dst != "WAREHOUSE" and ac in enabled_code_to_addr:
+            scope_status = "IN_TECHNICIAN" if loc_type == "TECHNICIAN" else "INSTALLED"
+            return True, scope_status, enabled_code_to_addr[ac], None, None
+
+        # Hit a warehouse handoff outside the 11 active locations -> quarantine immediately
+        if dst == "WAREHOUSE":
+            return False, "QUARANTINED", None, (tc or clean_loc_code), (tn or clean_loc_desc)
+        return False, "QUARANTINED", None, (ac or clean_loc_code), (an or clean_loc_desc)
+
+    # No warehouse history found (e.g., legacy bulk upload outside 11 WH) -> quarantine
+    return False, "QUARANTINED", None, clean_loc_code, clean_loc_desc
+
+
 def extract_scmt_batch(
     db_url: str,
     token: str,
     sync_mode: str,
     workers: int,
 ) -> dict[str, Any]:
-    # 1. Load metadata from DB (never deleting any SN)
+    # 1. Load metadata from DB (only sync_enabled = TRUE warehouses are considered active scope)
     addr_raw = run_psql(
         db_url,
         """
         SELECT address_name, owner::text, COALESCE(scmt_location_id::text, ''), COALESCE(scmt_location_code, ''), sync_enabled::text
         FROM nte_inventory.mas_address_nte
-        WHERE scmt_location_id IS NOT NULL OR scmt_location_code IS NOT NULL;
+        WHERE sync_enabled = TRUE;
         """,
         tuples_only=True,
     )
@@ -189,18 +245,17 @@ def extract_scmt_batch(
     for line in addr_raw.strip().splitlines():
         if not line:
             continue
-        addr_name, owner, loc_id, loc_code, sync_enabled = line.split("\t")
+        addr_name, owner, loc_id, loc_code, _ = line.split("\t")
         if loc_id:
             pid_to_addr[loc_id] = (addr_name, owner)
-            if sync_enabled in ("t", "true"):
-                sync_targets.append((addr_name, owner, loc_id))
+            sync_targets.append((addr_name, owner, loc_id))
         if loc_code:
             code_to_addr[loc_code] = addr_name
 
     existing_raw = run_psql(
         db_url,
         """
-        SELECT serial_number, COALESCE(address, ''), inventory_status, COALESCE(last_trx_id, ''), (scmt_item_id IS NOT NULL)::text
+        SELECT serial_number, COALESCE(address, ''), inventory_status, COALESCE(last_trx_id, ''), (scmt_item_id IS NOT NULL)::text, is_in_scope::text
         FROM nte_inventory.mas_sn_nte;
         """,
         tuples_only=True,
@@ -209,12 +264,13 @@ def extract_scmt_batch(
     for line in existing_raw.strip().splitlines():
         if not line:
             continue
-        sn, addr, status, last_trx_id, has_scmt_id = line.split("\t")
+        sn, addr, status, last_trx_id, has_scmt_id, is_in_scope_str = line.split("\t")
         existing_sn_state[sn] = {
             "address": addr or None,
             "inventory_status": status,
             "last_trx_id": last_trx_id or None,
             "has_scmt_id": has_scmt_id in ("t", "true"),
+            "is_in_scope": is_in_scope_str in ("t", "true"),
         }
 
     # 2. Fetch active location summary endpoints
@@ -230,7 +286,11 @@ def extract_scmt_batch(
     # 3. Determine which SNs need /item/search + /log calls
     target_sns: list[str] = []
     if sync_mode == "full_enrich":
-        target_sns = sorted(set(loc_summary_by_sn.keys()) | set(existing_sn_state.keys()))
+        # Re-enrich active 11-WH SNs (including quarantined SNs that just re-entered!) + current in-scope SNs
+        target_sns = sorted(
+            set(loc_summary_by_sn.keys())
+            | {sn for sn, prev in existing_sn_state.items() if prev["is_in_scope"]}
+        )
     else:
         for sn, (addr_name, _, row) in loc_summary_by_sn.items():
             prev = existing_sn_state.get(sn)
@@ -239,11 +299,15 @@ def extract_scmt_batch(
                 or prev["address"] != addr_name
                 or prev["inventory_status"] != row.get("inventory_status")
                 or not prev["last_trx_id"]
+                or not prev["is_in_scope"]
             ):
                 target_sns.append(sn)
-        # Also re-check SNs that were previously in one of the tracked warehouses and just moved out
+        # Re-check SNs that were previously in one of the 11 WHs or in-transit in-scope
         for sn, prev in existing_sn_state.items():
-            if sn not in loc_summary_by_sn and prev["address"] is not None:
+            if sn not in loc_summary_by_sn and (
+                prev["address"] is not None
+                or (prev["is_in_scope"] and str(prev["inventory_status"]).startswith("ONDELIVERY"))
+            ):
                 target_sns.append(sn)
         target_sns = sorted(set(target_sns))
 
@@ -343,16 +407,15 @@ def extract_scmt_batch(
             if not loc_desc and lb and lb[0].get("location_destination_type") == "WAREHOUSE":
                 _, loc_desc = split_party(lb[0].get("tujuan"))
 
-        last_wh = address
-        if not last_wh:
-            for lr in lb:
-                for side in ("asal", "tujuan"):
-                    c, _ = split_party(lr.get(side))
-                    if c in code_to_addr:
-                        last_wh = code_to_addr[c]
-                        break
-                if last_wh:
-                    break
+        is_in_scope, scope_status, last_wh, ext_code, ext_name = resolve_scope_and_last_wh(
+            loc_type=loc_type,
+            inv_status=inv_status,
+            cur_address=address,
+            loc_code=loc_code,
+            loc_desc=loc_desc,
+            lb=lb,
+            enabled_code_to_addr=code_to_addr,
+        )
 
         latest_log = lb[0] if lb else {}
         holder_type = loc_type
@@ -452,6 +515,10 @@ def extract_scmt_batch(
             "last_trx_type": latest_log.get("type_transaksi"),
             "last_trx_status": latest_log.get("status_approval"),
             "last_trx_at": latest_log.get("created_at") or latest_log.get("created_at2"),
+            "is_in_scope": is_in_scope,
+            "scope_status": scope_status,
+            "external_location_code": ext_code,
+            "external_location_name": ext_name,
         })
 
     sns_full = [r for r in sn_rows if r["mode"] == "full_upsert"]

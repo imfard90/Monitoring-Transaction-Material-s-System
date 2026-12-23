@@ -130,6 +130,11 @@ export interface NteInventoryMasSnNte {
     last_trx_type: string | null;
     last_trx_status: string | null;
     last_trx_at: NteTimestamp | null;
+    is_in_scope: boolean;
+    scope_status: 'IN_WAREHOUSE' | 'IN_TECHNICIAN' | 'INSTALLED' | 'QUARANTINED';
+    external_location_code: string | null;
+    external_location_name: string | null;
+    quarantined_at: NteTimestamp | null;
     source_system: string;
     first_seen_at: NteTimestamp;
     last_synced_at: NteTimestamp;

@@ -239,6 +239,7 @@ export async function getDashboardKpis() {
                 sql<number>`COUNT(*) FILTER (WHERE a.owner = 'telkom')`.as('telkom_ready'),
             ])
             .where('a.sync_enabled', '=', true)
+            .where('sn.is_in_scope', '=', true)
             .where('st.is_stock_available', '=', true);
         if (scope.kind === 'scoped') {
             const branch = user.scopeBoundary?.branch?.trim().toUpperCase() ?? null;
