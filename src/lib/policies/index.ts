@@ -241,6 +241,26 @@ export function canSyncStock(user: AuthorizationUser): boolean {
 }
 
 /**
+ * Menentukan hak akses mengelola konfigurasi Tokenx & trigger sync manual SCMT NTE.
+ * Hanya untuk SuperUser dan Pejabat (policy:manage / non-Staff & non-Teknisi/TL_SA).
+ */
+export function canManageScmtSync(user: AuthorizationUser): boolean {
+    if (user.isSuperUser) return true;
+    if (user.permissions !== undefined) {
+        return hasPermission(user, 'policy:manage');
+    }
+    if (!user.role && !user.roleKey) return false;
+    return (
+        !user.isStaff &&
+        user.role !== 'Staff' &&
+        user.role !== 'Teknisi' &&
+        user.roleKey !== 'STAFF_GUDANG' &&
+        user.roleKey !== 'TEKNISI' &&
+        user.roleKey !== 'TL_SA'
+    );
+}
+
+/**
  * Fail-closed guard untuk Server Action: melempar AuthorizationError jika tidak berhak.
  */
 export function requirePermission(

@@ -76,15 +76,80 @@ export interface NteTopModelItem {
     total: number;
 }
 
+export type NteScmtAuthStatus = 'ACTIVE' | 'AUTH_EXPIRED' | 'UNCONFIGURED';
+export type NteScmtSyncRunStatus = 'IDLE' | 'RUNNING' | 'SUCCESS' | 'FAILED' | 'AUTH_EXPIRED';
+
 export interface NteSyncCheckpointItem {
     addressName: string;
     uiLabel: string;
     soName: string;
     owner: NteTabKey;
+    scmtLocationId: string | null;
     totalSn: number;
+    insertedSn: number;
+    updatedSn: number;
+    newLogHeaders: number;
+    newLogItems: number;
     status: string;
+    errorMessage: string | null;
     lastSyncedAt: string | null;
+    lastAttemptAt: string | null;
 }
+
+export interface NteScmtRunHistoryItem {
+    batchId: string;
+    sourceAction: 'system' | 'manual';
+    syncMode: 'incremental' | 'full_enrich';
+    triggeredBy: string;
+    warehouseCount: number;
+    snCount: number;
+    status: 'PENDING' | 'PROCESSED' | 'FAILED';
+    insertedSn: number | null;
+    updatedSn: number | null;
+    touchedSn: number | null;
+    newLogItems: number | null;
+    errorMessage: string | null;
+    createdAt: string;
+    processedAt: string | null;
+}
+
+export interface NteScmtSyncControl {
+    /** Token & sync action permission (SuperUser + Pejabat with policy:manage). */
+    canManage: boolean;
+    /** SuperUser-only visibility flag for Disconnected banner & technical error details. */
+    isSuperUser: boolean;
+    /** Exposed only to SuperUser; null for non-SuperUser so staff/teknisi never see Disconnected alert. */
+    authStatus: NteScmtAuthStatus | null;
+    lastSyncStatus: NteScmtSyncRunStatus | null;
+    lastSyncMode: string | null;
+    lastSyncedAt: string | null;
+    lastAttemptAt: string | null;
+    lastErrorCode: string | null;
+    lastErrorMessage: string | null;
+    tokenUpdatedAt: string | null;
+    tokenUpdatedBy: string | null;
+    tokenIat: string | null;
+    tokenOwnerLabel: string | null;
+    recentRuns: NteScmtRunHistoryItem[];
+}
+
+export type ScmtSyncJobStatus =
+    | { status: 'queued'; message?: string }
+    | { status: 'running'; message?: string }
+    | {
+          status: 'success';
+          message?: string;
+          data?: {
+              mode: 'incremental' | 'full_enrich';
+              insertedSn: number;
+              updatedSn: number;
+              touchedSn: number;
+              newLogItems: number;
+              warehouses: number;
+          };
+      }
+    | { status: 'error'; error?: string; authExpired?: boolean }
+    | { status: 'not_found' };
 
 export interface NteStockOverviewData {
     tab: NteTabKey;
@@ -104,6 +169,7 @@ export interface NteStockOverviewData {
         okCount: number;
         lastSyncedAt: string | null;
         checkpoints: NteSyncCheckpointItem[];
+        syncControl: NteScmtSyncControl;
     };
 }
 

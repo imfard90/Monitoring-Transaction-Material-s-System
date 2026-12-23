@@ -30,6 +30,13 @@ export type WorkerJob =
           context?: string;
           triggeredBy?: string;
           createdAt: number;
+      }
+    | {
+          id: string;
+          type: 'sync:scmt-nte';
+          mode?: 'incremental' | 'full_enrich';
+          triggeredBy?: string;
+          createdAt: number;
       };
 
 export const WORKER_QUEUE_KEY = 'worker:jobs:queue';

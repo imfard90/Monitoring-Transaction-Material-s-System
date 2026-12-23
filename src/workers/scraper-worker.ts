@@ -13,7 +13,7 @@ import {
 } from '@/lib/lensa-scraper/lensa-scraper';
 import { actionLogger } from '@/lib/logger';
 import { redis } from '@/lib/redis';
-import { acquireLock } from '@/lib/redis-lock';
+import { acquireLock, withLock } from '@/lib/redis-lock';
 import { scraperLogRepository } from '@/lib/repositories/scraper-log.repository';
 import { bulkScrapeStockTeknisi } from '@/lib/services/bulk-stock-scraper';
 import { clearCronRunning, getCronRunningStatus, setCronRunning } from '@/lib/services/cron-guard';
@@ -22,6 +22,11 @@ import {
     executeNightlyWOLensaScrapingByNik,
     executeWOLensaScraping,
 } from '@/lib/services/lensa-wo-service';
+import {
+    executeScmtNteSync,
+    SCMT_NTE_SYNC_LOCK_KEY,
+    SCMT_NTE_SYNC_LOCK_TTL_SECONDS,
+} from '@/lib/services/scmt-sync/scmt-sync-service';
 import {
     WORKER_HEARTBEAT_KEY,
     WORKER_HEARTBEAT_TTL_SECONDS,
@@ -59,6 +64,7 @@ void Promise.all([
     redis.del('lock:out_lensa_scrape'),
     redis.del('lock:wo_lensa_scrape'),
     redis.del(OTHER_STOCK_SYNC_LOCK_KEY),
+    redis.del(SCMT_NTE_SYNC_LOCK_KEY),
 ])
     .then(() => {
         actionLogger.info('[MTMS-WORKER] Stale Redis locks cleaned up on startup.');
@@ -323,6 +329,71 @@ const runNightlyWOLensaNikScraper = async (action: 'system' | 'manual' = 'system
 // ----------------------------------------------------
 // 3. Register Scheduled Crons
 // ----------------------------------------------------
+// Sinkronisasi NTE SCMT (09:00, 13:00, 16:00, 18:00, 20:00 incremental + 23:00 full_enrich WIB)
+const scmtNteSchedules: Array<{
+    time: string;
+    label: string;
+    mode: 'incremental' | 'full_enrich';
+}> = [
+    { time: '0 9 * * *', label: '09:00 WIB', mode: 'incremental' },
+    { time: '0 13 * * *', label: '13:00 WIB', mode: 'incremental' },
+    { time: '0 16 * * *', label: '16:00 WIB', mode: 'incremental' },
+    { time: '0 18 * * *', label: '18:00 WIB', mode: 'incremental' },
+    { time: '0 20 * * *', label: '20:00 WIB', mode: 'incremental' },
+    { time: '0 23 * * *', label: '23:00 WIB', mode: 'full_enrich' },
+];
+
+const runScheduledScmtNteSync = async (label: string, mode: 'incremental' | 'full_enrich') => {
+    isJobActive = true;
+    try {
+        const locked = await withLock(
+            SCMT_NTE_SYNC_LOCK_KEY,
+            SCMT_NTE_SYNC_LOCK_TTL_SECONDS,
+            async () =>
+                executeScmtNteSync({
+                    mode,
+                    action: 'system',
+                    triggeredBy: 'system',
+                })
+        );
+        if (!locked.acquired) {
+            actionLogger.warn(
+                `[CRON] SCMT NTE sync (${label}, ${mode}) skipped; another sync holds lock.`
+            );
+            return;
+        }
+        if (locked.result.skipped) {
+            return;
+        }
+        if (locked.result.ok) {
+            actionLogger.info(
+                `[CRON] SCMT NTE sync (${label}, ${mode}) done: +${locked.result.insertedSn} ins, ${locked.result.updatedSn} upd.`
+            );
+        } else {
+            actionLogger.warn(
+                `[CRON] SCMT NTE sync (${label}, ${mode}) failed: ${locked.result.errorCode ?? 'ERROR'} ${locked.result.errorMessage ?? ''}`
+            );
+        }
+    } catch (error) {
+        actionLogger.error(
+            `[CRON] Unexpected error during SCMT NTE sync (${label}):`,
+            error instanceof Error ? error : new Error(String(error))
+        );
+    } finally {
+        isJobActive = false;
+    }
+};
+
+for (const schedule of scmtNteSchedules) {
+    cron.schedule(
+        schedule.time,
+        () => void runScheduledScmtNteSync(schedule.label, schedule.mode),
+        {
+            timezone: 'Asia/Jakarta',
+        }
+    );
+}
+
 // Deep Sweep WO Lensa by technician NIK at 22:30 WIB (10:30 malam) & 02:00 WIB
 const deepSweepWOLensaSchedules = [
     { time: '30 22 * * *', label: '22:30 WIB' },
@@ -360,22 +431,26 @@ void runWithRetry('STARTUP');
 // 4. Job Queue Processor (Manual Triggers from Web)
 // ----------------------------------------------------
 const handleWorkerJob = async (job: WorkerJob) => {
-    // Check if any scheduled cronjob is currently active
-    const activeCron = await getCronRunningStatus();
-    if (activeCron) {
-        actionLogger.warn(
-            `[MTMS-WORKER] Job ${job.id} ditolak karena cronjob sedang berjalan: ${activeCron.label}`
-        );
-        await redis.set(
-            `job:${job.id}`,
-            JSON.stringify({
-                status: 'error',
-                error: `Scraping manual dibatalkan karena cronjob (${activeCron.label}) sedang berjalan. Silakan coba lagi setelah cronjob selesai.`,
-            }),
-            'EX',
-            3600
-        );
-        return;
+    const requiresBrowser = job.type !== 'sync:scmt-nte' && job.type !== 'sync:sheets';
+
+    // Check if any scheduled cronjob is currently active (only blocks browser-dependent Lensa jobs)
+    if (requiresBrowser) {
+        const activeCron = await getCronRunningStatus();
+        if (activeCron) {
+            actionLogger.warn(
+                `[MTMS-WORKER] Job ${job.id} ditolak karena cronjob sedang berjalan: ${activeCron.label}`
+            );
+            await redis.set(
+                `job:${job.id}`,
+                JSON.stringify({
+                    status: 'error',
+                    error: `Scraping manual dibatalkan karena cronjob (${activeCron.label}) sedang berjalan. Silakan coba lagi setelah cronjob selesai.`,
+                }),
+                'EX',
+                3600
+            );
+            return;
+        }
     }
 
     isJobActive = true;
@@ -510,6 +585,85 @@ const handleWorkerJob = async (job: WorkerJob) => {
                 );
                 break;
             }
+
+            case 'sync:scmt-nte': {
+                const mode = job.mode ?? 'incremental';
+                const triggeredBy = job.triggeredBy || 'manual';
+                await redis.set(
+                    `job:${job.id}`,
+                    JSON.stringify({
+                        status: 'running',
+                        message: 'Menyiapkan sinkronisasi SCMT NTE...',
+                    }),
+                    'EX',
+                    3600
+                );
+
+                const locked = await withLock(
+                    SCMT_NTE_SYNC_LOCK_KEY,
+                    SCMT_NTE_SYNC_LOCK_TTL_SECONDS,
+                    async () =>
+                        executeScmtNteSync({
+                            mode,
+                            action: 'manual',
+                            triggeredBy,
+                            onProgress: async (message) => {
+                                await redis.set(
+                                    `job:${job.id}`,
+                                    JSON.stringify({ status: 'running', message }),
+                                    'EX',
+                                    3600
+                                );
+                            },
+                        })
+                );
+
+                if (!locked.acquired) {
+                    await redis.set(
+                        `job:${job.id}`,
+                        JSON.stringify({
+                            status: 'error',
+                            error: 'Sinkronisasi SCMT NTE sedang berjalan oleh proses lain. Silakan tunggu hingga selesai.',
+                        }),
+                        'EX',
+                        3600
+                    );
+                    break;
+                }
+
+                const result = locked.result;
+                if (result.ok) {
+                    await redis.set(
+                        `job:${job.id}`,
+                        JSON.stringify({
+                            status: 'success',
+                            message: `Sync selesai (${result.warehouses} gudang): +${result.insertedSn} SN baru, ${result.updatedSn} diperbarui, ${result.touchedSn} tetap, +${result.newLogItems} log baru.`,
+                            data: {
+                                mode: result.mode,
+                                insertedSn: result.insertedSn,
+                                updatedSn: result.updatedSn,
+                                touchedSn: result.touchedSn,
+                                newLogItems: result.newLogItems,
+                                warehouses: result.warehouses,
+                            },
+                        }),
+                        'EX',
+                        3600
+                    );
+                } else {
+                    await redis.set(
+                        `job:${job.id}`,
+                        JSON.stringify({
+                            status: 'error',
+                            authExpired: result.authExpired,
+                            error: result.errorMessage || 'Sinkronisasi SCMT gagal.',
+                        }),
+                        'EX',
+                        3600
+                    );
+                }
+                break;
+            }
         }
     } catch (err) {
         actionLogger.error(
@@ -533,7 +687,9 @@ const handleWorkerJob = async (job: WorkerJob) => {
         } else if (job.type === 'scrape:bulk-stock') {
             await redis.del('lock:bulk_stock_scrape');
         }
-        await closeBrowser().catch(() => {});
+        if (requiresBrowser) {
+            await closeBrowser().catch(() => {});
+        }
         isJobActive = false;
     }
 };
@@ -649,6 +805,7 @@ const gracefulShutdown = async (signal: string) => {
             redis.del('lock:out_lensa_scrape'),
             redis.del('lock:wo_lensa_scrape'),
             redis.del(OTHER_STOCK_SYNC_LOCK_KEY),
+            redis.del(SCMT_NTE_SYNC_LOCK_KEY),
             redis.del(WORKER_HEARTBEAT_KEY),
         ]).catch(() => {});
         await queueRedis.quit().catch(() => {});

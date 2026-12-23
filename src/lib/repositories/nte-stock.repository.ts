@@ -86,6 +86,22 @@ export function createEmptyOverview(tab: NteTabKey, scope: NteScopeBucket): NteS
             okCount: 0,
             lastSyncedAt: null,
             checkpoints: [],
+            syncControl: {
+                canManage: false,
+                isSuperUser: false,
+                authStatus: null,
+                lastSyncStatus: null,
+                lastSyncMode: null,
+                lastSyncedAt: null,
+                lastAttemptAt: null,
+                lastErrorCode: null,
+                lastErrorMessage: null,
+                tokenUpdatedAt: null,
+                tokenUpdatedBy: null,
+                tokenIat: null,
+                tokenOwnerLabel: null,
+                recentRuns: [],
+            },
         },
     };
 }
@@ -244,9 +260,16 @@ export const createNteStockRepository = (_db: Kysely<DB>) => ({
                     address_name: string;
                     ui_label: string;
                     owner: string;
+                    scmt_location_id: string | null;
                     scmt_location_code: string | null;
                     last_synced_at: Date | null;
+                    last_attempt_at: Date | null;
                     sync_status: string | null;
+                    inserted_sn: number;
+                    updated_sn: number;
+                    new_log_headers: number;
+                    new_log_items: number;
+                    sync_error_message: string | null;
                     total_wh: string;
                     ready_stock: string;
                     avail_reguler: string;
@@ -258,9 +281,16 @@ export const createNteStockRepository = (_db: Kysely<DB>) => ({
                     SELECT addr.address_name,
                            addr.ui_label,
                            addr.owner::text AS owner,
+                           COALESCE(cp.scmt_location_id, addr.scmt_location_id)::text AS scmt_location_id,
                            addr.scmt_location_code,
                            COALESCE(cp.last_synced_at, addr.last_synced_at) AS last_synced_at,
+                           COALESCE(cp.last_attempt_at, cp.last_synced_at, addr.last_synced_at) AS last_attempt_at,
                            cp.status AS sync_status,
+                           COALESCE(cp.inserted_sn, 0)::int AS inserted_sn,
+                           COALESCE(cp.updated_sn, 0)::int AS updated_sn,
+                           COALESCE(cp.new_log_headers, 0)::int AS new_log_headers,
+                           COALESCE(cp.new_log_items, 0)::int AS new_log_items,
+                           cp.error_message AS sync_error_message,
                            COUNT(sn.id)::text AS total_wh,
                            COUNT(sn.id) FILTER (WHERE st.is_stock_available = TRUE)::text AS ready_stock,
                            COUNT(sn.id) FILTER (WHERE sn.inventory_status = 'AVAILABLE')::text AS avail_reguler,
@@ -277,9 +307,16 @@ export const createNteStockRepository = (_db: Kysely<DB>) => ({
                     GROUP BY addr.address_name,
                              addr.ui_label,
                              addr.owner,
+                             COALESCE(cp.scmt_location_id, addr.scmt_location_id),
                              addr.scmt_location_code,
                              COALESCE(cp.last_synced_at, addr.last_synced_at),
-                             cp.status
+                             COALESCE(cp.last_attempt_at, cp.last_synced_at, addr.last_synced_at),
+                             cp.status,
+                             COALESCE(cp.inserted_sn, 0),
+                             COALESCE(cp.updated_sn, 0),
+                             COALESCE(cp.new_log_headers, 0),
+                             COALESCE(cp.new_log_items, 0),
+                             cp.error_message
                     ORDER BY addr.owner,
                              CASE WHEN addr.address_name LIKE '%district%' THEN 1 ELSE 0 END,
                              REPLACE(addr.ui_label, 'Karangpilang', 'Bambe')
@@ -416,9 +453,16 @@ export const createNteStockRepository = (_db: Kysely<DB>) => ({
                 uiLabel,
                 soName,
                 owner: ownerKey,
+                scmtLocationId: row.scmt_location_id,
                 totalSn: totalInWh,
+                insertedSn: Number(row.inserted_sn ?? 0),
+                updatedSn: Number(row.updated_sn ?? 0),
+                newLogHeaders: Number(row.new_log_headers ?? 0),
+                newLogItems: Number(row.new_log_items ?? 0),
                 status: row.sync_status ?? 'UNKNOWN',
+                errorMessage: row.sync_error_message,
                 lastSyncedAt: syncedAt,
+                lastAttemptAt: toIso(row.last_attempt_at),
             });
 
             if (ownerKey === tab) {
@@ -585,6 +629,22 @@ export const createNteStockRepository = (_db: Kysely<DB>) => ({
                 okCount,
                 lastSyncedAt: latestSyncIso,
                 checkpoints,
+                syncControl: {
+                    canManage: false,
+                    isSuperUser: false,
+                    authStatus: null,
+                    lastSyncStatus: null,
+                    lastSyncMode: null,
+                    lastSyncedAt: latestSyncIso,
+                    lastAttemptAt: null,
+                    lastErrorCode: null,
+                    lastErrorMessage: null,
+                    tokenUpdatedAt: null,
+                    tokenUpdatedBy: null,
+                    tokenIat: null,
+                    tokenOwnerLabel: null,
+                    recentRuns: [],
+                },
             },
         };
     },

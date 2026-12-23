@@ -186,6 +186,46 @@ export interface NteInventorySyncCheckpoints {
     status: string;
     error_message: string | null;
     last_synced_at: NteTimestamp | null;
+    last_attempt_at: NteTimestamp;
+    created_at: NteTimestamp;
+}
+
+export interface NteInventoryScmtSyncConfig {
+    id: number;
+    encrypted_token: string | null;
+    token_updated_at: NteTimestamp | null;
+    token_updated_by: string | null;
+    token_iat: NteTimestamp | null;
+    token_meta: Record<string, unknown> | null;
+    auth_status: 'ACTIVE' | 'AUTH_EXPIRED' | 'UNCONFIGURED';
+    last_sync_status: 'IDLE' | 'RUNNING' | 'SUCCESS' | 'FAILED' | 'AUTH_EXPIRED';
+    last_sync_mode: string | null;
+    last_triggered_by: string | null;
+    last_sync_started_at: NteTimestamp | null;
+    last_sync_finished_at: NteTimestamp | null;
+    last_success_at: NteTimestamp | null;
+    last_error_code: string | null;
+    last_error_message: string | null;
+    last_batch_id: string | null;
+    created_at: NteTimestamp;
+    updated_at: NteTimestamp;
+}
+
+export interface EtlStgScmtNteRaw {
+    id: NteInt8;
+    batch_id: string;
+    source_action: 'system' | 'manual';
+    sync_mode: 'incremental' | 'full_enrich';
+    triggered_by: string;
+    raw_payload: unknown;
+    warehouse_count: number;
+    sn_count: number;
+    log_header_count: number;
+    log_item_count: number;
+    status: 'PENDING' | 'PROCESSED' | 'FAILED';
+    processed_at: NteTimestamp | null;
+    error_message: string | null;
+    summary_result: Record<string, unknown> | null;
     created_at: NteTimestamp;
 }
 
@@ -211,6 +251,8 @@ declare module '@/lib/db/database.types' {
         'nte_inventory.log_transaction_header': NteInventoryLogTransactionHeader;
         'nte_inventory.log_transaction_items': NteInventoryLogTransactionItems;
         'nte_inventory.sync_checkpoints': NteInventorySyncCheckpoints;
+        'nte_inventory.scmt_sync_config': NteInventoryScmtSyncConfig;
         'nte_inventory.log_transaction_nte': NteInventoryLogTransactionNte;
+        'etl.stg_scmt_nte_raw': EtlStgScmtNteRaw;
     }
 }

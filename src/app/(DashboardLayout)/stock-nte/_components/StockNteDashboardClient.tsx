@@ -1,10 +1,26 @@
 'use client';
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, Copy, Eye, FilterX, Layers, ListFilter, RefreshCw, Server } from 'lucide-react';
+import {
+    AlertTriangle,
+    Check,
+    Copy,
+    Eye,
+    FilterX,
+    KeyRound,
+    Layers,
+    ListFilter,
+    Loader2,
+    RefreshCw,
+    Server,
+} from 'lucide-react';
 import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
+import {
+    checkScmtSyncJobStatusAction,
+    triggerScmtSyncAction,
+} from '@/app/(DashboardLayout)/_actions/nte-scmt-sync-actions';
 import {
     getNteStockModelsAction,
     getNteStockOverviewAction,
@@ -13,6 +29,7 @@ import {
 import { DataTable } from '@/app/components/shared/DataTable';
 import { DataTablePagination } from '@/app/components/shared/DataTablePagination';
 import { usePageFilterEsc } from '@/app/components/shared/usePageFilterEsc';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -32,12 +49,14 @@ import type {
     NteStockFilterParams,
     NteStockOverviewData,
     PaginatedResult,
+    ScmtSyncJobStatus,
 } from '@/lib/nte-stock.types';
 import type { NteScopeBucket, NteTabKey, NteViewMode } from '@/lib/nte-stock-presentation';
 import { queryKeys } from '@/lib/query-keys';
 import { createColumnHelper, getCoreRowModel, useReactTable } from '@/lib/table';
 import { cn } from '@/lib/utils';
 import { NteKpiStrip } from './NteKpiStrip';
+import { NteScmtTokenDialog } from './NteScmtTokenDialog';
 import { NteSnDetailSheet } from './NteSnDetailSheet';
 import {
     NteConditionBadge,
@@ -45,6 +64,7 @@ import {
     NteStatusBadge,
     NteWarrantyBadge,
 } from './NteStatusBadge';
+import { NteSyncStatusSheet } from './NteSyncStatusSheet';
 import { NteWarehouseMatrix } from './NteWarehouseMatrix';
 
 interface StockNteDashboardClientProps {
@@ -94,6 +114,11 @@ export function StockNteDashboardClient({
     const [selectedSn, setSelectedSn] = useState<string | null>(null);
     const [sheetOpen, setSheetOpen] = useState<boolean>(false);
     const [copiedSn, setCopiedSn] = useState<string | null>(null);
+    const [syncStatusSheetOpen, setSyncStatusSheetOpen] = useState<boolean>(false);
+    const [tokenDialogOpen, setTokenDialogOpen] = useState<boolean>(false);
+    const [activeJobId, setActiveJobId] = useState<string | null>(null);
+    const [activeJobStatus, setActiveJobStatus] = useState<ScmtSyncJobStatus | null>(null);
+    const [isTriggeringSync, setIsTriggeringSync] = useState<boolean>(false);
 
     // Sync tab if navigated via TopCards links (/stock-nte?tab=tif or ?tab=telkom)
     const urlTabParam = urlSearchParams.get('tab');
@@ -669,6 +694,90 @@ export function StockNteDashboardClient({
 
     const tifStats = overview.tabStats.tif;
     const telkomStats = overview.tabStats.telkom;
+    const { syncControl } = overview.syncSummary;
+    const isDisconnectedForSuperUser =
+        syncControl.isSuperUser &&
+        (syncControl.authStatus === 'AUTH_EXPIRED' || syncControl.authStatus === 'UNCONFIGURED');
+    const isAllCheckpointsOk =
+        overview.syncSummary.okCount === overview.syncSummary.totalEnabled &&
+        overview.syncSummary.totalEnabled > 0;
+    const isJobBusy =
+        Boolean(activeJobId) &&
+        (activeJobStatus?.status === 'queued' || activeJobStatus?.status === 'running');
+
+    useEffect(() => {
+        if (!activeJobId) return;
+        let cancelled = false;
+        let timerId: ReturnType<typeof setTimeout> | null = null;
+
+        const poll = async () => {
+            try {
+                const status = await checkScmtSyncJobStatusAction(activeJobId);
+                if (cancelled) return;
+                setActiveJobStatus(status);
+
+                if (status.status === 'success') {
+                    toast.success(status.message || 'Sinkronisasi SCMT NTE selesai.');
+                    setActiveJobId(null);
+                    setActiveJobStatus(null);
+                    await Promise.all([
+                        queryClient.invalidateQueries({ queryKey: queryKeys.nteStock.all }),
+                        queryClient.invalidateQueries({ queryKey: queryKeys.dashboard.all }),
+                    ]);
+                    return;
+                }
+
+                if (status.status === 'error') {
+                    toast.error(status.error || 'Sinkronisasi SCMT NTE gagal.');
+                    setActiveJobId(null);
+                    setActiveJobStatus(null);
+                    await queryClient.invalidateQueries({ queryKey: queryKeys.nteStock.all });
+                    return;
+                }
+
+                if (status.status === 'not_found') {
+                    setActiveJobId(null);
+                    setActiveJobStatus(null);
+                    return;
+                }
+
+                timerId = setTimeout(poll, 2000);
+            } catch {
+                if (!cancelled) {
+                    timerId = setTimeout(poll, 3000);
+                }
+            }
+        };
+
+        void poll();
+        return () => {
+            cancelled = true;
+            if (timerId) clearTimeout(timerId);
+        };
+    }, [activeJobId, queryClient]);
+
+    const handleTriggerManualSync = useCallback(async (mode: 'incremental' | 'full_enrich') => {
+        setIsTriggeringSync(true);
+        try {
+            const res = await triggerScmtSyncAction({ mode });
+            if (!res.success) {
+                toast.error(res.error);
+                return;
+            }
+            setActiveJobStatus({
+                status: 'queued',
+                message: 'Memulai sinkronisasi SCMT...',
+            });
+            setActiveJobId(res.jobId);
+            toast.info(
+                `Sinkronisasi SCMT (${mode === 'full_enrich' ? 'Full Enrich' : 'Incremental'}) dijadwalkan.`
+            );
+        } catch (err) {
+            toast.error(err instanceof Error ? err.message : 'Gagal memicu sinkronisasi SCMT.');
+        } finally {
+            setIsTriggeringSync(false);
+        }
+    }, []);
 
     return (
         <div className="flex flex-col gap-4 w-full min-w-0 max-w-full">
@@ -724,24 +833,73 @@ export function StockNteDashboardClient({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 lg:self-start">
-                        <Badge
+                        <Button
+                            type="button"
                             variant="outline"
-                            className="h-8 gap-1.5 text-xs font-normal border-border/80 bg-muted/30 text-muted-foreground"
+                            size="sm"
+                            onClick={() => setSyncStatusSheetOpen(true)}
+                            aria-label="Lihat detail status sinkronisasi SCMT"
+                            className={cn(
+                                'h-8 gap-1.5 text-xs font-normal',
+                                isDisconnectedForSuperUser
+                                    ? 'border-destructive/50 bg-destructive/10 text-destructive hover:bg-destructive/15 font-semibold'
+                                    : 'border-border/80 bg-muted/30 text-muted-foreground hover:text-foreground'
+                            )}
                         >
-                            <span
-                                className={cn(
-                                    'h-2 w-2 rounded-full',
-                                    overview.syncSummary.okCount ===
-                                        overview.syncSummary.totalEnabled &&
-                                        overview.syncSummary.totalEnabled > 0
-                                        ? 'bg-success'
-                                        : 'bg-warning'
-                                )}
-                                aria-hidden="true"
-                            />
-                            Sync SCMT: {formatDateId(overview.syncSummary.lastSyncedAt)} (
-                            {overview.syncSummary.okCount}/{overview.syncSummary.totalEnabled})
-                        </Badge>
+                            {isJobBusy ? (
+                                <Loader2
+                                    className="h-3.5 w-3.5 animate-spin text-primary"
+                                    aria-hidden="true"
+                                />
+                            ) : (
+                                <span
+                                    className={cn(
+                                        'h-2 w-2 rounded-full',
+                                        isDisconnectedForSuperUser
+                                            ? 'bg-destructive'
+                                            : isAllCheckpointsOk
+                                              ? 'bg-success'
+                                              : syncControl.isSuperUser
+                                                ? 'bg-warning'
+                                                : 'bg-success'
+                                    )}
+                                    aria-hidden="true"
+                                />
+                            )}
+                            {isDisconnectedForSuperUser ? (
+                                <span>SCMT: Disconnected</span>
+                            ) : isAllCheckpointsOk ? (
+                                <span>
+                                    Sync SCMT: {formatDateId(overview.syncSummary.lastSyncedAt)} (
+                                    {overview.syncSummary.okCount}/
+                                    {overview.syncSummary.totalEnabled})
+                                </span>
+                            ) : syncControl.isSuperUser ? (
+                                <span>
+                                    Sync SCMT: {formatDateId(overview.syncSummary.lastSyncedAt)} (
+                                    {overview.syncSummary.okCount}/
+                                    {overview.syncSummary.totalEnabled})
+                                </span>
+                            ) : (
+                                <span>
+                                    Sync SCMT: {formatDateId(overview.syncSummary.lastSyncedAt)}
+                                </span>
+                            )}
+                        </Button>
+
+                        {syncControl.canManage && (
+                            <Button
+                                type="button"
+                                variant={isDisconnectedForSuperUser ? 'destructive' : 'outline'}
+                                size="sm"
+                                onClick={() => setTokenDialogOpen(true)}
+                                disabled={isTriggeringSync || isJobBusy}
+                                className="h-8 gap-1.5 text-xs"
+                            >
+                                <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
+                                Perbarui Token &amp; Sync SCMT
+                            </Button>
+                        )}
 
                         <Button
                             type="button"
@@ -760,6 +918,44 @@ export function StockNteDashboardClient({
                         </Button>
                     </div>
                 </div>
+
+                {isDisconnectedForSuperUser && (
+                    <Alert
+                        variant="lighterror"
+                        className="border border-error/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-3"
+                    >
+                        <div className="flex items-start gap-2.5">
+                            <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+                            <div>
+                                <AlertTitle className="text-xs font-bold mb-0.5">
+                                    SCMT API Disconnected
+                                </AlertTitle>
+                                <AlertDescription className="text-xs">
+                                    {syncControl.authStatus === 'UNCONFIGURED'
+                                        ? 'Tokenx SCMT belum dikonfigurasi pada sistem. Jadwal otomatis menunggu Tokenx aktif.'
+                                        : 'Tokenx SCMT kedaluwarsa atau ditolak server SCMT (HTTP 401/403). Cron otomatis dijeda hingga token diperbarui.'}
+                                    {overview.syncSummary.lastSyncedAt && (
+                                        <span className="block text-[11px] opacity-90 mt-0.5">
+                                            Data terakhir tersinkronisasi:{' '}
+                                            {formatDateId(overview.syncSummary.lastSyncedAt)}
+                                        </span>
+                                    )}
+                                </AlertDescription>
+                            </div>
+                        </div>
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant="destructive"
+                            onClick={() => setTokenDialogOpen(true)}
+                            disabled={isTriggeringSync || isJobBusy}
+                            className="h-8 text-xs gap-1.5 shrink-0"
+                        >
+                            <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
+                            Perbarui Token &amp; Sync SCMT
+                        </Button>
+                    </Alert>
+                )}
 
                 {/* Scope Bucket Filter Pills */}
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-border/60">
@@ -1102,6 +1298,37 @@ export function StockNteDashboardClient({
                 open={sheetOpen}
                 onOpenChange={setSheetOpen}
             />
+
+            <NteSyncStatusSheet
+                open={syncStatusSheetOpen}
+                onOpenChange={setSyncStatusSheetOpen}
+                checkpoints={overview.syncSummary.checkpoints}
+                totalEnabled={overview.syncSummary.totalEnabled}
+                okCount={overview.syncSummary.okCount}
+                syncControl={syncControl}
+                activeJobId={activeJobId}
+                activeJobStatus={activeJobStatus}
+                isTriggeringSync={isTriggeringSync}
+                onTriggerSync={handleTriggerManualSync}
+                onOpenTokenDialog={() => setTokenDialogOpen(true)}
+            />
+
+            {syncControl.canManage && (
+                <NteScmtTokenDialog
+                    open={tokenDialogOpen}
+                    onOpenChange={setTokenDialogOpen}
+                    onJobStarted={(jobId) => {
+                        setActiveJobStatus({
+                            status: 'queued',
+                            message: 'Menjalankan sinkronisasi awal dengan Tokenx baru...',
+                        });
+                        setActiveJobId(jobId);
+                    }}
+                    onTokenSaved={() => {
+                        void queryClient.invalidateQueries({ queryKey: queryKeys.nteStock.all });
+                    }}
+                />
+            )}
         </div>
     );
 }

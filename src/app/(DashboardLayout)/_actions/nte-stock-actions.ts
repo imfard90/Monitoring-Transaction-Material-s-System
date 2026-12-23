@@ -16,11 +16,13 @@ import {
     type NteTabKey,
     resolveNteWarehouseAccess,
 } from '@/lib/nte-stock-scope';
+import { canManageScmtSync } from '@/lib/policies';
 import { createNteRepository } from '@/lib/repositories/nte.repository';
 import {
     createEmptyOverview,
     createNteStockRepository,
 } from '@/lib/repositories/nte-stock.repository';
+import { scmtSyncRepository } from '@/lib/repositories/scmt-sync.repository';
 
 const pageSchema = z.number().int().min(1).max(100_000);
 const LEGACY_PAGE_SIZE = 50;
@@ -136,11 +138,65 @@ export async function getNteStockOverviewAction(input: {
     }
 
     try {
-        const data = await createNteStockRepository(db).getOverview({
-            tab: parsed.data.tab,
-            scope: parsed.data.scope,
-            access,
-        });
+        const canManage = canManageScmtSync(user);
+        const isSuperUser = Boolean(user.isSuperUser);
+
+        const [rawData, configMeta, recentRunsRaw] = await Promise.all([
+            createNteStockRepository(db).getOverview({
+                tab: parsed.data.tab,
+                scope: parsed.data.scope,
+                access,
+            }),
+            scmtSyncRepository.getSyncConfigMeta().catch(() => null),
+            scmtSyncRepository.listRecentRuns(10).catch(() => []),
+        ]);
+
+        const hasToken =
+            Boolean(configMeta?.hasEncryptedToken) ||
+            Boolean(process.env.SCMT_BEARER_TOKEN?.trim());
+        const resolvedAuthStatus = isSuperUser
+            ? hasToken
+                ? (configMeta?.authStatus ?? 'ACTIVE')
+                : 'UNCONFIGURED'
+            : null;
+
+        const sanitizedCheckpoints = rawData.syncSummary.checkpoints.map((cp) => ({
+            ...cp,
+            status: !isSuperUser && cp.status === 'AUTH_EXPIRED' ? 'LAST_SYNC' : cp.status,
+            errorMessage: isSuperUser ? cp.errorMessage : null,
+        }));
+
+        const sanitizedRuns = recentRunsRaw.map((run) => ({
+            ...run,
+            errorMessage: isSuperUser ? run.errorMessage : null,
+        }));
+
+        const data: NteStockOverviewData = {
+            ...rawData,
+            syncSummary: {
+                ...rawData.syncSummary,
+                lastSyncedAt: rawData.syncSummary.lastSyncedAt ?? configMeta?.lastSuccessAt ?? null,
+                checkpoints: sanitizedCheckpoints,
+                syncControl: {
+                    canManage,
+                    isSuperUser,
+                    authStatus: resolvedAuthStatus,
+                    lastSyncStatus: isSuperUser ? (configMeta?.lastSyncStatus ?? null) : null,
+                    lastSyncMode: configMeta?.lastSyncMode ?? null,
+                    lastSyncedAt:
+                        rawData.syncSummary.lastSyncedAt ?? configMeta?.lastSuccessAt ?? null,
+                    lastAttemptAt: configMeta?.lastSyncFinishedAt ?? null,
+                    lastErrorCode: isSuperUser ? (configMeta?.lastErrorCode ?? null) : null,
+                    lastErrorMessage: isSuperUser ? (configMeta?.lastErrorMessage ?? null) : null,
+                    tokenUpdatedAt: canManage ? (configMeta?.tokenUpdatedAt ?? null) : null,
+                    tokenUpdatedBy: canManage ? (configMeta?.tokenUpdatedBy ?? null) : null,
+                    tokenIat: canManage ? (configMeta?.tokenIat ?? null) : null,
+                    tokenOwnerLabel: canManage ? (configMeta?.tokenOwnerLabel ?? null) : null,
+                    recentRuns: sanitizedRuns,
+                },
+            },
+        };
+
         return { success: true, hasAccess: true, data };
     } catch (error) {
         actionLogger.error(

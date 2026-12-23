@@ -1,0 +1,616 @@
+#!/usr/bin/env python3
+"""Sync SN NTE/ONT inventory and deduplicated regional logs from SCMT API to PostgreSQL.
+
+Requires env vars:
+  DATABASE_URL       PostgreSQL connection string
+  SCMT_BEARER_TOKEN  Active Bearer JWT for https://api-item-mgt-scm.telkom.co.id
+
+Usage:
+  python3 scripts/sync-scmt-nte.py               # Incremental delta sync (new/changed SNs)
+  python3 scripts/sync-scmt-nte.py --full-enrich # Enrich all enabled WH + existing non-WH SNs
+"""
+
+from __future__ import annotations
+
+import argparse
+import concurrent.futures
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+import uuid
+from typing import Any
+
+API_BASE = os.environ.get("SCMT_API_BASE", "https://api-item-mgt-scm.telkom.co.id").rstrip("/")
+LOCAL_EXTRA_WH_CODES: dict[str, str] = {}
+EXIT_OK = 0
+EXIT_ERROR = 1
+EXIT_AUTH_EXPIRED = 2
+
+
+class ScmtAuthError(RuntimeError):
+    """Raised when SCMT API rejects the Bearer Tokenx (HTTP 401/403)."""
+
+    def __init__(self, status_code: int, path: str) -> None:
+        self.status_code = status_code
+        self.path = path
+        super().__init__(f"SCMT auth error HTTP {status_code} on {path}")
+
+
+def sql_str(value: str) -> str:
+    return "'" + value.replace("'", "''") + "'"
+
+
+def dollar_quote_json(obj: Any, prefix: str = "SCMT") -> str:
+    raw = json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
+    tag = f"{prefix}_{uuid.uuid4().hex[:8]}"
+    while f"${tag}$" in raw:
+        tag += "X"
+    return f"${tag}${raw}${tag}$::jsonb"
+
+
+def run_psql(db_url: str, sql: str, tuples_only: bool = False) -> str:
+    cmd = ["psql", db_url, "-v", "ON_ERROR_STOP=1"]
+    if tuples_only:
+        cmd.extend(["-At", "-F", "\t"])
+    else:
+        cmd.append("--single-transaction")
+    cmd.extend(["-f", "-"])
+    proc = subprocess.run(cmd, input=sql, text=True, capture_output=True)
+    if proc.returncode != 0:
+        raise RuntimeError(f"psql failed (rc={proc.returncode}):\n{proc.stderr}\n{proc.stdout}")
+    return proc.stdout
+
+
+def emit_result_line(payload: dict[str, Any]) -> None:
+    print("__SCMT_SYNC_RESULT__:" + json.dumps(payload, ensure_ascii=False), flush=True)
+
+
+def record_failure_in_db(
+    db_url: str,
+    sync_mode: str,
+    triggered_by: str,
+    error_code: str,
+    error_message: str,
+) -> None:
+    sql = (
+        "CALL nte_inventory.sp_record_scmt_sync_failure("
+        f"{sql_str(sync_mode[:20])}, "
+        f"{sql_str(triggered_by[:50])}, "
+        f"{sql_str(error_code[:40])}, "
+        f"{sql_str(error_message[:500])}"
+        ");"
+    )
+    run_psql(db_url, sql, tuples_only=True)
+
+
+def http_get_json(path: str, token: str, retries: int = 3) -> dict[str, Any]:
+    url = f"{API_BASE}{path}"
+    last_err: Exception | None = None
+    for attempt in range(retries):
+        req = urllib.request.Request(
+            url,
+            headers={
+                "Accept": "application/json, text/plain, */*",
+                "Authorization": f"Bearer {token}",
+            },
+            method="GET",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                data = json.loads(resp.read().decode("utf-8", errors="replace"))
+                if isinstance(data, dict):
+                    data.pop("token", None)
+                    return data
+                return {"body": data}
+        except urllib.error.HTTPError as e:
+            if e.code == 422:
+                return {"body": [], "_http_status": 422}
+            if e.code in (401, 403):
+                raise ScmtAuthError(e.code, path) from e
+            last_err = e
+        except Exception as e:
+            last_err = e
+        time.sleep(0.35 * (attempt + 1))
+    raise RuntimeError(f"SCMT GET failed on {path}: {last_err!r}")
+
+
+def split_party(val: Any) -> tuple[str | None, str | None]:
+    if not val:
+        return None, None
+    s = str(val).strip()
+    if s in ("", "-"):
+        return None, None
+    code, sep, name = s.partition(" - ")
+    if not sep:
+        return (code.strip()[:80] or None), None
+    c = code.strip()
+    n = name.strip()
+    return (c[:80] if c and c != "-" else None), (n[:150] if n and n != "-" else None)
+
+
+def infer_item_type(desc: str) -> str:
+    upper = desc.upper()
+    if upper.startswith("ONT") or "FH AN " in upper:
+        return "ONT"
+    if upper.startswith("SETTOPBOX") or "STB" in upper:
+        return "STB"
+    if upper.startswith("L2SW"):
+        return "L2SW"
+    if upper.startswith("SFP"):
+        return "SFP"
+    if upper.startswith("AP_MESH") or upper.startswith("PLC") or upper.startswith("WIFI") or upper.startswith("IP_"):
+        return "ADD ON"
+    if upper.startswith("AP_"):
+        return "ACCESS POINT (AP)"
+    return "NTE"
+
+
+def infer_merek(desc: str, brand: str | None) -> str:
+    if brand and brand.strip():
+        return brand.strip()[:30]
+    upper = desc.upper()
+    for m in ("FIBERHOME", "HUAWEI", "ZTE", "NOKIA", "CISCO", "TP LINK", "EDIMAX", "ICODE"):
+        if m in upper:
+            return m
+    return "UNKNOWN"
+
+
+def infer_type_sn(desc: str, merek: str) -> str:
+    parts = desc.split("_", 2)
+    if len(parts) == 3:
+        return parts[2][:50]
+    return desc[:50]
+
+
+def extract_scmt_batch(
+    db_url: str,
+    token: str,
+    sync_mode: str,
+    workers: int,
+) -> dict[str, Any]:
+    # 1. Load metadata from DB (never deleting any SN)
+    addr_raw = run_psql(
+        db_url,
+        """
+        SELECT address_name, owner::text, COALESCE(scmt_location_id::text, ''), COALESCE(scmt_location_code, ''), sync_enabled::text
+        FROM nte_inventory.mas_address_nte
+        WHERE scmt_location_id IS NOT NULL OR scmt_location_code IS NOT NULL;
+        """,
+        tuples_only=True,
+    )
+    pid_to_addr: dict[str, tuple[str, str]] = {}
+    code_to_addr: dict[str, str] = dict(LOCAL_EXTRA_WH_CODES)
+    sync_targets: list[tuple[str, str, str]] = []  # (address_name, owner, scmt_location_id)
+    for line in addr_raw.strip().splitlines():
+        if not line:
+            continue
+        addr_name, owner, loc_id, loc_code, sync_enabled = line.split("\t")
+        if loc_id:
+            pid_to_addr[loc_id] = (addr_name, owner)
+            if sync_enabled in ("t", "true"):
+                sync_targets.append((addr_name, owner, loc_id))
+        if loc_code:
+            code_to_addr[loc_code] = addr_name
+
+    existing_raw = run_psql(
+        db_url,
+        """
+        SELECT serial_number, COALESCE(address, ''), inventory_status, COALESCE(last_trx_id, ''), (scmt_item_id IS NOT NULL)::text
+        FROM nte_inventory.mas_sn_nte;
+        """,
+        tuples_only=True,
+    )
+    existing_sn_state: dict[str, dict[str, Any]] = {}
+    for line in existing_raw.strip().splitlines():
+        if not line:
+            continue
+        sn, addr, status, last_trx_id, has_scmt_id = line.split("\t")
+        existing_sn_state[sn] = {
+            "address": addr or None,
+            "inventory_status": status,
+            "last_trx_id": last_trx_id or None,
+            "has_scmt_id": has_scmt_id in ("t", "true"),
+        }
+
+    # 2. Fetch active location summary endpoints
+    loc_summary_by_sn: dict[str, tuple[str, str, dict[str, Any]]] = {}
+    wh_total_counts: dict[str, int] = {addr: 0 for addr, _, _ in sync_targets}
+    for addr_name, owner, loc_id in sync_targets:
+        res = http_get_json(f"/product-detail-by-location-id/?type_location_id=3&parent_location_id={loc_id}&product_id=ALL", token)
+        rows = res.get("body") or []
+        wh_total_counts[addr_name] = len(rows)
+        for row in rows:
+            loc_summary_by_sn[row["serial_number"]] = (addr_name, owner, row)
+
+    # 3. Determine which SNs need /item/search + /log calls
+    target_sns: list[str] = []
+    if sync_mode == "full_enrich":
+        target_sns = sorted(set(loc_summary_by_sn.keys()) | set(existing_sn_state.keys()))
+    else:
+        for sn, (addr_name, _, row) in loc_summary_by_sn.items():
+            prev = existing_sn_state.get(sn)
+            if (
+                prev is None
+                or prev["address"] != addr_name
+                or prev["inventory_status"] != row.get("inventory_status")
+                or not prev["last_trx_id"]
+            ):
+                target_sns.append(sn)
+        # Also re-check SNs that were previously in one of the tracked warehouses and just moved out
+        for sn, prev in existing_sn_state.items():
+            if sn not in loc_summary_by_sn and prev["address"] is not None:
+                target_sns.append(sn)
+        target_sns = sorted(set(target_sns))
+
+    print(
+        f"Sync scope: warehouses={len(sync_targets)}, active_wh_sns={len(loc_summary_by_sn)}, "
+        f"existing_db_sns={len(existing_sn_state)}, enrich_queue={len(target_sns)}",
+        flush=True,
+    )
+
+    enriched: dict[str, tuple[list[dict[str, Any]], list[dict[str, Any]]]] = {}
+    if target_sns:
+        def fetch_detail(sn: str):
+            item_res = http_get_json(f"/item/search/serial_number/{sn}", token)
+            log_res = http_get_json(f"/log/{sn}", token)
+            return sn, (item_res.get("body") or []), (log_res.get("body") or [])
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+            for sn, ib, lb in pool.map(fetch_detail, target_sns):
+                enriched[sn] = (ib, lb)
+
+    # 4. Assemble normalized records for SQL upsert
+    new_items_map: dict[str, dict[str, Any]] = {}
+    headers_map: dict[str, dict[str, Any]] = {}
+    log_items: list[dict[str, Any]] = []
+    sn_rows: list[dict[str, Any]] = []
+
+    for sn in sorted(set(loc_summary_by_sn.keys()) | set(enriched.keys())):
+        loc_entry = loc_summary_by_sn.get(sn)
+        ib, lb = enriched.get(sn, ([], []))
+
+        if sn in loc_summary_by_sn and sn not in enriched:
+            # Unchanged SN in incremental mode: only bump last_synced_at
+            addr_name, owner, row = loc_entry
+            pdesc = row["product_description"]
+            new_items_map[pdesc] = {
+                "type": infer_item_type(pdesc),
+                "merek": infer_merek(pdesc, None),
+                "type_sn": infer_type_sn(pdesc, ""),
+                "item_description": pdesc,
+                "scmt_product_id": row.get("product_id"),
+                "scmt_product_code": row.get("product_code"),
+            }
+            sn_rows.append({
+                "mode": "touch_unchanged",
+                "serial_number": sn,
+                "item_description": pdesc,
+                "owner": owner,
+                "address": addr_name,
+                "last_warehouse_address": addr_name,
+                "inventory_status": row["inventory_status"],
+            })
+            continue
+
+        it = ib[0] if ib else {}
+        ls = loc_entry[2] if loc_entry else {}
+        item_desc = it.get("item_description") or ls.get("product_description")
+        if not item_desc:
+            raise RuntimeError(f"Missing item_description for SN {sn}")
+
+        brand = it.get("brand")
+        new_items_map[item_desc] = {
+            "type": infer_item_type(item_desc),
+            "merek": infer_merek(item_desc, brand),
+            "type_sn": infer_type_sn(item_desc, brand or ""),
+            "item_description": item_desc,
+            "scmt_product_id": ls.get("product_id"),
+            "scmt_product_code": it.get("item_code") or ls.get("product_code"),
+        }
+
+        if it.get("owner"):
+            owner = str(it["owner"]).strip().lower()
+        elif loc_entry:
+            owner = loc_entry[1]
+        else:
+            raise RuntimeError(f"Missing owner for SN {sn}")
+
+        inv_status = it.get("inventory_status") or ls.get("inventory_status")
+        if not inv_status:
+            raise RuntimeError(f"Missing inventory_status for SN {sn}")
+
+        cond_status = ((it.get("unit_status") or (lb[0].get("condition_status") if lb else None) or "NORMAL")).upper()
+        loc_type = it.get("location_type") or ("WAREHOUSE" if loc_entry else "WAREHOUSE")
+
+        address = None
+        loc_code = it.get("location_code")
+        loc_desc = it.get("location_description")
+        if loc_type == "WAREHOUSE":
+            if loc_entry:
+                address = loc_entry[0]
+            elif loc_code and loc_code in code_to_addr:
+                address = code_to_addr[loc_code]
+            if not loc_code and address:
+                for c, a in code_to_addr.items():
+                    if a == address:
+                        loc_code = c
+                        break
+            if not loc_desc and lb and lb[0].get("location_destination_type") == "WAREHOUSE":
+                _, loc_desc = split_party(lb[0].get("tujuan"))
+
+        last_wh = address
+        if not last_wh:
+            for lr in lb:
+                for side in ("asal", "tujuan"):
+                    c, _ = split_party(lr.get(side))
+                    if c in code_to_addr:
+                        last_wh = code_to_addr[c]
+                        break
+                if last_wh:
+                    break
+
+        latest_log = lb[0] if lb else {}
+        holder_type = loc_type
+        holder_code = loc_code
+        holder_name = (loc_desc or "").strip() or None
+        if inv_status in ("ALLOCATED", "ONPROCESS") and latest_log:
+            holder_type = latest_log.get("location_destination_type") or "TECHNICIAN"
+            holder_code, holder_name = split_party(latest_log.get("tujuan"))
+        elif inv_status in ("ONDELIVERY", "ONDELIVERY REFURBISHED") and latest_log:
+            holder_type = latest_log.get("location_destination_type") or "WAREHOUSE"
+            holder_code, holder_name = split_party(latest_log.get("tujuan"))
+
+        wo_number = None
+        inet_number = None
+        if loc_type == "CUSTOMER" or inv_status in ("INSTALLED", "READY TO DISMANTLE"):
+            inet_number = it.get("sid") or loc_code
+            ntx0 = latest_log.get("no_transaksi", "")
+            m = re.match(r"^INS_((?:WO|INC)[A-Za-z0-9]+)-", ntx0)
+            if m:
+                wo_number = m.group(1)[:50]
+
+        for lr in lb:
+            ac, an = split_party(lr.get("asal"))
+            tc, tn = split_party(lr.get("tujuan"))
+            ast = lr.get("location_source_type")
+            dst = lr.get("location_destination_type")
+            is_local = (
+                (ac in code_to_addr)
+                or (tc in code_to_addr)
+                or (ast in ("TECHNICIAN", "CUSTOMER"))
+                or (dst in ("TECHNICIAN", "CUSTOMER"))
+                or (lr.get("index") == 1)
+            )
+            if not is_local:
+                continue
+            ntx = lr["no_transaksi"]
+            asal_addr = code_to_addr[ac] if (ast == "WAREHOUSE" and ac in code_to_addr) else None
+            tujuan_addr = code_to_addr[tc] if (dst == "WAREHOUSE" and tc in code_to_addr) else None
+            trx_at = lr.get("created_at") or lr.get("created_at2")
+            headers_map[ntx] = {
+                "id_transaksi": ntx[:120],
+                "type_transaksi": (lr.get("type_transaksi") or "")[:60],
+                "asal": asal_addr,
+                "tujuan": tujuan_addr,
+                "asal_type": ast,
+                "asal_code": ac,
+                "asal_name": an,
+                "tujuan_type": dst,
+                "tujuan_code": tc,
+                "tujuan_name": tn,
+                "status": lr.get("status_approval") or "approved",
+                "scan_status": (lr.get("scan_status") or "").upper() or None,
+                "created_by": ((lr.get("username") or "SCMT").strip() or "SCMT")[:100],
+                "approved_by": (lambda x: x[:100] if x and x != "-" else None)((lr.get("username2") or "").strip()),
+                "created_at": trx_at,
+                "approved_at": lr.get("approved_at"),
+                "raw_created_at": lr.get("created_at2"),
+            }
+            log_items.append({
+                "id_transaksi": ntx[:120],
+                "serial_number": sn,
+                "item_description": item_desc,
+                "trx_created_at": trx_at,
+                "condition_status": (lr.get("condition_status") or "NORMAL").upper(),
+                "asset_status": lr.get("asset_status"),
+                "scmt_log_index": lr.get("index"),
+            })
+
+        sn_rows.append({
+            "mode": "full_upsert",
+            "serial_number": sn,
+            "item_description": item_desc,
+            "owner": owner,
+            "address": address,
+            "last_warehouse_address": last_wh,
+            "inventory_status": inv_status,
+            "condition_status": cond_status,
+            "location_type": loc_type,
+            "location_code": loc_code,
+            "location_description": (loc_desc or "").strip()[:150] or None,
+            "scmt_item_id": it.get("id"),
+            "mac_address": it.get("mac_address"),
+            "status_sap": it.get("status_sap"),
+            "asset_number": it.get("asset_number"),
+            "sap_id": it.get("sap_id"),
+            "purchase_reference": it.get("purchase_reference"),
+            "supplier": (it.get("supplier") or "").strip()[:100] or None,
+            "received_at": it.get("received_date"),
+            "warranty_start_at": it.get("warranty_start_date"),
+            "warranty_expired_at": it.get("warranty_expired_date"),
+            "wo_number": wo_number,
+            "inet_number": inet_number,
+            "holder_type": holder_type,
+            "holder_code": holder_code,
+            "holder_name": holder_name[:150] if holder_name else None,
+            "last_trx_id": (latest_log.get("no_transaksi") or "")[:120] or None,
+            "last_trx_type": latest_log.get("type_transaksi"),
+            "last_trx_status": latest_log.get("status_approval"),
+            "last_trx_at": latest_log.get("created_at") or latest_log.get("created_at2"),
+        })
+
+    sns_full = [r for r in sn_rows if r["mode"] == "full_upsert"]
+    sns_touch = [r for r in sn_rows if r["mode"] == "touch_unchanged"]
+    wh_ckpt_rows = [
+        {"address_name": addr, "scmt_location_id": int(lid), "total_sn": wh_total_counts[addr]}
+        for addr, _, lid in sync_targets
+    ]
+
+    return {
+        "warehouses": len(sync_targets),
+        "sn_count": len(sn_rows),
+        "log_header_count": len(headers_map),
+        "log_item_count": len(log_items),
+        "raw_payload": {
+            "items": list(new_items_map.values()),
+            "headers": list(headers_map.values()),
+            "sns_full": sns_full,
+            "sns_touch": sns_touch,
+            "log_items": log_items,
+            "checkpoints": wh_ckpt_rows,
+        },
+    }
+
+
+def stage_and_call_sp(
+    db_url: str,
+    extracted: dict[str, Any],
+    source_action: str,
+    sync_mode: str,
+    triggered_by: str,
+) -> dict[str, Any]:
+    batch_id = str(uuid.uuid4())
+    payload_sql = dollar_quote_json(extracted["raw_payload"], "SCMTRAW")
+
+    insert_sql = f"""
+    INSERT INTO etl.stg_scmt_nte_raw (
+        batch_id,
+        source_action,
+        sync_mode,
+        triggered_by,
+        raw_payload,
+        warehouse_count,
+        sn_count,
+        log_header_count,
+        log_item_count,
+        status,
+        created_at
+    ) VALUES (
+        {sql_str(batch_id)}::uuid,
+        {sql_str(source_action)},
+        {sql_str(sync_mode)},
+        {sql_str(triggered_by[:50])},
+        {payload_sql},
+        {int(extracted["warehouses"])},
+        {int(extracted["sn_count"])},
+        {int(extracted["log_header_count"])},
+        {int(extracted["log_item_count"])},
+        'PENDING',
+        NOW()
+    );
+    """
+    run_psql(db_url, insert_sql, tuples_only=False)
+
+    sp_out = run_psql(
+        db_url,
+        f"CALL nte_inventory.sp_process_scmt_nte_batch({sql_str(batch_id)}::uuid, NULL, NULL, NULL, NULL, NULL);",
+        tuples_only=True,
+    ).strip()
+
+    parts = sp_out.splitlines()[-1].split("\t") if sp_out else []
+    if len(parts) != 5:
+        raise RuntimeError(f"Unexpected SP output from sp_process_scmt_nte_batch: {sp_out!r}")
+
+    inserted_sn, updated_sn, touched_sn, new_log_items, error_count = [int(p) for p in parts]
+    if error_count > 0:
+        raise RuntimeError(f"SP ELT failed for batch {batch_id} (check etl.stg_scmt_nte_raw)")
+
+    return {
+        "ok": True,
+        "batch_id": batch_id,
+        "mode": sync_mode,
+        "warehouses": int(extracted["warehouses"]),
+        "sn_count": int(extracted["sn_count"]),
+        "inserted_sn": inserted_sn,
+        "updated_sn": updated_sn,
+        "touched_sn": touched_sn,
+        "new_log_items": new_log_items,
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Sync SCMT NTE inventory into nte_inventory schema via SP ELT")
+    parser.add_argument("--full-enrich", action="store_true", help="Call /item/search & /log for all active + existing SNs")
+    parser.add_argument("--mode", choices=["incremental", "full_enrich"], default=None, help="Sync mode")
+    parser.add_argument("--action", choices=["system", "manual"], default="manual", help="Trigger action type")
+    parser.add_argument("--triggered-by", default=None, help="Actor identifier (e.g. NIK or system)")
+    parser.add_argument("--workers", type=int, default=12, help="HTTP worker concurrency (default: 12)")
+    args = parser.parse_args()
+
+    sync_mode = args.mode or ("full_enrich" if args.full_enrich else "incremental")
+    triggered_by = (args.triggered_by or ("system" if args.action == "system" else "cli")).strip() or "cli"
+
+    db_url = os.environ.get("DATABASE_URL")
+    token = (os.environ.get("SCMT_BEARER_TOKEN") or "").strip()
+    if not db_url:
+        print("ERROR: DATABASE_URL environment variable is required.", file=sys.stderr)
+        return EXIT_ERROR
+
+    if not token:
+        msg = "Token SCMT tidak tersedia (NO_TOKEN)."
+        try:
+            record_failure_in_db(db_url, sync_mode, triggered_by, "NO_TOKEN", msg)
+        except Exception as rec_err:
+            print(f"WARN: failed recording NO_TOKEN state: {rec_err}", file=sys.stderr)
+        emit_result_line({
+            "ok": False,
+            "auth_expired": True,
+            "error_code": "NO_TOKEN",
+            "error_message": msg,
+        })
+        return EXIT_AUTH_EXPIRED
+
+    try:
+        extracted = extract_scmt_batch(db_url, token, sync_mode, max(1, min(args.workers, 24)))
+        result = stage_and_call_sp(db_url, extracted, args.action, sync_mode, triggered_by)
+        print(f"SQL_COMMIT_OUTPUT:\n{json.dumps(result)}", flush=True)
+        emit_result_line(result)
+        return EXIT_OK
+    except ScmtAuthError as auth_err:
+        err_code = f"HTTP_{auth_err.status_code}"
+        msg = f"Token SCMT ditolak atau kedaluwarsa ({err_code} pada {auth_err.path})."
+        try:
+            record_failure_in_db(db_url, sync_mode, triggered_by, err_code, msg)
+        except Exception as rec_err:
+            print(f"WARN: failed recording auth error state: {rec_err}", file=sys.stderr)
+        emit_result_line({
+            "ok": False,
+            "auth_expired": True,
+            "error_code": err_code,
+            "error_message": msg,
+        })
+        print(msg, file=sys.stderr)
+        return EXIT_AUTH_EXPIRED
+    except Exception as exc:
+        msg = str(exc) or repr(exc)
+        try:
+            record_failure_in_db(db_url, sync_mode, triggered_by, "SYNC_ERROR", msg)
+        except Exception as rec_err:
+            print(f"WARN: failed recording general error state: {rec_err}", file=sys.stderr)
+        emit_result_line({
+            "ok": False,
+            "auth_expired": False,
+            "error_code": "SYNC_ERROR",
+            "error_message": msg[:500],
+        })
+        print(f"ERROR: {msg}", file=sys.stderr)
+        return EXIT_ERROR
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

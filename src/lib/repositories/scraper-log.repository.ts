@@ -1,7 +1,13 @@
 import type { ColumnType, Generated, Kysely } from 'kysely';
 import { db } from '@/lib/db/db';
 
-export type ScraperType = 'out_lensa' | 'wo_lensa' | 'stock_teknisi' | 'other_stock' | 'kpro';
+export type ScraperType =
+    | 'out_lensa'
+    | 'wo_lensa'
+    | 'stock_teknisi'
+    | 'other_stock'
+    | 'kpro'
+    | 'scmt_nte';
 export type ScraperAction = 'system' | 'manual';
 
 export interface InventoryScraperCronjobLogRow {
