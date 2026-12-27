@@ -122,6 +122,7 @@ export interface AuthAuthAuditLogs {
     id: Generated<Int8>;
     user_id: string | null;
     nik: string | null;
+    app_code: Generated<string>;
     event_type: string;
     status: string;
     ip_address: string | null;
@@ -1087,11 +1088,44 @@ export interface InventoryOutLensaRefListArchive extends InventoryOutLensaRefLis
     archived_at: Generated<Timestamp>;
 }
 
+export interface AuthApplications {
+    app_code: string;
+    app_name: string;
+    base_url: string | null;
+    is_active: Generated<boolean>;
+    description: string | null;
+    created_at: Generated<Timestamp>;
+}
+
+export interface AuthUserAppAccess {
+    id: Generated<Int8>;
+    user_nik: string;
+    app_code: string;
+    is_enabled: Generated<boolean>;
+    default_role_id: number | null;
+    notes: string | null;
+    granted_by: string | null;
+    granted_at: Generated<Timestamp>;
+    updated_at: Generated<Timestamp>;
+}
+
+export interface AuthVSharedUserIdentity {
+    id: string;
+    nik: string | null;
+    name: string | null;
+    email: string | null;
+    is_active: boolean | null;
+    two_factor_enabled: boolean | null;
+    created_at: Timestamp | null;
+    updated_at: Timestamp | null;
+}
+
 export interface AuthRoles {
     id: Generated<number>;
     role_key: string;
     role_name: string;
     hierarchy_level: number;
+    app_scope: Generated<string>;
     description: string | null;
     created_at: Generated<Timestamp>;
 }
@@ -1100,6 +1134,7 @@ export interface AuthPermissions {
     id: Generated<number>;
     permission_key: string;
     module: string;
+    app_scope: Generated<string>;
     description: string | null;
 }
 
@@ -1111,6 +1146,7 @@ export interface AuthRolePermissions {
 export interface AuthUserScopes {
     id: Generated<Int8>;
     user_nik: string;
+    app_code: Generated<string>;
     role_id: number;
     area: string | null;
     regional: string | null;
@@ -1126,6 +1162,9 @@ export interface AuthUserScopes {
 }
 
 export interface DB {
+    'auth.applications': AuthApplications;
+    'auth.user_app_access': AuthUserAppAccess;
+    'auth.v_shared_user_identity': AuthVSharedUserIdentity;
     'auth.roles': AuthRoles;
     'auth.permissions': AuthPermissions;
     'auth.role_permissions': AuthRolePermissions;

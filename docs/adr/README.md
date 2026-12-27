@@ -31,3 +31,4 @@ Gunakan format `NNN-judul-keputusan.md` (contoh: `001-inventory-mutation-via-sp-
 | [ADR-005](./005-csp-enforcement-and-iconify-bundling.md) | 2026-11-13 | CSP Enforcement dan Strategi Penanganan Iconify API | Accepted |
 | [ADR-006](./006-github-mcp-integration.md) | 2026-11-14 | Integrasi GitHub Model Context Protocol (MCP) Server | Accepted |
 | [ADR-007](./007-elt-staging-architecture-for-scrapers.md) | 2026-11-25 | Adopsi Arsitektur ELT (Staging Table & Database-Level Transformation) untuk Scraper | Accepted |
+| [ADR-008](./008-full-rls-and-least-privilege-app-roles.md) | 2026-12-27 | Full Row Level Security (101 Tabel) & Pemisahan Role Runtime (`mtms_app` & `nexis_app`) | Accepted |

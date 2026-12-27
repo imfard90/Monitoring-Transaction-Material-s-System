@@ -3,6 +3,10 @@ import { redirect } from 'next/navigation';
 import { auth } from '@/lib/auth';
 import { sessionMetaLru } from '@/lib/cache/lru-cache';
 import { db } from '@/lib/db/db';
+import {
+    runWithUserRlsContext,
+    runWithWorkerRlsContext,
+} from '@/lib/db/rls-context';
 
 import { errors } from '@/lib/errors';
 import { authLogger } from '@/lib/logger';
@@ -368,4 +372,21 @@ export async function requireWarehouseAccess(targetWarehouseId: number): Promise
         }
     }
     return user;
+}
+
+/**
+ * Menjalankan operasi database dengan PostgreSQL session GUC (`app.rls_strict = 'true'`,
+ * `app.scope_all`, `app.warehouse_ids`, `app.is_admin`, `app.current_user_id`)
+ * sesuai scope pengguna yang sudah terautentikasi.
+ */
+export function withUserDbRls<T>(user: SessionUser | AuthorizationUser, fn: () => T): T {
+    return runWithUserRlsContext(user, fn);
+}
+
+/**
+ * Menjalankan operasi background worker dengan PostgreSQL session GUC
+ * (`app.rls_strict = 'true'`, `app.worker_mode = 'true'`).
+ */
+export function withWorkerDbRls<T>(fn: () => T, actorId = 'system-worker'): T {
+    return runWithWorkerRlsContext(fn, actorId);
 }

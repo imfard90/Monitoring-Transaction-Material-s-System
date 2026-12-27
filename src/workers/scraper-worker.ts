@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import cron from 'node-cron';
+import { runWithWorkerRlsContext } from '@/lib/db/rls-context';
 import {
     OTHER_STOCK_SYNC_LOCK_KEY,
     OTHER_STOCK_SYNC_LOCK_TTL_SECONDS,
@@ -387,7 +388,11 @@ const runScheduledScmtNteSync = async (label: string, mode: 'incremental' | 'ful
 for (const schedule of scmtNteSchedules) {
     cron.schedule(
         schedule.time,
-        () => void runScheduledScmtNteSync(schedule.label, schedule.mode),
+        () =>
+            void runWithWorkerRlsContext(
+                () => runScheduledScmtNteSync(schedule.label, schedule.mode),
+                'scraper-cron-scmt-nte'
+            ),
         {
             timezone: 'Asia/Jakarta',
         }
@@ -400,32 +405,60 @@ const deepSweepWOLensaSchedules = [
     { time: '0 2 * * *', label: '02:00 WIB' },
 ];
 for (const schedule of deepSweepWOLensaSchedules) {
-    cron.schedule(schedule.time, () => void runNightlyWOLensaNikScraper(), {
-        timezone: 'Asia/Jakarta',
-    });
+    cron.schedule(
+        schedule.time,
+        () =>
+            void runWithWorkerRlsContext(
+                () => runNightlyWOLensaNikScraper(),
+                'scraper-cron-wo-nightly'
+            ),
+        {
+            timezone: 'Asia/Jakarta',
+        }
+    );
 }
 for (const schedule of schedules) {
-    cron.schedule(schedule.time, () => void runScrapers(schedule.perpage), {
-        timezone: 'Asia/Jakarta',
-    });
+    cron.schedule(
+        schedule.time,
+        () => void runWithWorkerRlsContext(() => runScrapers(schedule.perpage), 'scraper-cron-lensa'),
+        {
+            timezone: 'Asia/Jakarta',
+        }
+    );
 }
 
 for (const schedule of stockScrapeSchedules) {
-    cron.schedule(schedule.time, () => void runBulkStockScraper(schedule.label), {
-        timezone: 'Asia/Jakarta',
-    });
+    cron.schedule(
+        schedule.time,
+        () =>
+            void runWithWorkerRlsContext(
+                () => runBulkStockScraper(schedule.label),
+                'scraper-cron-bulk-stock'
+            ),
+        {
+            timezone: 'Asia/Jakarta',
+        }
+    );
 }
 
 for (const schedule of otherStockSchedules) {
-    cron.schedule(schedule.time, () => void runWithRetry(`CRON ${schedule.label}`), {
-        timezone: 'Asia/Jakarta',
-    });
+    cron.schedule(
+        schedule.time,
+        () =>
+            void runWithWorkerRlsContext(
+                () => runWithRetry(`CRON ${schedule.label}`),
+                'scraper-cron-sheets'
+            ),
+        {
+            timezone: 'Asia/Jakarta',
+        }
+    );
 }
 
 actionLogger.info('[CRON] Registered all cron schedules in Asia/Jakarta timezone.');
 
 // Startup Google Sheets sync
-void runWithRetry('STARTUP');
+void runWithWorkerRlsContext(() => runWithRetry('STARTUP'), 'scraper-startup');
 
 // ----------------------------------------------------
 // 4. Job Queue Processor (Manual Triggers from Web)
@@ -703,7 +736,10 @@ const processQueue = async () => {
                 const jobData = result[1];
                 try {
                     const parsedJob = JSON.parse(jobData) as WorkerJob;
-                    await handleWorkerJob(parsedJob);
+                    await runWithWorkerRlsContext(
+                        () => handleWorkerJob(parsedJob),
+                        `scraper-job:${parsedJob.type}`
+                    );
                 } catch (parseErr) {
                     actionLogger.error(
                         '[MTMS-WORKER] Invalid JSON in job queue:',

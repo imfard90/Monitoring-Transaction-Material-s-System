@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import cron, { type ScheduledTask } from 'node-cron';
+import { runWithWorkerRlsContext } from '@/lib/db/rls-context';
 import { reapZombieChromiumProcesses } from '@/lib/kpro/kpro-auth';
 import { KPRO_CONFIG } from '@/lib/kpro/kpro-config';
 import { executeKproSync } from '@/lib/kpro/kpro-service';
@@ -72,7 +73,7 @@ async function triggerSync(triggerType: string, isRetry = false): Promise<void> 
         kproLogger.info(
             `[MTMS-KPRO] >>> Triggering K-PRO Sync (${triggerType}${isRetry ? ' [RETRY]' : ''})`
         );
-        const result = await executeKproSync();
+        const result = await runWithWorkerRlsContext(() => executeKproSync(), 'kpro-worker');
         if (result.success) {
             kproLogger.info(
                 `[MTMS-KPRO] <<< K-PRO Sync completed successfully. Upserted: ${result.totalCompworkUpserted} rows.`

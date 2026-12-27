@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { closePool, query, queryOne } from '../helpers/db';
+import { closePool, getPool, query, queryOne } from '../helpers/db';
 
 /**
  * Integration tests: verify all migration objects exist in the live DB (P1-Q1).
@@ -549,6 +549,292 @@ describeDb('L5 query logging migration tracked (018)', () => {
                   )
             `);
             expect(uqIndexes).toHaveLength(3);
+        });
+
+        it('089 & 090 inout_tag RBAC create and lpad sequence-based id_trx are applied', async () => {
+            const logRows = await query<{ filename: string }>(`
+                SELECT filename FROM inventory._migration_log
+                WHERE filename IN (
+                    '089_inout_tag_rbac_create_and_sequence.sql',
+                    '090_fix_sp_create_inout_tag_seq_format.sql'
+                )
+                ORDER BY filename
+            `);
+            expect(logRows.map((r) => r.filename)).toEqual([
+                '089_inout_tag_rbac_create_and_sequence.sql',
+                '090_fix_sp_create_inout_tag_seq_format.sql',
+            ]);
+
+            const permRow = await queryOne<{ permission_key: string }>(`
+                SELECT permission_key FROM auth.permissions
+                WHERE permission_key = 'inout_tag:create'
+            `);
+            expect(permRow?.permission_key).toBe('inout_tag:create');
+
+            const grantedRoles = await query<{ role_key: string }>(`
+                SELECT r.role_key
+                FROM auth.role_permissions rp
+                JOIN auth.roles r ON r.id = rp.role_id
+                JOIN auth.permissions p ON p.id = rp.permission_id
+                WHERE p.permission_key = 'inout_tag:create'
+                ORDER BY r.role_key
+            `);
+            expect(grantedRoles.map((r) => r.role_key)).toEqual([
+                'PEJABAT_AREA',
+                'PEJABAT_BRANCH',
+                'PEJABAT_REGIONAL',
+            ]);
+
+            const seqRow = await queryOne<{ sequencename: string }>(`
+                SELECT sequencename FROM pg_sequences
+                WHERE schemaname = 'inventory' AND sequencename = 'inout_tag_seq'
+            `);
+            expect(seqRow?.sequencename).toBe('inout_tag_seq');
+
+            const spRow = await queryOne<{ def: string }>(`
+                SELECT pg_get_functiondef(p.oid) AS def
+                FROM pg_proc p
+                JOIN pg_namespace n ON n.oid = p.pronamespace
+                WHERE n.nspname = 'inventory'
+                  AND p.proname = 'sp_create_inout_tag'
+            `);
+            expect(spRow?.def).toContain("lpad(nextval('inventory.inout_tag_seq')::text, 4, '0')");
+            expect(spRow?.def).not.toContain('FM0000');
+            expect(spRow?.def).not.toContain('COUNT(*)');
+        });
+
+        it('091_enable_full_rls_and_create_app_roles.sql enables RLS on all 101 tables and isolates nexis_app', async () => {
+            const logRow = await queryOne<{ filename: string }>(`
+                SELECT filename FROM inventory._migration_log
+                WHERE filename = '091_enable_full_rls_and_create_app_roles.sql'
+            `);
+            expect(logRow?.filename).toBe('091_enable_full_rls_and_create_app_roles.sql');
+
+            const disabledRls = await queryOne<{ count: string }>(`
+                SELECT COUNT(*)::text AS count
+                FROM pg_class c
+                JOIN pg_namespace n ON n.oid = c.relnamespace
+                WHERE c.relkind IN ('r', 'p')
+                  AND n.nspname IN (
+                      'auth', 'commerce', 'etl', 'finance', 'hr',
+                      'inventory', 'nte_inventory', 'procurement', 'project', 'public'
+                  )
+                  AND c.relrowsecurity = false
+            `);
+            expect(Number(disabledRls?.count)).toBe(0);
+
+            const authForceRls = await queryOne<{ count: string }>(`
+                SELECT COUNT(*)::text AS count
+                FROM pg_class c
+                JOIN pg_namespace n ON n.oid = c.relnamespace
+                WHERE c.relkind = 'r'
+                  AND n.nspname = 'auth'
+                  AND c.relrowsecurity = true
+                  AND c.relforcerowsecurity = true
+            `);
+            expect(Number(authForceRls?.count)).toBeGreaterThanOrEqual(12);
+
+            const roles = await query<{
+                rolname: string;
+                rolsuper: boolean;
+                rolbypassrls: boolean;
+                rolcanlogin: boolean;
+            }>(`
+                SELECT rolname, rolsuper, rolbypassrls, rolcanlogin
+                FROM pg_roles
+                WHERE rolname IN ('imam', 'mtms_app', 'nexis_app')
+                ORDER BY rolname
+            `);
+            expect(roles).toEqual([
+                { rolname: 'imam', rolsuper: true, rolbypassrls: true, rolcanlogin: true },
+                { rolname: 'mtms_app', rolsuper: false, rolbypassrls: false, rolcanlogin: true },
+                { rolname: 'nexis_app', rolsuper: false, rolbypassrls: false, rolcanlogin: true },
+            ]);
+
+            // Simulasi transaksional read-only sebagai nexis_app: bisa baca referensi MTMS & tabel NEXIS,
+            // namun ditolak membaca auth.account maupun mengubah inventory.stock_balance.
+            const client = await getPool().connect();
+            try {
+                await client.query('BEGIN');
+                await client.query('SET LOCAL ROLE nexis_app');
+
+                await expect(
+                    client.query('SELECT COUNT(*)::int AS cnt FROM commerce.pid')
+                ).resolves.toBeDefined();
+                await expect(
+                    client.query('SELECT COUNT(*)::int AS cnt FROM inventory.wo_lensa_header')
+                ).resolves.toBeDefined();
+                await expect(
+                    client.query('SELECT COUNT(*)::int AS cnt FROM hr.technicians')
+                ).resolves.toBeDefined();
+
+                await expect(
+                    client.query('SELECT 1 FROM auth.account LIMIT 1')
+                ).rejects.toThrow();
+                await expect(
+                    client.query('SELECT 1 FROM inventory.stock_balance LIMIT 1')
+                ).rejects.toThrow();
+                await expect(
+                    client.query("UPDATE inventory.mas_wh SET name = name WHERE id = -1")
+                ).rejects.toThrow();
+            } finally {
+                await client.query('ROLLBACK').catch(() => {});
+                client.release();
+            }
+        });
+    });
+
+    describe('092_rls_guc_compatibility_and_shared_auth_prep (GUC RLS + Shared Auth)', () => {
+        it('records migration 092 and registers GUC helper functions & Shared Auth schema objects', async () => {
+            const migRow = await queryOne<{ filename: string }>(`
+                SELECT filename
+                FROM inventory._migration_log
+                WHERE filename = '092_rls_guc_compatibility_and_shared_auth_prep.sql'
+            `);
+            expect(migRow?.filename).toBe('092_rls_guc_compatibility_and_shared_auth_prep.sql');
+
+            const helperRows = await query<{ proname: string }>(`
+                SELECT p.proname
+                FROM pg_proc p
+                JOIN pg_namespace n ON n.oid = p.pronamespace
+                WHERE n.nspname = 'inventory'
+                  AND p.proname IN (
+                      'rls_strict_enabled',
+                      'rls_is_worker_or_scope_all',
+                      'rls_can_access_warehouse',
+                      'rls_is_authenticated',
+                      'rls_is_admin_or_worker'
+                  )
+                ORDER BY p.proname
+            `);
+            expect(helperRows.map((r) => r.proname)).toEqual([
+                'rls_can_access_warehouse',
+                'rls_is_admin_or_worker',
+                'rls_is_authenticated',
+                'rls_is_worker_or_scope_all',
+                'rls_strict_enabled',
+            ]);
+
+            const apps = await query<{ app_code: string; is_active: boolean }>(`
+                SELECT app_code, is_active
+                FROM auth.applications
+                ORDER BY app_code
+            `);
+            expect(apps.map((a) => a.app_code)).toEqual(expect.arrayContaining(['MTMS', 'NEXIS']));
+
+            const sharedPerms = await query<{ permission_key: string; app_scope: string }>(`
+                SELECT permission_key, app_scope
+                FROM auth.permissions
+                WHERE permission_key IN ('dashboard:view', 'users:view', 'users:manage')
+                ORDER BY permission_key
+            `);
+            expect(sharedPerms.every((p) => p.app_scope === 'SHARED')).toBe(true);
+
+            const viewCols = await query<{ column_name: string }>(`
+                SELECT column_name
+                FROM information_schema.columns
+                WHERE table_schema = 'auth'
+                  AND table_name = 'v_shared_user_identity'
+            `);
+            const colNames = viewCols.map((c) => c.column_name);
+            expect(colNames).toEqual(expect.arrayContaining(['id', 'nik', 'name', 'email', 'is_active']));
+            expect(colNames).not.toContain('api_key');
+            expect(colNames).not.toContain('appr_api');
+
+            const newAuthRls = await query<{ relname: string; relrowsecurity: boolean; relforcerowsecurity: boolean }>(`
+                SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity
+                FROM pg_class c
+                JOIN pg_namespace n ON n.oid = c.relnamespace
+                WHERE n.nspname = 'auth'
+                  AND c.relname IN ('applications', 'user_app_access')
+                ORDER BY c.relname
+            `);
+            expect(newAuthRls).toEqual([
+                { relname: 'applications', relrowsecurity: true, relforcerowsecurity: true },
+                { relname: 'user_app_access', relrowsecurity: true, relforcerowsecurity: true },
+            ]);
+        });
+
+        it('allows mtms_app Better Auth queries and enforces strict GUC warehouse scoping', async () => {
+            const whRow = await queryOne<{ id: string | number }>(`
+                SELECT id FROM inventory.mas_wh ORDER BY id ASC LIMIT 1
+            `);
+            const firstWhId = whRow ? Number(whRow.id) : 1;
+
+            const client = await getPool().connect();
+            try {
+                await client.query('BEGIN');
+                await client.query('SET LOCAL ROLE mtms_app');
+
+                // Better Auth baseline (app.rls_strict unset)
+                await expect(
+                    client.query('SELECT COUNT(*)::int AS cnt FROM auth."user"')
+                ).resolves.toBeDefined();
+                await expect(
+                    client.query('SELECT COUNT(*)::int AS cnt FROM auth.session')
+                ).resolves.toBeDefined();
+                await expect(
+                    client.query('SELECT COUNT(*)::int AS cnt FROM auth.user_app_access')
+                ).resolves.toBeDefined();
+
+                // Strict Staff GUC mode scoped to a single warehouse
+                await client.query(
+                    `SELECT
+                        set_config('app.rls_strict', 'true', true),
+                        set_config('app.scope_all', 'false', true),
+                        set_config('app.worker_mode', 'false', true),
+                        set_config('app.warehouse_ids', $1::text, true),
+                        set_config('app.current_user_id', 'integration-test', true)`,
+                    [String(firstWhId)]
+                );
+                const scopedWhs = await client.query<{ warehouse_id: number }>(`
+                    SELECT DISTINCT warehouse_id FROM inventory.stock_balance
+                `);
+                for (const row of scopedWhs.rows) {
+                    expect(Number(row.warehouse_id)).toBe(firstWhId);
+                }
+
+                // Fail-closed strict mode with empty warehouse_ids
+                await client.query("SELECT set_config('app.warehouse_ids', '', true)");
+                const emptyScoped = await client.query<{ cnt: number }>(`
+                    SELECT COUNT(*)::int AS cnt FROM inventory.stock_balance
+                `);
+                expect(emptyScoped.rows[0]?.cnt).toBe(0);
+            } finally {
+                await client.query('ROLLBACK').catch(() => {});
+                client.release();
+            }
+        });
+
+        it('isolates nexis_app to non-sensitive Shared Auth views & NEXIS/SHARED metadata', async () => {
+            const client = await getPool().connect();
+            try {
+                await client.query('BEGIN');
+                await client.query('SET LOCAL ROLE nexis_app');
+
+                await expect(
+                    client.query('SELECT COUNT(*)::int AS cnt FROM auth.v_shared_user_identity')
+                ).resolves.toBeDefined();
+                await expect(
+                    client.query('SELECT COUNT(*)::int AS cnt FROM auth.applications')
+                ).resolves.toBeDefined();
+                await expect(
+                    client.query('SELECT COUNT(*)::int AS cnt FROM auth.user_app_access')
+                ).resolves.toBeDefined();
+
+                const visibleRoles = await client.query<{ app_scope: string }>(`
+                    SELECT DISTINCT app_scope FROM auth.roles
+                `);
+                for (const r of visibleRoles.rows) {
+                    expect(['SHARED', 'NEXIS']).toContain(r.app_scope);
+                }
+
+                await expect(client.query('SELECT 1 FROM auth."user" LIMIT 1')).rejects.toThrow();
+                await expect(client.query('SELECT 1 FROM auth.session LIMIT 1')).rejects.toThrow();
+            } finally {
+                await client.query('ROLLBACK').catch(() => {});
+                client.release();
+            }
         });
     });
 });

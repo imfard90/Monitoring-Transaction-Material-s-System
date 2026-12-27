@@ -2,6 +2,7 @@ import { Kysely, PostgresDialect } from 'kysely';
 import { Pool, type PoolConfig } from 'pg';
 import { dbLogger } from '@/lib/logger';
 import type { DB } from './database.types';
+import { installRlsPoolProxy } from './rls-context';
 
 const poolConfig: PoolConfig = {
     connectionString: process.env.DATABASE_URL,
@@ -32,6 +33,7 @@ if (globalThis.__mtms_pg_pool) {
         globalThis.__mtms_pg_pool = pool;
     }
 }
+installRlsPoolProxy(pool);
 
 let dbInstance: Kysely<DB>;
 if (globalThis.__mtms_kysely_db) {
