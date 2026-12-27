@@ -11,7 +11,7 @@ MCP terkunci ke spreadsheet MTMS dan hanya menggunakan scope `spreadsheets.reado
 
 ## Akses spreadsheet dari kode aplikasi (read/write)
 
-`google-sheets-api.ts` memakai client resmi Google `googleapis` (dependency proyek) dan mendukung service-account JSON melalui `GoogleAuth` dengan `keyFile` dan `scopes`. Modul menyediakan fungsi server-side:
+`google-sheets-api.ts` memakai client resmi Google `googleapis` (dependency proyek) dan mendukung service-account JSON melalui `GoogleAuth` dengan env `GOOGLE_APPLICATION_CREDENTIALS` dan `scopes`. Modul menyediakan fungsi server-side:
 
 ```ts
 import { readSheetRange, updateSheetRange } from '@/lib/google_ecosystem/google-sheets-api';

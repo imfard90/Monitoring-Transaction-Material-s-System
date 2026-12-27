@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { google, type sheets_v4 } from 'googleapis';
 import { z } from 'zod';
@@ -18,15 +19,27 @@ const updateSchema = z.object({
     valueInputOption: z.enum(['RAW', 'USER_ENTERED']).default('USER_ENTERED'),
 });
 
-function createSheetsClient(scopes: string[]): sheets_v4.Resource$Spreadsheets {
+/**
+ * Membangun client GoogleAuth via ADC `GOOGLE_APPLICATION_CREDENTIALS` tanpa opsi `keyFile`
+ * yang deprecated pada `google-auth-library` v11+.
+ */
+export function createGoogleSheetsAuth(scopes: string[]) {
     const credentialPath = process.env.GOOGLE_APPLICATION_CREDENTIALS;
     if (!credentialPath) {
         throw new Error('GOOGLE_APPLICATION_CREDENTIALS is not configured.');
     }
-    const auth = new google.auth.GoogleAuth({
-        keyFile: path.resolve(credentialPath),
-        scopes,
-    });
+    const resolvedPath = path.resolve(credentialPath);
+    if (!fs.existsSync(resolvedPath)) {
+        throw new Error(`Google credential file not found at: ${resolvedPath}`);
+    }
+    if (process.env.GOOGLE_APPLICATION_CREDENTIALS !== resolvedPath) {
+        process.env.GOOGLE_APPLICATION_CREDENTIALS = resolvedPath;
+    }
+    return new google.auth.GoogleAuth({ scopes });
+}
+
+function createSheetsClient(scopes: string[]): sheets_v4.Resource$Spreadsheets {
+    const auth = createGoogleSheetsAuth(scopes);
     return google.sheets({ version: 'v4', auth }).spreadsheets;
 }
 

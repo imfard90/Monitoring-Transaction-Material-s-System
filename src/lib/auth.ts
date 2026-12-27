@@ -25,6 +25,12 @@ export const auth = betterAuth({
         ...(process.env.NEXT_PUBLIC_APP_URL ? [process.env.NEXT_PUBLIC_APP_URL] : []),
     ].filter(Boolean),
     database: pool,
+    advanced: {
+        ipAddress: {
+            ipAddressHeaders: ['cf-connecting-ip', 'x-forwarded-for', 'x-real-ip'],
+            trustedProxies: ['127.0.0.1/32', '::1/128'],
+        },
+    },
     emailAndPassword: {
         enabled: true,
         requireEmailVerification: false,

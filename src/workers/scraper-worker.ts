@@ -779,25 +779,26 @@ const runWatchdog = async () => {
             return;
         }
 
-        // Jika sistem idle tapi di Linux ada orphan process atau browser disconnected
+        // Jika sistem idle tapi di Linux ada orphan process Chromium.
+        // Gunakan execFile langsung (tanpa `/bin/sh -c`) agar argumen pgrep tidak match dirinya sendiri.
         if (!health.connected && health.pid === null && process.platform === 'linux') {
-            const { exec } = await import('node:child_process');
-            exec(
-                'pgrep -f "chrome-headless|ms-playwright.*chrome" 2>/dev/null | wc -l',
-                (err, stdout) => {
-                    if (!err) {
-                        const count = parseInt(stdout.trim(), 10) || 0;
-                        if (count > 0) {
-                            actionLogger.warn(
-                                `[WATCHDOG] Ditemukan ${count} proses Chromium orphan saat sistem idle. Membersihkan...`
-                            );
-                            exec(
-                                'pkill -f "chrome-headless|ms-playwright.*chrome" 2>/dev/null || true'
-                            );
-                        }
-                    }
+            const { execFile } = await import('node:child_process');
+            execFile('pgrep', ['-f', 'chrome-headless|ms-playwright.*chrome'], (err, stdout) => {
+                if (err) {
+                    // pgrep keluar dengan code 1 saat tidak ada proses Chromium aktif (kondisi idle normal)
+                    return;
                 }
-            );
+                const pids = stdout
+                    .trim()
+                    .split(/\s+/)
+                    .filter((pid) => /^\d+$/.test(pid) && pid !== String(process.pid));
+                if (pids.length > 0) {
+                    actionLogger.warn(
+                        `[WATCHDOG] Ditemukan ${pids.length} proses Chromium orphan saat sistem idle. Membersihkan...`
+                    );
+                    execFile('pkill', ['-f', 'chrome-headless|ms-playwright.*chrome'], () => {});
+                }
+            });
         }
     } catch (watchdogErr) {
         actionLogger.warn('[WATCHDOG] Error saat pemeriksaan watchdog:', {

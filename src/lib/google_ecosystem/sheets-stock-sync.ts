@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { google } from 'googleapis';
 import { otherStockLru } from '@/lib/cache/lru-cache';
+import { createGoogleSheetsAuth } from '@/lib/google_ecosystem/google-sheets-api';
 import { actionLogger } from '@/lib/logger';
 
 // ─── Paths ────────────────────────────────────────────────────────────────────
@@ -163,10 +164,9 @@ export async function syncOtherStock(): Promise<void> {
     }
 
     try {
-        const auth = new google.auth.GoogleAuth({
-            keyFile: path.resolve(credentialPath),
-            scopes: ['https://www.googleapis.com/auth/spreadsheets.readonly'],
-        });
+        const auth = createGoogleSheetsAuth([
+            'https://www.googleapis.com/auth/spreadsheets.readonly',
+        ]);
 
         const sheets = google.sheets({ version: 'v4', auth });
 

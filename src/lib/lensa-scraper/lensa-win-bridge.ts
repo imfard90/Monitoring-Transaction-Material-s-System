@@ -33,6 +33,11 @@ export interface LensaCredPair {
     password: string;
 }
 
+function toBridgeNumericId(rawId: number | string, fallback: number): number {
+    const parsed = typeof rawId === 'number' ? rawId : Number(String(rawId).trim());
+    return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : fallback;
+}
+
 export interface LensaCandidateInput extends LensaCredPair {
     source?: string;
 }
@@ -207,7 +212,7 @@ export async function runOutDetailsWithWinFallback<
     },
 >(
     params: {
-        headersToScrape: { id: number; reservation_id: string }[];
+        headersToScrape: { id: number | string; reservation_id: string }[];
         customUsername?: string;
         customPassword?: string;
     },
@@ -225,8 +230,8 @@ export async function runOutDetailsWithWinFallback<
                 creds,
                 buildPayload: () => ({
                     mode: 'details',
-                    targets: params.headersToScrape.map((t) => ({
-                        id: t.id,
+                    targets: params.headersToScrape.map((t, idx) => ({
+                        id: toBridgeNumericId(t.id, idx + 1),
                         reservationId: t.reservation_id,
                     })),
                 }),
@@ -446,7 +451,7 @@ export async function runWoDetailsWithWinFallback<
     },
 >(
     params: {
-        headersToSync: { id: number; pemakaian_id: string; type?: string | null }[];
+        headersToSync: { id: number | string; pemakaian_id: string; type?: string | null }[];
         customUsername?: string;
         customPassword?: string;
     },
@@ -464,8 +469,8 @@ export async function runWoDetailsWithWinFallback<
                 creds,
                 buildPayload: () => ({
                     mode: 'details',
-                    targets: params.headersToSync.map((t) => ({
-                        id: t.id,
+                    targets: params.headersToSync.map((t, idx) => ({
+                        id: toBridgeNumericId(t.id, idx + 1),
                         pemakaianId: t.pemakaian_id,
                         type: t.type ?? 'assurance',
                     })),

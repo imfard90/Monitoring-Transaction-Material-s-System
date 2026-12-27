@@ -175,11 +175,15 @@ export async function executeOutLensaScraping(
                 .select(['id', 'name', 'pic_1', 'pic_2'])
                 .execute();
 
-            const groupedHeaders: Record<string, any[]> = {};
-            for (const h of headersMissingDetails) {
+            const groupedHeaders: Record<string, { id: number; reservation_id: string }[]> = {};
+            for (const [idx, h] of headersMissingDetails.entries()) {
                 const gudang = h.nama_gudang || 'UNKNOWN';
                 if (!groupedHeaders[gudang]) groupedHeaders[gudang] = [];
-                groupedHeaders[gudang].push(h);
+                const numericId = Number(h.id);
+                groupedHeaders[gudang].push({
+                    id: Number.isSafeInteger(numericId) && numericId > 0 ? numericId : idx + 1,
+                    reservation_id: h.reservation_id,
+                });
             }
 
             const userDetailTasks = await Promise.all(
