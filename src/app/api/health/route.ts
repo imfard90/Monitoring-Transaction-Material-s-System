@@ -2,6 +2,11 @@ import { NextResponse } from 'next/server';
 import { db } from '@/lib/db/db';
 import { redis } from '@/lib/redis';
 import {
+    hasValidInternalHealthToken,
+    isDirectLoopbackRequest,
+    resolveRequestHeaders,
+} from '@/lib/security/internal-request';
+import {
     getWorkerBrowserSnapshot,
     isWorkerActive,
     type WorkerBrowserSnapshot,
@@ -21,9 +26,14 @@ export const dynamic = 'force-dynamic';
  * - 200 `status: "ok"`       → database, Redis, and the worker are all reachable.
  * - 503 `status: "degraded"` → at least one critical dependency is down.
  *
- * No authentication required — internal network only (not exposed publicly).
+ * External callers without `INTERNAL_HEALTH_TOKEN` receive status/timestamp only
+ * (internal PIDs, contexts, and check details are redacted).
  */
-export async function GET() {
+export async function GET(request?: Request) {
+    const reqHeaders = await resolveRequestHeaders(request);
+    const includeDetails =
+        hasValidInternalHealthToken(reqHeaders) || isDirectLoopbackRequest(reqHeaders);
+
     const checks = {
         database: false,
         redis: false,
@@ -79,17 +89,21 @@ export async function GET() {
     const browserHealthy = checks.browser.state !== 'down';
     const allHealthy = checks.database && checks.redis && checks.worker && browserHealthy;
 
-    return NextResponse.json(
-        {
-            status: allHealthy ? 'ok' : 'degraded',
-            checks,
-            timestamp: new Date().toISOString(),
+    const payload = includeDetails
+        ? {
+              status: allHealthy ? 'ok' : 'degraded',
+              checks,
+              timestamp: new Date().toISOString(),
+          }
+        : {
+              status: allHealthy ? 'ok' : 'degraded',
+              timestamp: new Date().toISOString(),
+          };
+
+    return NextResponse.json(payload, {
+        status: allHealthy ? 200 : 503,
+        headers: {
+            'Cache-Control': 'no-store',
         },
-        {
-            status: allHealthy ? 200 : 503,
-            headers: {
-                'Cache-Control': 'no-store',
-            },
-        }
-    );
+    });
 }

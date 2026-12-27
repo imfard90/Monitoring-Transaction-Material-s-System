@@ -1,6 +1,5 @@
 import { format } from 'date-fns';
 import { actionLogger } from '@/lib/logger';
-import { isMasterWarehouse } from '@/lib/warehouse-helper';
 import { redis } from '../redis';
 import { parseBapbPdfBuffer } from './bapb-pdf-parser';
 import { isLensaAuthError } from './lensa-auth-guard';
@@ -96,12 +95,6 @@ function processItems(
             continue;
         }
 
-        const namaGudang = item.nama_gudang?.toString() || null;
-        if (!isMasterWarehouse(namaGudang)) {
-            filtered++;
-            continue;
-        }
-
         if (seenIds.has(pemakaianId)) continue;
         seenIds.add(pemakaianId);
         added++;
@@ -110,7 +103,7 @@ function processItems(
         results.push({
             pemakaian_id: pemakaianId,
             gi_number: item.gi_number?.toString().trim() || null,
-            nama_gudang: item.nama_gudang?.toString() || null,
+            nama_gudang: item.nama_gudang?.toString().trim() || null,
             nik_pemakai: item.nik_pemakai?.toString() || null,
             tanggal_update: rawDate,
             formatted_date: parsedDate ? format(parsedDate, 'yyyy-MM-dd') : null,

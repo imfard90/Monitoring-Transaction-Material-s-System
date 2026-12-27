@@ -7,7 +7,7 @@ import { db } from '@/lib/db/db';
 import { AuthenticationError, AuthorizationError } from '@/lib/errors';
 import { actionLogger, securityLogger } from '@/lib/logger';
 import { canAccessWarehouse } from '@/lib/policies';
-import { rateLimit } from '@/lib/rate-limit';
+import { rateLimit } from '@/lib/security/rate-limit';
 import { validateSapStockOpnamePdf } from '@/lib/security/pdf-authenticity';
 
 export const dynamic = 'force-dynamic';
@@ -35,7 +35,9 @@ export async function POST(req: NextRequest) {
         const user = await getSessionUser().catch(() => null);
         if (!user?.nik) throw new AuthenticationError();
 
-        const rate = await rateLimit(`stock-opname:${user.nik}`, MATCH_LIMIT, MATCH_WINDOW_SEC);
+        const rate = await rateLimit(`stock-opname:${user.nik}`, MATCH_LIMIT, MATCH_WINDOW_SEC, {
+            failClosed: true,
+        });
         if (!rate.success) {
             return NextResponse.json({ error: 'Terlalu banyak permintaan.' }, { status: 429 });
         }

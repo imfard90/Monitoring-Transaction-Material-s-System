@@ -27,3 +27,11 @@ If security issue found:
 3. Fix CRITICAL issues before continuing
 4. Rotate any exposed secrets
 5. Review entire codebase for similar issues
+
+## MTMS-Specific Security Checks
+
+- Better Auth: verify credentials (`verifyPassword`) before session revocation (`revokeAllUserSessions`)
+- Rate limiting: `@/lib/security/rate-limit` with `{ failClosed: true }` on auth and critical mutation routes
+- Server Actions: enforce `getSessionUser()`/`requireWarehouseAccess()` **before** state mutation; keep decrypted credential helpers outside `'use server'` files
+- Internal routes: restrict `/api/internal/*` and redact `pid`/`checks` externally on `/api/health`
+- PostgreSQL: pin `SET search_path` on all `SECURITY DEFINER` routines and maintain Full RLS + FK indexes

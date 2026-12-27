@@ -281,7 +281,18 @@ const LoginForm = () => {
 
         try {
             const { revokeAllUserSessions } = await import('./_actions/login-actions');
-            await revokeAllUserSessions(pendingLogin.email);
+            const revokeRes = await revokeAllUserSessions(
+                pendingLogin.email,
+                pendingLogin.password
+            );
+            if (!revokeRes.success) {
+                setErrorMsg({
+                    type: 'error',
+                    text: 'Gagal memverifikasi kredensial saat mereset sesi aktif.',
+                });
+                setIsRevoking(false);
+                return;
+            }
 
             const token =
                 (window as Window & { __mtmsTurnstileToken?: string }).__mtmsTurnstileToken ||

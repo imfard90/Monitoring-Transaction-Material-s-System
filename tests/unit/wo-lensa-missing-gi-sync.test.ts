@@ -244,4 +244,46 @@ describe('WO Lensa Missing GI Sync & Completed Skip-Set', () => {
             'gi-backfill-service'
         );
     });
+
+    it('throws error when ELT SP reports errorCount > 0 instead of failing silently', async () => {
+        mockDbExecute.mockImplementation(async (table: string) => {
+            if (table === 'inventory.wo_lensa_header') {
+                return [
+                    {
+                        id: 1409,
+                        pemakaian_id: '100139013',
+                        wo_number: 'SC99999',
+                        nama_gudang: 'SO Bojonegoro',
+                        warehouse_id: 4,
+                    },
+                ];
+            }
+            if (table === 'inventory.mas_wh') {
+                return [{ id: 4, name: 'SO Bojonegoro', pic_1: '21980128', pic_2: null }];
+            }
+            return [];
+        });
+        mockScrapeMissingWOGiHeaders.mockResolvedValueOnce({
+            updatedHeaders: [
+                {
+                    pemakaian_id: '100139013',
+                    gi_number: '4913431707',
+                    nama_gudang: 'SO Bojonegoro',
+                    nik_pemakai: '22990177',
+                    tanggal_update: '18/10/2026',
+                    formatted_date: '2026-10-18',
+                    type: 'provisioning',
+                    wbs: null,
+                    wo_number: 'SC99999',
+                },
+            ],
+            rejectedHeaders: [],
+        });
+        mockProcessWOLensaStaging.mockResolvedValueOnce({ processedCount: 0, errorCount: 1 });
+
+        const { syncMissingWOGiNumbers } = await import('@/lib/services/lensa-wo/sync-service');
+        await expect(syncMissingWOGiNumbers({ limit: 100, action: 'system' })).rejects.toThrow(
+            /SP ELT WO Lensa gagal/i
+        );
+    });
 });

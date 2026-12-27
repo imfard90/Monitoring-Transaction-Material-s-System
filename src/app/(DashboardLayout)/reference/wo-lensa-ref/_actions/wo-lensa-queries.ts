@@ -4,7 +4,13 @@ import { sql } from 'kysely';
 import { getSessionUser } from '@/lib/auth-server';
 import { db } from '@/lib/db/db';
 import { scraperLogRepository } from '@/lib/repositories/scraper-log.repository';
-import { expandWarehouseAliases, isMasterWarehouse } from '@/lib/warehouse-helper';
+import { parsePaginationParams } from '@/lib/utils/pagination';
+import {
+    canonicalizeWarehouseWithDirectory,
+    getWarehouseAliasDirectory,
+    isMasterWarehouseInDirectory,
+} from '@/lib/warehouse-alias.server';
+import { expandWarehouseAliases } from '@/lib/warehouse-helper';
 
 export interface ScraperLastUpdateInfo {
     timestamp: string;
@@ -56,10 +62,14 @@ export interface GetWOLensaListOptions {
 }
 
 export async function getWOLensaList(options: GetWOLensaListOptions = {}) {
-    const { page = 1, pageSize = 20, warehouseFilter, search } = options;
+    const { page, pageSize, offset } = parsePaginationParams(options.page, options.pageSize);
+    const { warehouseFilter, search } = options;
 
     try {
-        const { isStaff, warehouseIds } = await getSessionUser();
+        const [{ isStaff, warehouseIds }, aliasDir] = await Promise.all([
+            getSessionUser(),
+            getWarehouseAliasDirectory(),
+        ]);
 
         let whNames: string[] = [];
         if (isStaff) {
@@ -84,7 +94,10 @@ export async function getWOLensaList(options: GetWOLensaListOptions = {}) {
                 .execute();
 
             whNames = expandWarehouseAliases(
-                allowedWhNames.map((w: Record<string, unknown>) => w.name as string).filter(Boolean)
+                allowedWhNames
+                    .map((w: Record<string, unknown>) => w.name as string)
+                    .filter(Boolean),
+                aliasDir.groups
             );
         }
 
@@ -105,7 +118,7 @@ export async function getWOLensaList(options: GetWOLensaListOptions = {}) {
         // Determine warehouse filter (staff warehouse list or custom filter)
         let filterWarehouse: string[] | undefined;
         if (warehouseFilter && warehouseFilter !== 'all') {
-            filterWarehouse = expandWarehouseAliases(warehouseFilter);
+            filterWarehouse = expandWarehouseAliases(warehouseFilter, aliasDir.groups);
         } else if (isStaff && whNames.length > 0) {
             filterWarehouse = whNames;
         }
@@ -140,9 +153,6 @@ export async function getWOLensaList(options: GetWOLensaListOptions = {}) {
                 );
         }
 
-        const countResult = await countQuery.executeTakeFirst();
-        const total = Number(countResult?.total ?? 0);
-
         let warehouseOptionsQuery = db
             .selectFrom('inventory.wo_lensa_header')
             .select('nama_gudang')
@@ -153,17 +163,8 @@ export async function getWOLensaList(options: GetWOLensaListOptions = {}) {
                 sql<boolean>`${sql.ref('nama_gudang')} = ANY(${whNames}::text[])`
             );
         }
-        const warehouseRows = await warehouseOptionsQuery.execute();
-        const warehouses = Array.from(
-            new Set(
-                warehouseRows
-                    .map((row) => row.nama_gudang)
-                    .filter((name): name is string => Boolean(name) && isMasterWarehouse(name))
-            )
-        );
 
         // Ambil data halaman aktif dengan Service Area dari HR
-        const offset = (page - 1) * pageSize;
         let headerQuery = db
             .selectFrom('inventory.wo_lensa_header as wlh')
             .leftJoin('hr.technicians as t', 't.nik', 'wlh.nik_pemakai')
@@ -210,7 +211,35 @@ export async function getWOLensaList(options: GetWOLensaListOptions = {}) {
             );
         }
 
-        const headers = await headerQuery.execute();
+        const [countResult, warehouseRows, headers, lastLog] = await Promise.all([
+            countQuery.executeTakeFirst(),
+            warehouseOptionsQuery.execute(),
+            headerQuery.execute(),
+            scraperLogRepository.getLatestLog('wo_lensa'),
+        ]);
+        const total = Number(countResult?.total ?? 0);
+        const hasAliasDir = aliasDir.aliasNames.length > 0;
+        const warehouses = Array.from(
+            new Set(
+                warehouseRows
+                    .map((row) => row.nama_gudang?.trim() ?? '')
+                    .filter(
+                        (name) =>
+                            Boolean(name) &&
+                            (!hasAliasDir || isMasterWarehouseInDirectory(name, aliasDir))
+                    )
+                    .map((name) =>
+                        hasAliasDir ? canonicalizeWarehouseWithDirectory(name, aliasDir) : name
+                    )
+            )
+        ).sort();
+        const lastUpdate: ScraperLastUpdateInfo | null = lastLog
+            ? {
+                  timestamp: lastLog.timestamp.toISOString(),
+                  action: lastLog.action,
+                  resume_result: lastLog.resume_result,
+              }
+            : null;
 
         if (headers.length === 0) {
             return {
@@ -222,6 +251,7 @@ export async function getWOLensaList(options: GetWOLensaListOptions = {}) {
                     page,
                     pageSize,
                     totalPages: Math.ceil(total / pageSize) || 1,
+                    lastUpdate,
                 },
             };
         }
@@ -238,17 +268,11 @@ export async function getWOLensaList(options: GetWOLensaListOptions = {}) {
             ...h,
             id: String(h.id),
             pemakaian_id: h.pemakaian_id ? String(h.pemakaian_id) : null,
+            nama_gudang: hasAliasDir
+                ? canonicalizeWarehouseWithDirectory(h.nama_gudang, aliasDir) || h.nama_gudang
+                : h.nama_gudang,
             materials: details.filter((d) => String(d.header_id) === String(h.id)),
         }));
-
-        const lastLog = await scraperLogRepository.getLatestLog('wo_lensa');
-        const lastUpdate: ScraperLastUpdateInfo | null = lastLog
-            ? {
-                  timestamp: lastLog.timestamp.toISOString(),
-                  action: lastLog.action,
-                  resume_result: lastLog.resume_result,
-              }
-            : null;
 
         return {
             success: true,
@@ -272,7 +296,10 @@ export async function getWOLensaList(options: GetWOLensaListOptions = {}) {
 
 export async function getWOLensaFilterOptions() {
     try {
-        const { isStaff, warehouseIds } = await getSessionUser();
+        const [{ isStaff, warehouseIds }, aliasDir] = await Promise.all([
+            getSessionUser(),
+            getWarehouseAliasDirectory(),
+        ]);
 
         let whNames: string[] = [];
         if (isStaff) {
@@ -285,7 +312,10 @@ export async function getWOLensaFilterOptions() {
                 .where(sql<boolean>`${sql.ref('id')} = ANY(${warehouseIds as number[]}::int[])`)
                 .execute();
             whNames = expandWarehouseAliases(
-                allowedWhNames.map((w: Record<string, unknown>) => w.name as string).filter(Boolean)
+                allowedWhNames
+                    .map((w: Record<string, unknown>) => w.name as string)
+                    .filter(Boolean),
+                aliasDir.groups
             );
         }
 
@@ -301,15 +331,23 @@ export async function getWOLensaFilterOptions() {
             );
         }
         const whs = await whQuery.execute();
+        const hasAliasDir = aliasDir.aliasNames.length > 0;
 
         return {
             warehouses: Array.from(
                 new Set(
                     whs
-                        .map((w) => w.nama_gudang?.trim())
-                        .filter((name): name is string => Boolean(name))
+                        .map((w) => w.nama_gudang?.trim() ?? '')
+                        .filter(
+                            (name) =>
+                                Boolean(name) &&
+                                (!hasAliasDir || isMasterWarehouseInDirectory(name, aliasDir))
+                        )
+                        .map((name) =>
+                            hasAliasDir ? canonicalizeWarehouseWithDirectory(name, aliasDir) : name
+                        )
                 )
-            ),
+            ).sort(),
         };
     } catch {
         return { warehouses: [] };
@@ -317,7 +355,10 @@ export async function getWOLensaFilterOptions() {
 }
 
 export async function getWOLensaRefList() {
-    const { isStaff, warehouseIds } = await getSessionUser();
+    const [{ isStaff, warehouseIds }, aliasDir] = await Promise.all([
+        getSessionUser(),
+        getWarehouseAliasDirectory(),
+    ]);
 
     let whNames: string[] = [];
     if (isStaff) {
@@ -330,7 +371,8 @@ export async function getWOLensaRefList() {
             .where(sql<boolean>`${sql.ref('id')} = ANY(${warehouseIds}::int[])`)
             .execute();
         whNames = expandWarehouseAliases(
-            whs.map((w: Record<string, unknown>) => w.name as string).filter(Boolean)
+            whs.map((w: Record<string, unknown>) => w.name as string).filter(Boolean),
+            aliasDir.groups
         );
     }
 
@@ -372,13 +414,17 @@ export async function getWOLensaRefDetails(headerId: number | string) {
             .where('inventory.wo_lensa_list.header_id', '=', String(headerId));
 
         if (isStaff) {
-            const allowedWhNames = await db
-                .selectFrom('inventory.mas_wh')
-                .select('name')
-                .where(sql<boolean>`${sql.ref('id')} = ANY(${warehouseIds}::int[])`)
-                .execute();
+            const [allowedWhNames, aliasDir] = await Promise.all([
+                db
+                    .selectFrom('inventory.mas_wh')
+                    .select('name')
+                    .where(sql<boolean>`${sql.ref('id')} = ANY(${warehouseIds}::int[])`)
+                    .execute(),
+                getWarehouseAliasDirectory(),
+            ]);
             const whNames = expandWarehouseAliases(
-                allowedWhNames.map((w) => w.name as string).filter(Boolean)
+                allowedWhNames.map((w) => w.name as string).filter(Boolean),
+                aliasDir.groups
             );
             if (whNames.length === 0) {
                 return { success: false, error: 'Akses gudang ditolak' };
@@ -410,7 +456,10 @@ export async function getWOPemakaianIdOptions(): Promise<{
     error?: string;
 }> {
     try {
-        const { isStaff, warehouseIds } = await getSessionUser();
+        const [{ isStaff, warehouseIds }, aliasDir] = await Promise.all([
+            getSessionUser(),
+            getWarehouseAliasDirectory(),
+        ]);
 
         let whNames: string[] = [];
         if (isStaff) {
@@ -422,7 +471,10 @@ export async function getWOPemakaianIdOptions(): Promise<{
                 .select('name')
                 .where(sql<boolean>`${sql.ref('id')} = ANY(${warehouseIds}::int[])`)
                 .execute();
-            whNames = expandWarehouseAliases(allowedWhNames.map((w) => w.name));
+            whNames = expandWarehouseAliases(
+                allowedWhNames.map((w) => w.name),
+                aliasDir.groups
+            );
         }
 
         let query = db

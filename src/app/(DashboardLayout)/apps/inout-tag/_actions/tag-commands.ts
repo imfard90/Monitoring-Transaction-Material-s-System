@@ -16,9 +16,9 @@ import {
     hasPermission,
     resolveWarehouseScope,
 } from '@/lib/policies';
-import { rateLimit } from '@/lib/rate-limit';
 import { inventoryRepository } from '@/lib/repositories';
 import { checkAndStoreIdempotency } from '@/lib/security/idempotency';
+import { rateLimit } from '@/lib/security/rate-limit';
 
 const createTagSchema = z
     .object({
@@ -51,7 +51,7 @@ const updateTagSchema = z
             .array(
                 z.object({
                     designator_id: z.number().int().positive(),
-                    qty: z.number().nonnegative(),
+                    qty: z.number().int().nonnegative(),
                 })
             )
             .min(1),
@@ -310,7 +310,7 @@ export async function cancelTag(headerId: number, notes: string, type?: string) 
     try {
         const user = await getSessionUser();
 
-        const rate = await rateLimit(`cancel_tag:${user.nik}`, 10, 60);
+        const rate = await rateLimit(`cancel_tag:${user.nik}`, 10, 60, { failClosed: true });
         if (!rate.success) {
             return {
                 success: false,

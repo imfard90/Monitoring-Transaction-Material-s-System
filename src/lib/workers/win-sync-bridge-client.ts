@@ -92,11 +92,19 @@ export async function checkWinSyncBridgeHealth(): Promise<WinSyncBridgeHealth> {
         });
 
         if (!res.ok) {
+            const authRejected = res.status === 401 || res.status === 403;
+            if (authRejected) {
+                actionLogger.error(
+                    `[WIN-SYNC] Token Windows Sync Hub ditolak (HTTP ${res.status}). Periksa WIN_SYNC_BRIDGE_TOKEN.`
+                );
+            }
             return {
                 configured: true,
                 online: false,
                 busy: false,
-                error: `HTTP ${res.status}`,
+                error: authRejected
+                    ? `AUTH_REJECTED: HTTP ${res.status}`
+                    : `HTTP ${res.status}`,
             };
         }
 
@@ -153,8 +161,11 @@ export async function dispatchWinSyncJob<TData>(params: {
 
     const effectiveTimeoutMs = params.timeoutMs ?? runTimeoutMs;
     const timeoutSecs = Math.max(15, Math.ceil(effectiveTimeoutMs / 1000));
+    // Give HTTP client +15s grace above worker timeoutSecs so Windows Hub can reap child processes
+    // and return a structured WinSyncWorkerEnvelope with failbackRecommended before socket abort.
+    const clientAbortMs = timeoutSecs * 1000 + 15_000;
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), effectiveTimeoutMs);
+    const timer = setTimeout(() => controller.abort(), clientAbortMs);
 
     try {
         const res = await fetch(`${url}/v1/run/${params.worker}`, {

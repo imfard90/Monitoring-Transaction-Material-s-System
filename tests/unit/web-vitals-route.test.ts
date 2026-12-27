@@ -4,7 +4,7 @@ vi.mock('@/lib/redis', () => ({
     redis: {},
 }));
 
-vi.mock('@/lib/rate-limit', () => ({
+vi.mock('@/lib/security/rate-limit', () => ({
     rateLimit: vi.fn().mockResolvedValue({ success: true, remaining: 59, limit: 60 }),
 }));
 
@@ -19,7 +19,7 @@ vi.mock('@/lib/logger', () => ({
 
 import { POST } from '@/app/api/telemetry/web-vitals/route';
 import { actionLogger } from '@/lib/logger';
-import { rateLimit } from '@/lib/rate-limit';
+import { rateLimit } from '@/lib/security/rate-limit';
 
 describe('/api/telemetry/web-vitals Route Handler', () => {
     beforeEach(() => {

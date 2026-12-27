@@ -252,4 +252,34 @@ describe('scrapeSingleOutLensaDetail Unit Tests', () => {
             process.env.LENSA_PASSWORD = originalPass;
         }
     });
+
+    it('returns failure when ELT SP reports errorCount > 0 instead of succeeding silently', async () => {
+        mockGetSessionUser.mockResolvedValue({
+            id: '1',
+            nik: 'ADM01',
+            user: { id: '1', email: 'admin@mtms.local' },
+            role: 'Admin',
+            isStaff: false,
+        });
+        mockExecuteTakeFirst.mockResolvedValueOnce({
+            id: '88',
+            reservation_id: '202410150001',
+            gi_number: 'GI-998877',
+            nama_gudang: 'SO Gresik',
+            mitra: null,
+        });
+        mockScrapeLensaDetails.mockResolvedValueOnce([
+            {
+                header_id: 88,
+                reservation_id: '202410150001',
+                mitra: 'PT MITRA TELEKOM',
+                materials: [],
+            },
+        ]);
+        mockProcessOutLensaStaging.mockResolvedValueOnce({ processedCount: 0, errorCount: 1 });
+
+        const res = await scrapeSingleOutLensaDetail('202410150001');
+        expect(res.success).toBe(false);
+        expect(res.error).toContain('SP ELT Out Lensa gagal');
+    });
 });

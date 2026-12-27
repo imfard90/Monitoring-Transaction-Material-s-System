@@ -5,7 +5,6 @@ const mockGetSessionUser = vi.fn();
 const mockCheckAndStoreIdempotency = vi.fn();
 const mockRecordRekonLensa = vi.fn();
 const mockGenerateTrxUsedLensaSeq = vi.fn();
-const mockMarkWoLensaReconciled = vi.fn();
 const mockDbExecuteTakeFirst = vi.fn();
 const mockDbExecute = vi.fn();
 const mockRekonUsedExecute = vi.fn();
@@ -30,7 +29,6 @@ vi.mock('@/lib/repositories', () => ({
     createInventoryRepository: () => ({
         recordRekonLensa: (params: any) => mockRecordRekonLensa(params),
         generateTrxUsedLensaSeq: () => mockGenerateTrxUsedLensaSeq(),
-        markWoLensaReconciled: (pemakaianId: string) => mockMarkWoLensaReconciled(pemakaianId),
     }),
 }));
 
@@ -110,7 +108,6 @@ describe('rekon-lensa-actions Unit Tests', () => {
         mockTrxExecuteQuery.mockResolvedValue({ rows: [] });
         mockGenerateTrxUsedLensaSeq.mockResolvedValue('0012');
         mockRecordRekonLensa.mockResolvedValue({ rows: [] });
-        mockMarkWoLensaReconciled.mockResolvedValue(undefined);
     });
 
     const validItem = {
@@ -236,7 +233,7 @@ describe('rekon-lensa-actions Unit Tests', () => {
         expect(source).toMatch(/isSubmittingRef\.current/);
     });
 
-    it('successfully calls repository recordRekonLensa and markWoLensaReconciled on valid payload', async () => {
+    it('successfully calls repository recordRekonLensa atomically without redundant markWoLensaReconciled', async () => {
         const res = await submitRekonLensa('TKN01', [validItem], 'idem-lensa-5');
 
         expect(res.success).toBe(true);
@@ -249,7 +246,6 @@ describe('rekon-lensa-actions Unit Tests', () => {
                 createdBy: 'STAFF_01',
             })
         );
-        expect(mockMarkWoLensaReconciled).toHaveBeenCalledWith('PEM-12345');
         expect(mockRevalidatePath).toHaveBeenCalledWith('/form/rekon-lensa');
         expect(mockRevalidatePath).toHaveBeenCalledWith('/apps/hasil-rekon');
     });

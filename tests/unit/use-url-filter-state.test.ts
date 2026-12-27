@@ -26,10 +26,10 @@ describe('buildFilteredUrl', () => {
         expect(url).toBe('/reference/wo-lensa-ref?page=2');
     });
 
-    it('appends warehouse parameter and canonicalizes name', () => {
+    it('appends warehouse parameter trimmed without hardcoded alias rewrite', () => {
         const url = buildFilteredUrl({
             basePath: '/reference/out-lensa-ref',
-            warehouse: 'SO Karang Pilang',
+            warehouse: '  SO Karangpilang  ',
         });
         expect(url).toBe('/reference/out-lensa-ref?warehouse=SO+Karangpilang');
     });

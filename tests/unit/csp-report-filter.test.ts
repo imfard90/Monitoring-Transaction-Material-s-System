@@ -12,7 +12,7 @@ vi.mock('@/lib/logger', () => ({
     },
 }));
 
-vi.mock('@/lib/rate-limit', () => ({
+vi.mock('@/lib/security/rate-limit', () => ({
     rateLimit: vi.fn().mockResolvedValue({ success: true, remaining: 100, limit: 120 }),
 }));
 

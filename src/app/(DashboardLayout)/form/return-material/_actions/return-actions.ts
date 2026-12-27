@@ -149,7 +149,7 @@ const createReturnMaterialSchema = z.object({
             z.object({
                 designator_id: z.number().int().positive(),
                 sap_out_item_id: z.number().int().positive(),
-                qty: z.number().positive('Jumlah return harus lebih dari 0'),
+                qty: z.number().int().positive('Jumlah return harus bilangan bulat lebih dari 0'),
             })
         )
         .min(1, 'Minimal satu material harus direturn'),

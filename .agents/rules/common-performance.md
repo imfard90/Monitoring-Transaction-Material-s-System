@@ -53,3 +53,10 @@ If build fails:
 2. Analyze error messages
 3. Fix incrementally
 4. Verify after each fix
+
+## MTMS SSR, Query & Worker Performance Standards
+
+- **SSR Session Deduplication**: Wrap per-request session lookup (`getSessionUser` in `src/lib/auth-server.ts`) with `React.cache()` so Layout, Page, and parallel actions share one auth check per render.
+- **Parallel Independent Queries**: Batch independent DB read queries (`count`, `rows`, `filterOptions`, `lastLog`) using `Promise.all`.
+- **Safe URL Pagination & Top-N Pushdown**: Always parse `page`/`pageSize` with `parsePaginationParams` (`Number.isFinite`). For `UNION ALL` pagination across large tables (`hasil-rekon`), push filters and `ORDER BY ... LIMIT (offset + pageSize)` into every branch before outer sorting.
+- **Keep-Alive & Live Bridge Health**: High-volume external sync workers (e.g., `scripts/sync-scmt-nte.py`) must reuse persistent HTTP/HTTPS keep-alive connections (`http.client.HTTPSConnection`), and Lensa/K-PRO workers must determine concurrency (`warehousePoolSize`) from live `checkWinSyncBridgeHealth().online` rather than static env presence.

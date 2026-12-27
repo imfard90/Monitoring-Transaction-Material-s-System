@@ -4,6 +4,7 @@ import { sql } from 'kysely';
 import { getSessionUser } from '@/lib/auth-server';
 import { db } from '@/lib/db/db';
 import { actionLogger } from '@/lib/logger';
+import { parsePaginationParams } from '@/lib/utils/pagination';
 
 export interface GetStockMovementsOptions {
     page?: number;
@@ -90,9 +91,7 @@ export async function getStockMovements(offsetMonths = 0, limitMonths = 5) {
 export async function getStockMovementsPaginated(options: GetStockMovementsOptions = {}) {
     try {
         const { isStaff, warehouseIds } = await getSessionUser();
-        const page = Math.max(1, options.page ?? 1);
-        const pageSize = Math.min(100, Math.max(10, options.pageSize ?? 20));
-        const offset = (page - 1) * pageSize;
+        const { page, pageSize, offset } = parsePaginationParams(options.page, options.pageSize);
 
         let baseQuery = db
             .selectFrom('inventory.stock_movement as sm')
@@ -102,11 +101,14 @@ export async function getStockMovementsPaginated(options: GetStockMovementsOptio
         if (isStaff) {
             if (warehouseIds.length === 0) {
                 return {
-                    data: [],
-                    total: 0,
-                    page,
-                    pageSize,
-                    totalPages: 0,
+                    success: true,
+                    data: {
+                        movements: [],
+                        total: 0,
+                        page,
+                        pageSize,
+                        totalPages: 0,
+                    },
                 };
             }
             baseQuery = baseQuery.where(
@@ -153,29 +155,28 @@ export async function getStockMovementsPaginated(options: GetStockMovementsOptio
             );
         }
 
-        const countRes = await baseQuery
-            .select((eb) => eb.fn.count('sm.id').as('total'))
-            .executeTakeFirst();
+        const [countRes, rows] = await Promise.all([
+            baseQuery.select((eb) => eb.fn.count('sm.id').as('total')).executeTakeFirst(),
+            baseQuery
+                .select([
+                    'sm.id',
+                    'sm.created_at',
+                    'sm.movement_type',
+                    'sm.qty_delta',
+                    'sm.qty_after',
+                    'sm.reference_trx',
+                    'sm.notes',
+                    'sm.created_by',
+                    'w.name as warehouse_name',
+                    'm.code as material_code',
+                    'm.description as material_name',
+                ])
+                .orderBy('sm.created_at', 'desc')
+                .limit(pageSize)
+                .offset(offset)
+                .execute(),
+        ]);
         const total = Number(countRes?.total ?? 0);
-
-        const rows = await baseQuery
-            .select([
-                'sm.id',
-                'sm.created_at',
-                'sm.movement_type',
-                'sm.qty_delta',
-                'sm.qty_after',
-                'sm.reference_trx',
-                'sm.notes',
-                'sm.created_by',
-                'w.name as warehouse_name',
-                'm.code as material_code',
-                'm.description as material_name',
-            ])
-            .orderBy('sm.created_at', 'desc')
-            .limit(pageSize)
-            .offset(offset)
-            .execute();
 
         return {
             success: true,
@@ -210,6 +211,9 @@ export async function getStockMovementFilterOptions() {
     try {
         const { isStaff, warehouseIds } = await getSessionUser();
 
+        if (isStaff && warehouseIds.length === 0) {
+            return { warehouses: [], materials: [], types: [] };
+        }
         let whQuery = db
             .selectFrom('inventory.stock_movement as sm')
             .innerJoin('inventory.mas_wh as w', 'w.id', 'sm.warehouse_id')
@@ -221,21 +225,17 @@ export async function getStockMovementFilterOptions() {
                 sql<boolean>`${sql.ref('sm.warehouse_id')} = ANY(${warehouseIds as number[]}::int[])`
             );
         }
-        const whs = await whQuery.execute();
+        const [whs, mats, types] = await Promise.all([
+            whQuery.execute(),
+            db.selectFrom('inventory.materials').select('code').orderBy('code', 'asc').execute(),
+            db
+                .selectFrom('inventory.stock_movement')
+                .select('movement_type')
+                .distinct()
+                .orderBy('movement_type', 'asc')
+                .execute(),
+        ]);
         const warehouses = Array.from(new Set(whs.map((w) => w.name).filter(Boolean))) as string[];
-
-        const mats = await db
-            .selectFrom('inventory.materials')
-            .select('code')
-            .orderBy('code', 'asc')
-            .execute();
-
-        const types = await db
-            .selectFrom('inventory.stock_movement')
-            .select('movement_type')
-            .distinct()
-            .orderBy('movement_type', 'asc')
-            .execute();
 
         return {
             warehouses,

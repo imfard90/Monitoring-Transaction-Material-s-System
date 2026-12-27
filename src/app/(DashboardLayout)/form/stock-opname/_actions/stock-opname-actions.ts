@@ -48,19 +48,9 @@ export async function saveStockOpname(input: unknown) {
     const total_difference = details.reduce((sum, d) => sum + Math.abs(d.difference), 0);
 
     const executeSave = async () => {
-        // Resolve canonical warehouse name from mas_wh if possible
-        const whRecord = await db
-            .selectFrom('inventory.mas_wh')
-            .where('id', '=', warehouse_id)
-            .select('name')
-            .executeTakeFirst()
-            .catch(() => null);
-
-        const canonicalName = whRecord?.name ?? warehouse_name;
-
         const log = await stockOpnameRepo.createLog({
             warehouse_id,
-            warehouse_name: canonicalName,
+            warehouse_name,
             details,
             total_items: details.length,
             total_difference,

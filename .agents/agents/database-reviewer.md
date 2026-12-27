@@ -105,12 +105,15 @@ Do NOT use `psql` via `run_command` or raw `pg.Pool` in Node scripts. Use `src/l
 
 ### 3. Security (CRITICAL)
 - RLS enabled on multi-tenant tables
-- Public schema permissions revoked
+- Every `SECURITY DEFINER` procedure/function pins explicit `SET search_path = <schemas>, pg_temp`
+- Public schema / routine execute permissions revoked
 - No `GRANT ALL` to application users
 
 ## Key Principles
 
 - **Index foreign keys** — Always, no exceptions
+- **Functional indexes for expression joins** — Index `TRIM(...)` / `LOWER(...)` expressions when join predicates normalize strings (e.g. `TRIM(out_sap)`)
+- **Per-branch Top-N pushdown on `UNION ALL`** — Push filters and `ORDER BY ... LIMIT` into branches before outer sorting rather than wrapping 30k+ rows with `COUNT(*) OVER()`
 - **Use partial indexes** — `WHERE deleted_at IS NULL` soft deletes
 - **Covering indexes** — `INCLUDE (col)` avoid table lookups
 - **SKIP LOCKED queues** — 10x throughput worker patterns

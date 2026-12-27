@@ -12,6 +12,12 @@ vi.mock('@/lib/redis', () => ({
     },
 }));
 
+vi.mock('@/lib/warehouse-alias.server', () => ({
+    getMasterWarehouseAliasNames: vi
+        .fn()
+        .mockResolvedValue(['SO Karangpilang', 'SO Karang Pilang', 'SO Gresik']),
+}));
+
 vi.mock('@/lib/workers/worker-client', () => ({
     WORKER_BROWSER_KEY: 'worker:lensa:browser',
     WORKER_BROWSER_TTL_SECONDS: 30,
@@ -328,7 +334,9 @@ describe('lensa-win-bridge', () => {
     it('does not fall back to Playwright when MTMS credential login fails (prevents duplicate SSO strikes)', async () => {
         vi.stubGlobal(
             'fetch',
-            vi.fn(() => Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200 })))
+            vi.fn(() =>
+                Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200 }))
+            )
         );
         mockEnsureLensaCookies.mockRejectedValueOnce(
             new LensaAuthError('LENSA_INVALID_CREDENTIALS', '21970126', 'Password salah')
@@ -417,7 +425,9 @@ describe('lensa-win-bridge', () => {
         // If all candidates fail authentication, Playwright failback must NOT re-submit the same credentials
         vi.stubGlobal(
             'fetch',
-            vi.fn(() => Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200 })))
+            vi.fn(() =>
+                Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200 }))
+            )
         );
         mockEnsureLensaCookies
             .mockRejectedValueOnce(

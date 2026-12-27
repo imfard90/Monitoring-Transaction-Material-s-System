@@ -30,9 +30,11 @@ If security issue found:
 
 ## MTMS-Specific Security Checks
 
-- Better Auth configuration: trustedOrigins, session security
-- Database queries: Kysely usage (parameter binding), stored procedures for inventory mutations
-- Server Actions: Zod validation on all inputs, `getSessionUser()` / `getSessionNik()` check at start (no fail-open)
+- Better Auth configuration: trustedOrigins, session security, credential verification via `verifyPassword` before `revokeAllUserSessions`
+- Rate limiting: use `@/lib/security/rate-limit` with `{ failClosed: true }` on auth, forgot-password, session revocation, and destructive mutations
+- Database queries: Kysely usage (parameter binding), stored procedures for inventory mutations, and `SET search_path = <schemas>, pg_temp` on every `SECURITY DEFINER` routine
+- Server Actions (`'use server'`): Zod validation on all inputs, `getSessionUser()` / `getSessionNik()` check at start (no fail-open), authorize target ownership **before** mutating rows, and never export decrypted credential helpers or unauthenticated internal triggers
+- Internal & health endpoints: guard `/api/internal/*` via `INTERNAL_HEALTH_TOKEN`, loopback-without-proxy check, or admin session; redact internal diagnostics (`pid`, `checks`) on external requests to `/api/health`
 - External REST APIs (`/api/v1/*`):
   - `authenticateApiRequest()` called first
   - SHA-256 hashed API keys (`hashApiKey()`)

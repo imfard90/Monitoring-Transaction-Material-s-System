@@ -1,16 +1,13 @@
 import { format } from 'date-fns';
 import { actionLogger } from '@/lib/logger';
-import { KNOWN_MASTER_WAREHOUSE_NAMES } from '@/lib/warehouse-helper';
+import { getMasterWarehouseAliasNames } from '@/lib/warehouse-alias.server';
 import {
     dispatchWinSyncJob,
     executeWithWinSyncFailback,
     WinSyncBridgeError,
     type WinSyncWorkerEnvelope,
 } from '@/lib/workers/win-sync-bridge-client';
-import {
-    isLensaAccountLockedError,
-    isLensaAuthError,
-} from './lensa-auth-guard';
+import { isLensaAccountLockedError, isLensaAuthError } from './lensa-auth-guard';
 import {
     clearCachedLensaCookies,
     ensureLensaSessionCookies,
@@ -78,10 +75,6 @@ function getLensaBaseUrl(): string {
 
 function getCutoffDateIso(): string {
     return format(CUTOFF_DATE, 'yyyy-MM-dd');
-}
-
-function getMasterWarehouseNames(): string[] {
-    return Array.from(KNOWN_MASTER_WAREHOUSE_NAMES);
 }
 
 function toWireCookies(cookies: LensaCookieEntry[]) {
@@ -185,6 +178,7 @@ export async function runOutHeadersWithWinFallback(
         task: 'out',
         label: `Out-Headers[${creds.username}]`,
         winFn: async () => {
+            const masterWarehouses = await getMasterWarehouseAliasNames();
             const res = await dispatchLensaJobWithMtmsSession<{ headers: OutLensaHeader[] }>({
                 task: 'out',
                 creds,
@@ -192,7 +186,7 @@ export async function runOutHeadersWithWinFallback(
                     mode: 'headers',
                     existingIds: params.existingHeaderIds,
                     cutoffDate: getCutoffDateIso(),
-                    masterWarehouses: getMasterWarehouseNames(),
+                    masterWarehouses,
                     perpage: params.perpage ?? 100,
                 }),
             });
@@ -297,6 +291,7 @@ export async function runWoHeadersWithWinFallback(
         task: 'wo',
         label: `WO-Headers[${creds.username}]`,
         winFn: async () => {
+            const masterWarehouses = await getMasterWarehouseAliasNames();
             const res = await dispatchLensaJobWithMtmsSession<{
                 headers: WOLensaHeader[];
                 rejectedHeaders?: RejectedWOLensaItem[];
@@ -307,7 +302,7 @@ export async function runWoHeadersWithWinFallback(
                     mode: 'headers',
                     existingIds: params.existingPemakaianIds,
                     cutoffDate: getCutoffDateIso(),
-                    masterWarehouses: getMasterWarehouseNames(),
+                    masterWarehouses,
                     perpage: params.perpage ?? 100,
                 }),
             });
@@ -340,6 +335,7 @@ export async function runWoNightlyWithWinFallback(
         task: 'wo_nightly',
         label: `WO-Nightly[${creds.username}](niks=${params.niks.length})`,
         winFn: async () => {
+            const masterWarehouses = await getMasterWarehouseAliasNames();
             const res = await dispatchLensaJobWithMtmsSession<{
                 headers: WOLensaHeader[];
                 rejectedHeaders?: RejectedWOLensaItem[];
@@ -350,7 +346,7 @@ export async function runWoNightlyWithWinFallback(
                     niks: params.niks,
                     existingIds: params.existingPemakaianIds,
                     cutoffDate: getCutoffDateIso(),
-                    masterWarehouses: getMasterWarehouseNames(),
+                    masterWarehouses,
                     perpage: params.perpage ?? 100,
                     retryLimit: params.retryLimit ?? 3,
                 }),

@@ -23,8 +23,8 @@ import {
     type ScraperAction,
     scraperLogRepository,
 } from '@/lib/repositories/scraper-log.repository';
-import { findMatchingMasterWarehouse, isMasterWarehouse } from '@/lib/warehouse-helper';
-import { isWinSyncBridgeConfigured } from '@/lib/workers/win-sync-bridge-client';
+import { findMatchingMasterWarehouse } from '@/lib/warehouse-helper';
+import { checkWinSyncBridgeHealth } from '@/lib/workers/win-sync-bridge-client';
 import {
     executeWithLensaFallback,
     getActiveWarehousesWithLensaCandidates,
@@ -79,12 +79,18 @@ export async function executeWOLensaScraping(
         // Ambil header terkini yang sudah lengkap (non-rejected & memiliki gi_number) agar baris yang gi_number-nya masih kosong tetap ikut ter-update
         const existingPemakaianIds = await getExistingCompletedWOPemakaianIds();
 
-        let totalInserted = 0;
         let trulyNewCount = 0;
         let updatedHeaderCount = 0;
         let totalUsersScraped = 0;
         const allRejectedHeaders: RejectedWOLensaItem[] = [];
-        const warehousePoolSize = isWinSyncBridgeConfigured() ? 2 : 5;
+        const hubHealth = await checkWinSyncBridgeHealth();
+        const hubOnline = hubHealth.online;
+        const warehousePoolSize = hubOnline ? 2 : 5;
+        const executionSourceLabel = hubOnline
+            ? 'windows-hub'
+            : hubHealth.configured
+              ? 'playwright-failback'
+              : 'playwright';
 
         const headerResults = await asyncPool(warehousePoolSize, whTasks, async (task) => {
             try {
@@ -136,9 +142,7 @@ export async function executeWOLensaScraping(
 
         const allNewHeaders = headerResults.flat();
 
-        const filteredHeaders = allNewHeaders.filter(
-            (h) => !isRejectedWONumber(h.wo_number) && isMasterWarehouse(h.nama_gudang)
-        );
+        const filteredHeaders = allNewHeaders.filter((h) => !isRejectedWONumber(h.wo_number));
 
         const uniqueHeadersMap = new Map<string, (typeof filteredHeaders)[number]>();
         for (const h of filteredHeaders) {
@@ -160,7 +164,7 @@ export async function executeWOLensaScraping(
                           .execute()
                     : [];
             const preExistingSet = new Set(preExistingRows.map((r) => String(r.pemakaian_id)));
-            trulyNewCount = deduplicatedHeaders.filter(
+            const expectedNewCount = deduplicatedHeaders.filter(
                 (h) => !preExistingSet.has(String(h.pemakaian_id))
             ).length;
 
@@ -170,18 +174,25 @@ export async function executeWOLensaScraping(
                 deduplicatedHeaders,
                 action
             );
-            const { processedCount } = await lensaEltRepository.processWOLensaStaging(batchId);
-            totalInserted += processedCount;
+            const { processedCount, errorCount } =
+                await lensaEltRepository.processWOLensaStaging(batchId);
+            if (errorCount > 0) {
+                throw new Error(
+                    `SP ELT WO Lensa gagal memproses batch headers ${batchId} (errorCount=${errorCount})`
+                );
+            }
+            trulyNewCount = Math.min(processedCount, expectedNewCount);
             updatedHeaderCount = Math.max(0, processedCount - trulyNewCount);
             for (const h of deduplicatedHeaders) {
                 existingPemakaianIds.push(String(h.pemakaian_id));
             }
         }
 
-        await syncMissingWOLensaDetails();
+        await syncMissingWOLensaDetails({ hubOnline });
         const syncedGiCount = await syncMissingWOGiNumbers({
             limit: action === 'manual' ? 200 : 150,
             action,
+            hubOnline,
         }).catch((err) => {
             actionLogger.warn('[WO-Lensa] Gagal menjalankan syncMissingWOGiNumbers:', {
                 error: err instanceof Error ? err.message : String(err),
@@ -197,8 +208,8 @@ export async function executeWOLensaScraping(
                 : `${totalUsersScraped} akun`;
         const resumeResult =
             totalSynced > 0
-                ? `Sukses ${trulyNewCount} data WO baru${totalUpdatedCount > 0 ? `, ${totalUpdatedCount} diperbarui` : ''} (${akunLabel})`
-                : `Selesai: Tidak ada data WO baru (${akunLabel})`;
+                ? `Sukses ${trulyNewCount} data WO baru${totalUpdatedCount > 0 ? `, ${totalUpdatedCount} diperbarui` : ''} (${akunLabel}, ${executionSourceLabel})`
+                : `Selesai: Tidak ada data WO baru (${akunLabel}, ${executionSourceLabel})`;
 
         await scraperLogRepository
             .insertLog({
@@ -243,7 +254,9 @@ export async function executeWOLensaScraping(
 /**
  * Sinkronisasi detail material untuk header-header WO Lensa yang belum memiliki baris material di wo_lensa_list.
  */
-export async function syncMissingWOLensaDetails(): Promise<number> {
+export async function syncMissingWOLensaDetails(options?: {
+    hubOnline?: boolean;
+}): Promise<number> {
     const headersMissingDetails = await db
         .selectFrom('inventory.wo_lensa_header as h')
         .leftJoin('inventory.wo_lensa_list as l', 'l.header_id', 'h.id')
@@ -284,7 +297,8 @@ export async function syncMissingWOLensaDetails(): Promise<number> {
 
     let insertedDetailsCount = 0;
 
-    const detailPoolSize = isWinSyncBridgeConfigured() ? 2 : 5;
+    const hubOnline = options?.hubOnline ?? (await checkWinSyncBridgeHealth()).online;
+    const detailPoolSize = hubOnline ? 2 : 5;
     const detailResults = await asyncPool(detailPoolSize, tasks, async (task) => {
         const { candidates, headers, gudang } = task;
         try {
@@ -330,8 +344,13 @@ export async function syncMissingWOLensaDetails(): Promise<number> {
                 detailPayload,
                 'system'
             );
-            const { processedCount } =
+            const { processedCount, errorCount } =
                 await lensaEltRepository.processWOLensaStaging(detailBatchId);
+            if (errorCount > 0) {
+                throw new Error(
+                    `SP ELT WO Lensa gagal memproses batch detail ${detailBatchId} (errorCount=${errorCount})`
+                );
+            }
             insertedDetailsCount += processedCount;
         }
     }
@@ -350,6 +369,7 @@ export async function syncMissingWOLensaDetails(): Promise<number> {
 export async function syncMissingWOGiNumbers(options?: {
     limit?: number;
     action?: ScraperAction;
+    hubOnline?: boolean;
 }): Promise<number> {
     const limit = Math.max(1, Math.min(options?.limit ?? 250, 1000));
     const action: ScraperAction = options?.action ?? 'system';
@@ -442,7 +462,8 @@ export async function syncMissingWOGiNumbers(options?: {
 
     if (tasks.length === 0) return 0;
 
-    const giPoolSize = isWinSyncBridgeConfigured() ? 2 : 5;
+    const hubOnline = options?.hubOnline ?? (await checkWinSyncBridgeHealth()).online;
+    const giPoolSize = hubOnline ? 2 : 5;
     const batchResults = await asyncPool(
         giPoolSize,
         tasks,
@@ -472,7 +493,7 @@ export async function syncMissingWOGiNumbers(options?: {
     const updatedHeadersMap = new Map<string, MissingWOGiScrapeResult['updatedHeaders'][number]>();
     for (const res of batchResults) {
         for (const hdr of res.updatedHeaders) {
-            if (!isRejectedWONumber(hdr.wo_number) && isMasterWarehouse(hdr.nama_gudang)) {
+            if (!isRejectedWONumber(hdr.wo_number)) {
                 updatedHeadersMap.set(String(hdr.pemakaian_id), hdr);
             }
         }
@@ -485,7 +506,12 @@ export async function syncMissingWOGiNumbers(options?: {
 
     const batchId = crypto.randomUUID();
     await lensaEltRepository.insertWOLensaStagingBatch(batchId, headersToUpsert, action);
-    const { processedCount } = await lensaEltRepository.processWOLensaStaging(batchId);
+    const { processedCount, errorCount } = await lensaEltRepository.processWOLensaStaging(batchId);
+    if (errorCount > 0) {
+        throw new Error(
+            `SP ELT WO Lensa gagal memproses backfill GI batch ${batchId} (errorCount=${errorCount})`
+        );
+    }
     await lensaEltRepository.refreshLensaMaterializedViewsSafe();
 
     actionLogger.info(

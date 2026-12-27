@@ -41,10 +41,10 @@ describe('InventoryRepository Unit Tests', () => {
         expect(typeof inventoryRepository.createReturnRequest).toBe('function');
         expect(typeof inventoryRepository.generateTrxUsedSeq).toBe('function');
         expect(typeof inventoryRepository.generateTrxUsedLensaSeq).toBe('function');
-        expect(typeof inventoryRepository.markWoLensaReconciled).toBe('function');
+        expect(typeof inventoryRepository.deleteRejectedWoLensa).toBe('function');
     });
 
-    it('generateTrxUsedSeq queries trx_used_seq and returns formatted sequence string', async () => {
+    it('generateTrxUsedSeq queries trx_used_seq using lpad and returns formatted sequence string', async () => {
         mockSqlExecute.mockResolvedValueOnce({
             rows: [{ seq: '0042' }],
         });
@@ -53,10 +53,13 @@ describe('InventoryRepository Unit Tests', () => {
         const seq = await repo.generateTrxUsedSeq();
 
         expect(mockSqlExecute).toHaveBeenCalledTimes(1);
+        expect(mockSqlCalls.at(-1)?.strings.join('?')).toContain(
+            "lpad(nextval('inventory.trx_used_seq')::text, 4, '0')"
+        );
         expect(seq).toBe('0042');
     });
 
-    it('generateTrxUsedLensaSeq queries trx_used_lensa_seq and returns formatted sequence string', async () => {
+    it('generateTrxUsedLensaSeq queries trx_used_lensa_seq using lpad and returns formatted sequence string', async () => {
         mockSqlExecute.mockResolvedValueOnce({
             rows: [{ seq: '0105' }],
         });
@@ -65,23 +68,22 @@ describe('InventoryRepository Unit Tests', () => {
         const seq = await repo.generateTrxUsedLensaSeq();
 
         expect(mockSqlExecute).toHaveBeenCalledTimes(1);
+        expect(mockSqlCalls.at(-1)?.strings.join('?')).toContain(
+            "lpad(nextval('inventory.trx_used_lensa_seq')::text, 4, '0')"
+        );
         expect(seq).toBe('0105');
     });
 
-    it('markWoLensaReconciled updates rekon_check to true for the given pemakaian_id', async () => {
-        const mockExecute = vi.fn().mockResolvedValue(true);
-        const mockWhere = vi.fn().mockReturnValue({ execute: mockExecute });
-        const mockSet = vi.fn().mockReturnValue({ where: mockWhere });
-        const mockUpdateTable = vi.fn().mockReturnValue({ set: mockSet });
+    it('deleteRejectedWoLensa invokes sp_delete_rejected_wo_lensa via SP', async () => {
+        mockSqlExecute.mockResolvedValueOnce({ rows: [] });
 
-        const fakeDb = { updateTable: mockUpdateTable };
-        const repo = createInventoryRepository(fakeDb as any);
+        const repo = createInventoryRepository({} as any);
+        await repo.deleteRejectedWoLensa(999);
 
-        await repo.markWoLensaReconciled('PEM-999');
-
-        expect(mockUpdateTable).toHaveBeenCalledWith('inventory.wo_lensa_header');
-        expect(mockSet).toHaveBeenCalledWith({ rekon_check: true });
-        expect(mockExecute).toHaveBeenCalledTimes(1);
+        expect(mockSqlExecute).toHaveBeenCalledTimes(1);
+        expect(mockSqlCalls.at(-1)?.strings.join('?')).toContain(
+            'CALL inventory.sp_delete_rejected_wo_lensa'
+        );
     });
 
     it('createReturnRequest invokes sp_create_return_request and returns generated id_trx', async () => {

@@ -52,3 +52,7 @@ proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
 proxy_set_header X-Forwarded-Proto https;
 ```
 Header `X-Forwarded-Proto https` memberitahu Better Auth untuk me-render link callback OAuth dan cookie dengan format `Secure` yang benar.
+
+## 4. Konteks Produksi MTMS (Caddy + Cloudflare + Auth Hardening)
+- Pada produksi MTMS (`src/lib/auth.ts`), Better Auth dikonfigurasi dengan `ipAddressHeaders: ['cf-connecting-ip', 'x-forwarded-for', 'x-real-ip']` dan `trustedProxies: ['127.0.0.1/32', '::1/128']` agar client IP dari Cloudflare + Caddy tercatat akurat untuk rate limiting dan audit sesi.
+- Pencabutan sesi aktif pra-login (`revokeAllUserSessions` di `src/app/auth/login/_actions/login-actions.ts`) wajib memverifikasi password terhadap `auth.account` menggunakan `verifyPassword` (`better-auth/crypto`) dan dibatasi menggunakan `@/lib/security/rate-limit` dengan `{ failClosed: true }`.

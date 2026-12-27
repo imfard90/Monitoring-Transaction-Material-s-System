@@ -149,20 +149,21 @@ describeDb('Critical Inventory Mutations & Constraints', () => {
         }
     });
 
-    it('trx_return_seq produces sequential 4-digit formatted numbers', async () => {
+    it('trx_return_seq produces sequential lpad-formatted numbers without FM0000 overflow', async () => {
         const client = await getPool().connect();
         try {
             await client.query('BEGIN');
 
             const res1 = await client.query<{ seq: string }>(
-                `SELECT to_char(nextval('inventory.trx_return_seq'), 'FM0000') as seq`
+                `SELECT lpad(nextval('inventory.trx_return_seq')::text, 4, '0') as seq`
             );
             const res2 = await client.query<{ seq: string }>(
-                `SELECT to_char(nextval('inventory.trx_return_seq'), 'FM0000') as seq`
+                `SELECT lpad(nextval('inventory.trx_return_seq')::text, 4, '0') as seq`
             );
 
-            expect(res1.rows[0].seq).toHaveLength(4);
-            expect(res2.rows[0].seq).toHaveLength(4);
+            expect(res1.rows[0].seq.length).toBeGreaterThanOrEqual(4);
+            expect(res1.rows[0].seq).not.toContain('#');
+            expect(res2.rows[0].seq.length).toBeGreaterThanOrEqual(4);
             expect(Number(res2.rows[0].seq)).toBe(Number(res1.rows[0].seq) + 1);
         } finally {
             await client.query('ROLLBACK');
@@ -277,14 +278,26 @@ describeDb('Critical Inventory Mutations & Constraints', () => {
             // First call succeeds
             await client.query(
                 `CALL inventory.sp_record_rekon_lensa_v2($1, $2, $3, 'psb', $4, 'WH-TEST', 'SA-TEST', NULL, 'TESTER', $5::json)`,
-                ['TRX-TEST-LENSA-1', '999000111', 'WO-TEST-LENSA-1', sampleTechnicianNik, matsPayload]
+                [
+                    'TRX-TEST-LENSA-1',
+                    '999000111',
+                    'WO-TEST-LENSA-1',
+                    sampleTechnicianNik,
+                    matsPayload,
+                ]
             );
 
             // Second call with same id_trx must fail cleanly without inserting list rows
             await expect(
                 client.query(
                     `CALL inventory.sp_record_rekon_lensa_v2($1, $2, $3, 'psb', $4, 'WH-TEST', 'SA-TEST', NULL, 'TESTER', $5::json)`,
-                    ['TRX-TEST-LENSA-1', '999000222', 'WO-TEST-LENSA-2', sampleTechnicianNik, matsPayload]
+                    [
+                        'TRX-TEST-LENSA-1',
+                        '999000222',
+                        'WO-TEST-LENSA-2',
+                        sampleTechnicianNik,
+                        matsPayload,
+                    ]
                 )
             ).rejects.toThrow(/id_trx .* sudah tercatat/i);
 
@@ -332,7 +345,13 @@ describeDb('Critical Inventory Mutations & Constraints', () => {
 
             await client.query(
                 `CALL inventory.sp_record_rekon_lensa_v2($1, $2, $3, 'psb', $4, 'WH-TEST', 'SA-TEST', NULL, 'TESTER', $5::json)`,
-                ['TRX-TEST-LENSA-A', '999000333', 'WO-TEST-LENSA-A', sampleTechnicianNik, matsPayload]
+                [
+                    'TRX-TEST-LENSA-A',
+                    '999000333',
+                    'WO-TEST-LENSA-A',
+                    sampleTechnicianNik,
+                    matsPayload,
+                ]
             );
 
             // Duplicate id_pemakaian with new id_trx
@@ -340,7 +359,13 @@ describeDb('Critical Inventory Mutations & Constraints', () => {
             await expect(
                 client.query(
                     `CALL inventory.sp_record_rekon_lensa_v2($1, $2, $3, 'psb', $4, 'WH-TEST', 'SA-TEST', NULL, 'TESTER', $5::json)`,
-                    ['TRX-TEST-LENSA-B', '999000333', 'WO-TEST-LENSA-B', sampleTechnicianNik, matsPayload]
+                    [
+                        'TRX-TEST-LENSA-B',
+                        '999000333',
+                        'WO-TEST-LENSA-B',
+                        sampleTechnicianNik,
+                        matsPayload,
+                    ]
                 )
             ).rejects.toThrow(/Pemakaian ID .* sudah pernah direkonsiliasi/i);
             await client.query('ROLLBACK TO SAVEPOINT sp_dup_pem');
@@ -350,7 +375,13 @@ describeDb('Critical Inventory Mutations & Constraints', () => {
             await expect(
                 client.query(
                     `CALL inventory.sp_record_rekon_lensa_v2($1, $2, $3, 'psb', $4, 'WH-TEST', 'SA-TEST', NULL, 'TESTER', $5::json)`,
-                    ['TRX-TEST-LENSA-C', '999000444', 'WO-TEST-LENSA-A', sampleTechnicianNik, matsPayload]
+                    [
+                        'TRX-TEST-LENSA-C',
+                        '999000444',
+                        'WO-TEST-LENSA-A',
+                        sampleTechnicianNik,
+                        matsPayload,
+                    ]
                 )
             ).rejects.toThrow(/WO Number .* sudah pernah direkonsiliasi/i);
             await client.query('ROLLBACK TO SAVEPOINT sp_dup_wo');
@@ -369,6 +400,147 @@ describeDb('Critical Inventory Mutations & Constraints', () => {
             } catch {
                 // Ignore if already rolled back
             }
+            client.release();
+        }
+    });
+
+    it('sp_edit_transaction_used supports downward qty reduction and deletes row when new_qty is 0 (095)', async () => {
+        const client = await getPool().connect();
+        try {
+            await client.query('BEGIN');
+
+            const hdrRes = await client.query<{ id: string }>(
+                `INSERT INTO inventory.sap_out_header (
+                    id_trx, warehouse_id, nik_teknisi, name_sa, sap_number, request_id, end_status, created_by, request_time
+                ) VALUES (
+                    'TRX-TEST-EDIT-SAP-095', $1, $2, 'SA-TEST', 'SAP-TEST-EDIT-095', 'REQ-EDIT-095', 'close', 'TESTER', NOW()
+                ) RETURNING id`,
+                [sampleWarehouseId, sampleTechnicianNik]
+            );
+            const sapOutId = hdrRes.rows[0].id;
+
+            const itemRes = await client.query<{ id: string }>(
+                `INSERT INTO inventory.sap_out_items (header_id, designator_id, qty_req, qty_used)
+                 VALUES ($1, $2, 5, 5)
+                 RETURNING id`,
+                [sapOutId, sampleMaterialId]
+            );
+            const sapOutItemId = itemRes.rows[0].id;
+
+            const usedHdrRes = await client.query<{ id: string }>(
+                `INSERT INTO inventory.transaction_used_header (
+                    id_trx, wo_number, wo_type, sap_out_id, nik_teknisi, name_wh, name_sa, created_by
+                ) VALUES (
+                    'TRX-USED-TEST-095', 'WO-EDIT-095', 'psb', $1, $2, 'WH-TEST', 'SA-TEST', 'TESTER'
+                ) RETURNING id`,
+                [sapOutId, sampleTechnicianNik]
+            );
+            const usedHeaderId = usedHdrRes.rows[0].id;
+
+            const usedItemRes = await client.query<{ id: string }>(
+                `INSERT INTO inventory.transaction_used_item (used_id, designator_id, qty)
+                 VALUES ($1, $2, 5)
+                 RETURNING id`,
+                [usedHeaderId, sampleMaterialId]
+            );
+            const usedItemId = usedItemRes.rows[0].id;
+
+            // Reduce used qty from 5 -> 2 (delta = -3): must succeed, record material_return_rekon, and reopen header to 'intech'
+            await client.query(
+                `CALL inventory.sp_edit_transaction_used($1::bigint, $2::bigint, $3::bigint, $4::bigint, 2, 5, 'TESTER')`,
+                [usedItemId, usedHeaderId, sapOutItemId, sampleMaterialId]
+            );
+
+            const afterReduceItem = await client.query<{ qty_used: number }>(
+                `SELECT qty_used FROM inventory.sap_out_items WHERE id = $1`,
+                [sapOutItemId]
+            );
+            expect(Number(afterReduceItem.rows[0]?.qty_used)).toBe(2);
+
+            const afterReduceHdr = await client.query<{ end_status: string }>(
+                `SELECT end_status FROM inventory.sap_out_header WHERE id = $1`,
+                [sapOutId]
+            );
+            expect(afterReduceHdr.rows[0]?.end_status).toBe('intech');
+
+            // Reduce remaining 2 -> 0: deletes transaction_used_item row cleanly without CHECK (qty > 0) violation
+            await client.query(
+                `CALL inventory.sp_edit_transaction_used($1::bigint, $2::bigint, $3::bigint, $4::bigint, 0, 2, 'TESTER')`,
+                [usedItemId, usedHeaderId, sapOutItemId, sampleMaterialId]
+            );
+
+            const remainingUsedRows = await client.query<{ cnt: string }>(
+                `SELECT COUNT(*)::text AS cnt FROM inventory.transaction_used_item WHERE id = $1`,
+                [usedItemId]
+            );
+            expect(Number(remainingUsedRows.rows[0]?.cnt)).toBe(0);
+
+            await client.query('ROLLBACK');
+        } finally {
+            await client.query('ROLLBACK').catch(() => {});
+            client.release();
+        }
+    });
+
+    it('sp_sap_out locks stock_balance, transitions end_status, and prevents duplicate stock deduction (095)', async () => {
+        const client = await getPool().connect();
+        try {
+            await client.query('BEGIN');
+
+            await client.query(
+                `INSERT INTO inventory.stock_balance (warehouse_id, designator_id, qty_stock, updated_at)
+                 VALUES ($1, $2, 20, NOW())
+                 ON CONFLICT (warehouse_id, designator_id)
+                 DO UPDATE SET qty_stock = 20`,
+                [sampleWarehouseId, sampleMaterialId]
+            );
+
+            const hdrRes = await client.query<{ id: string }>(
+                `INSERT INTO inventory.sap_out_header (
+                    id_trx, warehouse_id, nik_teknisi, name_sa, sap_number, request_id, end_status, created_by, request_time
+                ) VALUES (
+                    'TRX-TEST-IDEMP-SAP-095', $1, $2, 'SA-TEST', 'SAP-IDEMP-095', 'REQ-IDEMP-095', 'intech', 'TESTER', NOW()
+                ) RETURNING id`,
+                [sampleWarehouseId, sampleTechnicianNik]
+            );
+            const sapOutId = hdrRes.rows[0].id;
+
+            await client.query(
+                `INSERT INTO inventory.sap_out_items (header_id, designator_id, qty_req, qty_used)
+                 VALUES ($1, $2, 4, 0)`,
+                [sapOutId, sampleMaterialId]
+            );
+
+            await client.query(`CALL inventory.sp_sap_out($1::bigint, $2::integer, 'TESTER')`, [
+                sapOutId,
+                sampleWarehouseId,
+            ]);
+
+            const hdrAfter = await client.query<{ end_status: string }>(
+                `SELECT end_status FROM inventory.sap_out_header WHERE id = $1`,
+                [sapOutId]
+            );
+            expect(hdrAfter.rows[0]?.end_status).toBe('intech');
+
+            const balAfter = await client.query<{ qty_stock: number }>(
+                `SELECT qty_stock FROM inventory.stock_balance WHERE warehouse_id = $1 AND designator_id = $2`,
+                [sampleWarehouseId, sampleMaterialId]
+            );
+            expect(Number(balAfter.rows[0]?.qty_stock)).toBe(16);
+
+            // Duplicate call must be blocked by idempotency guard
+            await client.query('SAVEPOINT sp_dup_sap_out');
+            await expect(
+                client.query(`CALL inventory.sp_sap_out($1::bigint, $2::integer, 'TESTER')`, [
+                    sapOutId,
+                    sampleWarehouseId,
+                ])
+            ).rejects.toThrow(/sudah memotong saldo stok/i);
+            await client.query('ROLLBACK TO SAVEPOINT sp_dup_sap_out');
+
+            await client.query('ROLLBACK');
+        } finally {
+            await client.query('ROLLBACK').catch(() => {});
             client.release();
         }
     });

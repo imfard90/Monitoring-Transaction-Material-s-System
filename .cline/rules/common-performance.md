@@ -53,3 +53,10 @@ If build fails:
 2. Analyze error messages
 3. Fix incrementally
 4. Verify after each fix
+
+## MTMS SSR, Query & Worker Performance Standards
+
+- Deduplicate SSR session checks per render with `React.cache()` (`getSessionUser`).
+- Run independent `count` / `rows` / `filterOptions` DB queries concurrently via `Promise.all`.
+- Parse URL pagination via `parsePaginationParams` (`Number.isFinite`) and push filters + Top-N `ORDER BY ... LIMIT` into `UNION ALL` branches (`hasil-rekon`) instead of full CTE window scans.
+- Use HTTP/HTTPS Keep-Alive pooling in high-volume sync scripts (`scripts/sync-scmt-nte.py`) and live `checkWinSyncBridgeHealth().online` for Windows Sync Hub failback pool sizing.

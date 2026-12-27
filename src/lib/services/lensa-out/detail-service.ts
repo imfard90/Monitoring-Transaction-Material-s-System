@@ -87,7 +87,12 @@ export async function scrapeSingleOutLensaDetailService(
 
         const batchId = crypto.randomUUID();
         await lensaEltRepository.insertOutLensaStagingBatch(batchId, singlePayload, 'manual');
-        await lensaEltRepository.processOutLensaStaging(batchId);
+        const { errorCount } = await lensaEltRepository.processOutLensaStaging(batchId);
+        if (errorCount > 0) {
+            throw new Error(
+                `SP ELT Out Lensa gagal memproses detail ${reservationId} (errorCount=${errorCount})`
+            );
+        }
         await lensaEltRepository.refreshLensaMaterializedViewsSafe();
 
         // Ambil data terbaru dari database

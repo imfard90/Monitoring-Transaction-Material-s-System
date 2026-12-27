@@ -30,7 +30,6 @@ export type {
 } from './wo-lensa-scraper';
 export {
     checkWOScrapingStatus,
-    internalTriggerWOScraping,
     scrapeSingleWODetail,
     triggerWOScraping,
 } from './wo-lensa-scraper';

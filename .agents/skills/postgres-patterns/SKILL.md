@@ -17,8 +17,8 @@ Berdasarkan hasil audit performa, benchmark empiris ELT, dan panduan skalabilita
 
 1. **Zero-Cost Scaling First:**
    Maksimalkan kapabilitas *single-node* PostgreSQL 18 (indeks presisi, plan caching, partisi native, streaming COPY) sebelum menambah server atau replikasi berbayar.
-2. **Business Rules di Database (P0 - `AGENTS.md` §1.2):**
-   Operasi mutasi inventori kritis (mutasi, rekon, retur, penyesuaian qty) **wajib** via stored procedure/function di skema `inventory`. Logika bisnis tidak boleh ditulis di lapisan aplikasi Node.js.
+2. **Business Rules & Keamanan Prosedur di Database (P0 - `AGENTS.md` §1.2 & §3.3):**
+   Operasi mutasi inventori kritis (mutasi, rekon, retur, penyesuaian qty) **wajib** via stored procedure/function di skema `inventory`. Setiap prosedur/fungsi `SECURITY DEFINER` **wajib** mengunci `SET search_path = <schema_terkait>, pg_temp` dan membersihkan overload legacy yang tidak terpakai. Logika bisnis tidak boleh ditulis di lapisan aplikasi Node.js.
 3. **Prioritas Introspeksi via MCP Tool (`AGENTS.md` §1.7):**
    Gunakan tool MCP `postgres__query` untuk memeriksa skema, struktur indeks, dan query plan (`EXPLAIN ANALYZE`). Dilarang membuat skrip ad-hoc Node/cURL untuk membaca database.
 
@@ -145,20 +145,30 @@ Untuk worker scraper (Playwright/K-PRO/Lensa) yang memproses ribuan baris data:
 
 ## 3. High-Performance CTE Patterns (Common Table Expressions)
 
-### 3.1 Single-Trip Pagination via `COUNT(*) OVER()`
-**Aturan Wajib:** Jangan mengeksekusi CTE yang sama berulang kali (1x untuk count, 1x untuk data limit). Gabungkan menjadi 1 roundtrip jaringan:
+### 3.1 Single-Trip Pagination via `COUNT(*) OVER()` (Khusus CTE Single-Source / Terfilter Kecil)
+**Aturan Dasar:** Untuk query berfilter tunggal atau kecil, hindari memindai kondisi kompleks berulang dengan menggabungkan data dan total menggunakan `COUNT(*) OVER()`:
 ```sql
--- STANDAR MTMS: 1 kali eksekusi CTE untuk data + total pagination
-WITH combined AS (
-    SELECT id, id_trx, created_at, 'inout' AS type FROM inventory.inout_tag_header
-    UNION ALL
-    SELECT id, id_trx, created_at, 'return' AS type FROM inventory.return_material_header
+-- STANDAR MTMS: 1 kali eksekusi CTE untuk sumber terindeks sempit
+WITH filtered AS (
+    SELECT id, id_trx, created_at FROM inventory.inout_tag_header WHERE created_at >= $1
 )
 SELECT *, COUNT(*) OVER()::int AS total_count
-FROM combined
-WHERE created_at >= $1
+FROM filtered
 ORDER BY created_at DESC
 LIMIT $2 OFFSET $3;
+```
+
+### 3.1a Per-Branch Top-N Pushdown untuk `UNION ALL` Tabel Besar (Standar `hasil-rekon`)
+**Pengecualian Kritis:** Jangan membungkus `UNION ALL` tabel puluhan ribu baris dengan `COUNT(*) OVER()` di CTE luar apabila predikat/sort tidak dapat terdorong ke indeks cabang (`Index Scan`). Dorong seluruh predikat `WHERE` dan `ORDER BY ... LIMIT (offset + pageSize)` masuk ke tiap cabang `UNION ALL`, hindari `NULLS LAST` jika indeks B-Tree bertipe `DESC` standar tanpa `NULLS LAST`, dan jalankan query `COUNT(*)` terpisah secara paralel via `Promise.all` (terbukti memangkas `hasil-rekon` dari 46,7 ms menjadi 0,46 ms):
+```sql
+-- STANDAR MTMS untuk UNION ALL besar: Top-N pushdown per cabang
+SELECT * FROM (
+    (SELECT ... FROM inventory.rekon_used_header ruh ... ORDER BY ruh.create_at DESC LIMIT $limit)
+    UNION ALL
+    (SELECT ... FROM inventory.transaction_used_header tuh ... ORDER BY tui.created_at DESC LIMIT $limit)
+) top_combined
+ORDER BY created_at DESC
+LIMIT $pageSize OFFSET $offset;
 ```
 
 ### 3.2 Optimizer Control: `MATERIALIZED` vs `NOT MATERIALIZED`
@@ -229,9 +239,10 @@ Sebelum menyatakan tugas database selesai, pastikan:
 - [ ] Refresh Materialized View terproteksi `pg_try_advisory_xact_lock` dari tabrakan jadwal `pg_cron`.
 - [ ] Filter array menggunakan `= ANY($1)` alih-alih dynamic `IN (...)`.
 - [ ] Bulk insert/upsert memanfaatkan `UNNEST` atau staging table, bukan string interpolasi dinamis.
-- [ ] Query paginasi list dashboard yang menggunakan CTE menyatukan total count dan data via `COUNT(*) OVER()`.
+- [ ] Query paginasi list dashboard menghindari full-scan `COUNT(*) OVER()` pada `UNION ALL` besar (gunakan per-branch Top-N pushdown + `Promise.all` count).
+- [ ] Setiap prosedur `SECURITY DEFINER` mengunci `SET search_path = <schemas>, pg_temp`.
 - [ ] Tidak ada correlated subquery berulang di klausa `SELECT` (ganti dengan CTE + `LEFT JOIN`).
-- [ ] Kolom filter berulang memiliki indeks komposit dengan urutan *equality first, range last*.
+- [ ] Kolom filter berulang dan ekspresi `TRIM(...)` pada kondisi JOIN memiliki indeks B-Tree/komposit/fungsional dengan urutan *equality first, range last*.
 - [ ] Kolom Foreign Key pada tabel detail anak memiliki indeks.
 - [ ] Tabel time-series append-only memanfaatkan indeks `BRIN`.
 - [ ] Query dievaluasi dengan `EXPLAIN (ANALYZE, BUFFERS)` via MCP `postgres__query` dan tidak memicu Sequential Scan tak terduga pada tabel besar.

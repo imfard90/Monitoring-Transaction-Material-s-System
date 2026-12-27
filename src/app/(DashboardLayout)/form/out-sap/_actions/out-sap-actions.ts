@@ -1,17 +1,18 @@
 'use server';
 
-import { sql } from 'kysely';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { getSessionNik, getSessionUser, requireWarehouseAccess } from '@/lib/auth-server';
 import { invalidateLiveStockCache, invalidateNotificationCache } from '@/lib/cache/lru-cache';
-import { decryptLensaPassword } from '@/lib/crypto/decrypt-lensa';
 import { db } from '@/lib/db/db';
 import { errors } from '@/lib/errors';
 import { scrapeReservation } from '@/lib/lensa-scraper/lensa-scraper';
 import { actionLogger } from '@/lib/logger';
 import { hrRepository } from '@/lib/repositories/hr.repository';
-import { inventoryRepository } from '@/lib/repositories/inventory.repository';
+import {
+    createInventoryRepository,
+    inventoryRepository,
+} from '@/lib/repositories/inventory.repository';
 import { checkAndStoreIdempotency } from '@/lib/security/idempotency';
 import {
     executeWithLensaFallback,
@@ -31,7 +32,7 @@ const createOutSapSchema = z.object({
         .array(
             z.object({
                 designator_id: z.number().int().positive(),
-                qty_req: z.number().positive(),
+                qty_req: z.number().int().positive(),
                 unit_price: z.number().nonnegative().optional(),
             })
         )
@@ -105,6 +106,8 @@ export async function getTechnicianByNik(nik: string) {
 
 export async function getTechnicians(sa?: string) {
     try {
+        await getSessionUser();
+
         const technicians = await hrRepository.getTechnicians({
             ...(sa ? { serviceArea: sa } : {}),
             isActive: true,
@@ -121,6 +124,8 @@ export async function getTechnicians(sa?: string) {
 
 export async function getMaterials() {
     try {
+        await getSessionUser();
+
         const mats = await inventoryRepository.listMaterials();
         return { success: true, data: mats };
     } catch (error: unknown) {
@@ -132,9 +137,18 @@ export async function getMaterials() {
     }
 }
 
+const getMaterialsInWarehouseSchema = z.number().int().positive();
+
 export async function getMaterialsInWarehouse(whId: number) {
     try {
-        const mats = await inventoryRepository.getMaterialsInWarehouse(whId);
+        const parsedWh = getMaterialsInWarehouseSchema.safeParse(whId);
+        if (!parsedWh.success) {
+            return { success: false, data: [] };
+        }
+
+        await requireWarehouseAccess(parsedWh.data);
+
+        const mats = await inventoryRepository.getMaterialsInWarehouse(parsedWh.data);
         return { success: true, data: mats };
     } catch (error: unknown) {
         actionLogger.error(
@@ -253,14 +267,7 @@ export async function createOutSap(payload: {
 export async function updateOutSapStatusToIntech(headerId: number | string) {
     try {
         await db.transaction().execute(async (trx) => {
-            // Set to intech
-            await trx
-                .updateTable('inventory.sap_out_header')
-                .set({ end_status: 'intech' })
-                .where('id', '=', String(headerId))
-                .execute();
-
-            // Get warehouse_id first
+            // Authorize warehouse access BEFORE mutating state
             const header = await trx
                 .selectFrom('inventory.sap_out_header')
                 .select(['warehouse_id'])
@@ -275,8 +282,8 @@ export async function updateOutSapStatusToIntech(headerId: number | string) {
             await requireWarehouseAccess(warehouseId);
             const createdBy = await getSessionNik();
 
-            // Call SP sp_sap_out for this header to reduce stock
-            await inventoryRepository.recordSapOut({
+            // Transition status to 'intech' and deduct stock atomically inside SP
+            await createInventoryRepository(trx).recordSapOut({
                 headerId: Number(headerId),
                 warehouseId: Number(warehouseId),
                 createdBy,
@@ -302,56 +309,6 @@ export async function updateOutSapStatusToIntech(headerId: number | string) {
         );
         return { success: false, error: error instanceof Error ? error.message : 'Unknown error' };
     }
-}
-
-/**
- * Resolve Lensa credentials for a warehouse: checks PIC 1 first, fallback to PIC 2.
- */
-export async function resolveWarehouseLensaCredentials(
-    whId: number
-): Promise<{ username: string; password: string; picNik: string } | null> {
-    const wh = await db
-        .selectFrom('inventory.mas_wh')
-        .select(['id', 'name', 'pic_1', 'pic_2'])
-        .where('id', '=', whId)
-        .executeTakeFirst();
-
-    if (!wh) return null;
-
-    for (const picNik of [wh.pic_1, wh.pic_2]) {
-        if (!picNik) continue;
-
-        const picUser = await db
-            .selectFrom('auth.user')
-            .select([
-                sql<string | null>`lensa_acount->>'username'`.as('lensa_username'),
-                sql<string | null>`lensa_acount->>'password'`.as('lensa_password'),
-            ])
-            .where('nik', '=', picNik)
-            .where(sql`lensa_acount->>'username'`, 'is not', null)
-            .where(sql`lensa_acount->>'password'`, 'is not', null)
-            .executeTakeFirst();
-
-        if (picUser?.lensa_username && picUser?.lensa_password) {
-            try {
-                const decrypted = decryptLensaPassword(picUser.lensa_password);
-                if (decrypted) {
-                    return {
-                        username: picUser.lensa_username,
-                        password: decrypted,
-                        picNik,
-                    };
-                }
-            } catch (err) {
-                actionLogger.warn(
-                    `[OutSap] Gagal mendekripsi password Lensa untuk PIC ${picNik}:`,
-                    { error: err instanceof Error ? err.message : String(err) }
-                );
-            }
-        }
-    }
-
-    return null;
 }
 
 export interface OutSapScrapedItem {

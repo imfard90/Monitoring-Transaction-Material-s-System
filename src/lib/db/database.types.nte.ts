@@ -234,18 +234,7 @@ export interface EtlStgScmtNteRaw {
     created_at: NteTimestamp;
 }
 
-export interface NteInventoryLogTransactionNte {
-    id: NteInt8;
-    id_transaksi: string;
-    serial_number: string;
-    type_transaksi: NteInventoryEnumTypeTransaksi;
-    asal: string | null;
-    tujuan: string | null;
-    create_at: NteTimestamp | null;
-    create_by: string | null;
-}
-
-// Module augmentation — adds nte_inventory tables to the generated DB interface
+// Module augmentation — adds active nte_inventory & etl SCMT tables to the generated DB interface
 declare module '@/lib/db/database.types' {
     interface DB {
         'nte_inventory.mas_item_nte': NteInventoryMasItemNte;
@@ -257,7 +246,6 @@ declare module '@/lib/db/database.types' {
         'nte_inventory.log_transaction_items': NteInventoryLogTransactionItems;
         'nte_inventory.sync_checkpoints': NteInventorySyncCheckpoints;
         'nte_inventory.scmt_sync_config': NteInventoryScmtSyncConfig;
-        'nte_inventory.log_transaction_nte': NteInventoryLogTransactionNte;
         'etl.stg_scmt_nte_raw': EtlStgScmtNteRaw;
     }
 }

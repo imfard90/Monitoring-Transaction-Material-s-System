@@ -11,6 +11,7 @@ import {
 } from '@/lib/policies';
 import { getInOutTagFilterOptions, getInOutTagsPaginated } from './_actions/tag-actions';
 import InOutTagClient from './_components/InOutTagClient';
+import { parsePaginationParams } from '@/lib/utils/pagination';
 
 export const metadata = {
     title: 'InOut Tag | MTMS',
@@ -46,8 +47,7 @@ export default async function InOutTagPage({
     const isScopeAll = resolveWarehouseScope(sessionUser).kind === 'all';
 
     const params = await searchParams;
-    const page = Math.max(1, parseInt(params.page ?? '1', 10));
-    const pageSize = Math.min(100, Math.max(10, parseInt(params.pageSize ?? '20', 10)));
+    const { page, pageSize } = parsePaginationParams(params.page, params.pageSize);
     const status = params.status ?? 'all';
     const warehouse = params.warehouse ?? 'all';
     const search = params.search ?? '';

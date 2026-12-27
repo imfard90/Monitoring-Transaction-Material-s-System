@@ -1,6 +1,5 @@
 import { format } from 'date-fns';
 import { actionLogger } from '@/lib/logger';
-import { isMasterWarehouse } from '@/lib/warehouse-helper';
 import { redis } from '../redis';
 import { isLensaAuthError } from './lensa-auth-guard';
 import {
@@ -97,11 +96,7 @@ function processOutItems(
             continue;
         }
 
-        const namaGudang = item.nama_gudang?.toString() || null;
-        if (!isMasterWarehouse(namaGudang)) {
-            filtered++;
-            continue;
-        }
+        const namaGudang = item.nama_gudang?.toString().trim() || null;
 
         if (seenIds.has(resId)) {
             filtered++;

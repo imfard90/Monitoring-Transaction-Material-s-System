@@ -183,7 +183,7 @@ const rekonLensaItemSchema = z.object({
     name_wh: z.string().trim().nullable(),
     designator_id: z.number().int().positive(),
     sap_out_item_id: z.string().trim().min(1),
-    qty: z.number().positive(),
+    qty: z.number().int().positive(),
     wo_type: z.string().trim().min(1),
     wo_number: z.string().trim().min(1),
     pemakaian_id: z.string().trim().min(1),
@@ -375,9 +375,6 @@ export async function submitRekonLensa(
                                 unit_price: 0,
                             })),
                         });
-
-                        // Flag: mark this WO as reconciled in wo_lensa_header via repository (dual-match)
-                        await repo.markWoLensaReconciled(pemakaianId, first.wo_number);
                     }
                 });
 

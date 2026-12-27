@@ -13,17 +13,20 @@ vi.mock('@/lib/db/db', () => ({
     },
 }));
 
+const mockGetLastSyncInfo = vi.fn().mockResolvedValue({
+    lastUpdatedAt: new Date('2026-11-14T10:00:00Z'),
+    totalRecords: 0,
+    lastJobStatus: 'COMPLETED',
+});
+
 vi.mock('@/lib/repositories/kpro.repository', () => ({
     kproRepository: {
-        getLastSyncInfo: vi.fn().mockResolvedValue({
-            lastUpdatedAt: new Date('2026-11-14T10:00:00Z'),
-            totalRecords: 16000,
-            lastJobStatus: 'COMPLETED',
-        }),
+        getLastSyncInfo: (...args: unknown[]) => mockGetLastSyncInfo(...args),
     },
 }));
 
 import { getKproRefList } from '@/app/(DashboardLayout)/reference/kpro-ref/_actions/kpro-ref-queries';
+import { fetchKproRefData } from '@/app/(DashboardLayout)/reference/kpro-ref/_lib/kpro-ref-data';
 
 describe('K-Pro Ref Queries', () => {
     beforeEach(() => {
@@ -91,6 +94,13 @@ describe('K-Pro Ref Queries', () => {
         const countQuery = mockPoolQuery.mock.calls[1][0] as string;
         expect(countQuery).toContain("k.district_tif = 'LAMONGAN'");
         expect(countQuery).toContain("k.statusdate >= NOW() - INTERVAL '90 days'");
+
+        // Verify data query limits rows inside CTE before evaluating EXISTS on rekon_used_header
+        const dataQuery = mockPoolQuery.mock.calls[2][0] as string;
+        expect(dataQuery).toContain('WITH paged AS (');
+        expect(dataQuery).toContain('EXISTS (');
+        expect(dataQuery).not.toContain('LEFT JOIN LATERAL');
+        expect(mockGetLastSyncInfo).toHaveBeenCalledWith({ includeTotal: false });
     });
 
     it('should apply datel_baru filter when specified', async () => {
@@ -120,6 +130,26 @@ describe('K-Pro Ref Queries', () => {
         expect(countQuery).toContain('k.wonum ILIKE');
         expect(countQuery).toContain('k.scorderno ILIKE');
         expect(countQuery).toContain('k.sto ILIKE');
+        expect(countQuery).toContain("COALESCE(k.wonum::text, '')");
         expect(countParams).toContain('%WO0101%');
+        expect(countParams).toHaveLength(1);
+    });
+
+    it('should sanitize non-finite page/pageSize and support direct SSR helper without redundant auth call', async () => {
+        mockPoolQuery.mockResolvedValueOnce({ rows: [] });
+        mockPoolQuery.mockResolvedValueOnce({ rows: [{ total: '0' }] });
+        mockPoolQuery.mockResolvedValueOnce({ rows: [] });
+
+        const data = await fetchKproRefData({
+            page: Number.NaN,
+            pageSize: Number.NaN,
+        });
+
+        expect(data.page).toBe(1);
+        expect(data.pageSize).toBe(20);
+        expect(mockGetSessionUser).not.toHaveBeenCalled();
+
+        const dataParams = mockPoolQuery.mock.calls[2][1] as unknown[];
+        expect(dataParams).toEqual([20, 0]);
     });
 });

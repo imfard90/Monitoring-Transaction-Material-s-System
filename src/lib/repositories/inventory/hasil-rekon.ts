@@ -9,6 +9,8 @@ import type { Kysely, Transaction } from 'kysely';
 import { sql } from 'kysely';
 import { getWibDayBounds } from '@/lib/date-wib';
 import type { DB } from '@/lib/db/database.types';
+import { parsePaginationParams } from '@/lib/utils/pagination';
+import { getWarehouseAliasDirectory } from '@/lib/warehouse-alias.server';
 import { expandWarehouseAliases } from '@/lib/warehouse-helper';
 import type { HasilRekonItem, HasilRekonPaginatedFilter } from './types';
 
@@ -141,121 +143,98 @@ export const createHasilRekonRepository = (dbClient: Kysely<DB> | Transaction<DB
     },
 
     /**
-     * Get paginated hasil rekon combining new and old transactions via SQL CTE
+     * Get paginated hasil rekon combining new and old transactions with per-branch predicate
+     * & Top-N pushdown so PostgreSQL avoids scanning 30k+ joined rows per page load.
      */
     getHasilRekonPaginated: async (options: HasilRekonPaginatedFilter) => {
-        const page = Math.max(1, options.page ?? 1);
-        const pageSize = Math.min(100, Math.max(10, options.pageSize ?? 20));
-        const offset = (page - 1) * pageSize;
+        const { page, pageSize, offset } = parsePaginationParams(options.page, options.pageSize);
+        const branchLimit = offset + pageSize;
 
-        const whereConditions: ReturnType<typeof sql>[] = [];
+        if (options.warehouseIds !== undefined && options.warehouseIds.length === 0) {
+            return {
+                items: [],
+                total: 0,
+                page,
+                pageSize,
+                totalPages: 0,
+            };
+        }
 
+        const branch1Conds: ReturnType<typeof sql>[] = [];
+        const branch2Conds: ReturnType<typeof sql>[] = [];
+
+        const needBranch1SapJoin = options.warehouseIds !== undefined;
         if (options.warehouseIds !== undefined) {
-            if (options.warehouseIds.length === 0) {
-                return {
-                    items: [],
-                    total: 0,
-                    page,
-                    pageSize,
-                    totalPages: 0,
-                };
-            }
-            whereConditions.push(sql`wh_id = ANY(${options.warehouseIds})`);
+            branch1Conds.push(sql`soh.warehouse_id = ANY(${options.warehouseIds}::int[])`);
+            branch2Conds.push(sql`soh.warehouse_id = ANY(${options.warehouseIds}::int[])`);
         }
 
         if (options.warehouse && options.warehouse !== 'all') {
-            const whList = expandWarehouseAliases(options.warehouse);
-            whereConditions.push(sql`warehouse_name = ANY(${whList})`);
+            const aliasDir = await getWarehouseAliasDirectory();
+            const whList = expandWarehouseAliases(options.warehouse, aliasDir.groups);
+            branch1Conds.push(sql`ruh.name_gudang = ANY(${whList}::text[])`);
+            branch2Conds.push(sql`tuh.name_wh = ANY(${whList}::text[])`);
         }
 
         if (options.type && options.type !== 'all') {
-            whereConditions.push(sql`type = ${options.type}`);
+            branch1Conds.push(sql`ruh.wo_type::text = ${options.type}`);
+            branch2Conds.push(sql`tuh.wo_type::text = ${options.type}`);
         }
 
         if (options.material && options.material !== 'all') {
-            whereConditions.push(sql`material_code = ${options.material}`);
+            branch1Conds.push(sql`m.code = ${options.material}`);
+            branch2Conds.push(sql`m.code = ${options.material}`);
         }
 
         if (options.startDate) {
             const bounds = getWibDayBounds(options.startDate);
             if (bounds) {
-                whereConditions.push(sql`created_at >= ${bounds.start}`);
+                branch1Conds.push(sql`ruh.create_at >= ${bounds.start}`);
+                branch2Conds.push(sql`tui.created_at >= ${bounds.start}`);
             }
         }
 
         if (options.endDate) {
             const bounds = getWibDayBounds(options.endDate);
             if (bounds) {
-                whereConditions.push(sql`created_at <= ${bounds.end}`);
+                branch1Conds.push(sql`ruh.create_at <= ${bounds.end}`);
+                branch2Conds.push(sql`tui.created_at <= ${bounds.end}`);
             }
         }
 
         if (options.search?.trim()) {
             const s = `%${options.search.trim()}%`;
-            whereConditions.push(sql`(
-                trx_id ILIKE ${s} OR
-                sap_number ILIKE ${s} OR
-                nik ILIKE ${s} OR
-                workorder ILIKE ${s}
+            branch1Conds.push(sql`(
+                ruh.id_trx ILIKE ${s} OR
+                rul.out_sap ILIKE ${s} OR
+                ruh.nik_teknisi ILIKE ${s} OR
+                ruh.wo_number ILIKE ${s}
+            )`);
+            branch2Conds.push(sql`(
+                tuh.id_trx ILIKE ${s} OR
+                soh.sap_number ILIKE ${s} OR
+                tuh.nik_teknisi ILIKE ${s} OR
+                tuh.wo_number ILIKE ${s}
             )`);
         }
 
-        const whereSql =
-            whereConditions.length > 0
-                ? sql`WHERE ${sql.join(whereConditions, sql` AND `)}`
-                : sql``;
+        const branch1WhereSql =
+            branch1Conds.length > 0 ? sql`WHERE ${sql.join(branch1Conds, sql` AND `)}` : sql``;
+        const branch2WhereSql =
+            branch2Conds.length > 0 ? sql`WHERE ${sql.join(branch2Conds, sql` AND `)}` : sql``;
 
-        const baseCte = sql`
-            WITH combined AS (
-                SELECT 
-                    ruh.id as header_id,
-                    rul.id as item_id,
-                    null::bigint as sap_out_id,
-                    null::bigint as designator_id,
-                    ruh.create_at as created_at,
-                    ruh.id_trx as trx_id,
-                    rul.out_sap as sap_number,
-                    ruh.name_gudang as warehouse_name,
-                    ruh.nik_teknisi as nik,
-                    ruh.wo_type::text as type,
-                    ruh.wo_number as workorder,
-                    m.code as material_code,
-                    m.description as material_name,
-                    rul.qty,
-                    true as is_new_rekon,
-                    soh.warehouse_id as wh_id
-                FROM inventory.rekon_used_header ruh
-                JOIN inventory.rekon_used_list rul ON rul.rekon_used_id = ruh.id
-                JOIN inventory.materials m ON m.code = TRIM(rul.designator_id)
-                LEFT JOIN inventory.sap_out_header soh ON soh.sap_number = TRIM(rul.out_sap)
-                UNION ALL
-                SELECT 
-                    tuh.id as header_id,
-                    tui.id as item_id,
-                    soh.id as sap_out_id,
-                    m.id as designator_id,
-                    tui.created_at as created_at,
-                    tuh.id_trx as trx_id,
-                    soh.sap_number,
-                    tuh.name_wh as warehouse_name,
-                    tuh.nik_teknisi as nik,
-                    tuh.wo_type::text as type,
-                    tuh.wo_number as workorder,
-                    m.code as material_code,
-                    m.description as material_name,
-                    tui.qty,
-                    false as is_new_rekon,
-                    soh.warehouse_id as wh_id
-                FROM inventory.transaction_used_header tuh
-                JOIN inventory.transaction_used_item tui ON tui.used_id = tuh.id
-                JOIN inventory.sap_out_header soh ON soh.id = tuh.sap_out_id
-                JOIN inventory.materials m ON m.id = tui.designator_id
-            )
-        `;
+        const branch1SapJoinSql = needBranch1SapJoin
+            ? sql`INNER JOIN inventory.sap_out_header soh ON soh.sap_number = TRIM(rul.out_sap)`
+            : sql``;
+        const needBranch1MaterialCountJoin = Boolean(
+            options.material && options.material !== 'all'
+        );
+        const branch1MaterialCountJoinSql = needBranch1MaterialCountJoin
+            ? sql`JOIN inventory.materials m ON m.code = TRIM(rul.designator_id)`
+            : sql``;
 
         const dataQuery = sql<Record<string, unknown>>`
-            ${baseCte}
-            SELECT 
+            SELECT
                 header_id,
                 item_id,
                 sap_out_id,
@@ -270,27 +249,89 @@ export const createHasilRekonRepository = (dbClient: Kysely<DB> | Transaction<DB
                 material_code,
                 material_name,
                 qty,
-                is_new_rekon as "isNewRekon",
-                COUNT(*) OVER()::text as "totalCount"
-            FROM combined
-            ${whereSql}
+                is_new_rekon as "isNewRekon"
+            FROM (
+                (
+                    SELECT
+                        ruh.id as header_id,
+                        rul.id as item_id,
+                        null::bigint as sap_out_id,
+                        null::bigint as designator_id,
+                        ruh.create_at as created_at,
+                        ruh.id_trx as trx_id,
+                        rul.out_sap as sap_number,
+                        ruh.name_gudang as warehouse_name,
+                        ruh.nik_teknisi as nik,
+                        ruh.wo_type::text as type,
+                        ruh.wo_number as workorder,
+                        m.code as material_code,
+                        m.description as material_name,
+                        rul.qty,
+                        true as is_new_rekon
+                    FROM inventory.rekon_used_header ruh
+                    JOIN inventory.rekon_used_list rul ON rul.rekon_used_id = ruh.id
+                    JOIN inventory.materials m ON m.code = TRIM(rul.designator_id)
+                    ${branch1SapJoinSql}
+                    ${branch1WhereSql}
+                    ORDER BY ruh.create_at DESC
+                    LIMIT ${branchLimit}
+                )
+                UNION ALL
+                (
+                    SELECT
+                        tuh.id as header_id,
+                        tui.id as item_id,
+                        soh.id as sap_out_id,
+                        m.id as designator_id,
+                        tui.created_at as created_at,
+                        tuh.id_trx as trx_id,
+                        soh.sap_number,
+                        tuh.name_wh as warehouse_name,
+                        tuh.nik_teknisi as nik,
+                        tuh.wo_type::text as type,
+                        tuh.wo_number as workorder,
+                        m.code as material_code,
+                        m.description as material_name,
+                        tui.qty,
+                        false as is_new_rekon
+                    FROM inventory.transaction_used_header tuh
+                    JOIN inventory.transaction_used_item tui ON tui.used_id = tuh.id
+                    JOIN inventory.sap_out_header soh ON soh.id = tuh.sap_out_id
+                    JOIN inventory.materials m ON m.id = tui.designator_id
+                    ${branch2WhereSql}
+                    ORDER BY tui.created_at DESC
+                    LIMIT ${branchLimit}
+                )
+            ) top_combined
             ORDER BY created_at DESC
             LIMIT ${pageSize} OFFSET ${offset}
         `;
-        const dataRes = await dataQuery.execute(dbClient);
 
-        let total = 0;
-        if (dataRes.rows.length > 0) {
-            total = Number(dataRes.rows[0].totalCount ?? 0);
-        } else if (offset > 0) {
-            const countQuery = sql<{ total: string }>`
-                ${baseCte}
-                SELECT count(*) as total FROM combined
-                ${whereSql}
-            `;
-            const countRes = await countQuery.execute(dbClient);
-            total = Number(countRes.rows[0]?.total ?? 0);
-        }
+        const countQuery = sql<{ total: string }>`
+            SELECT (
+                (
+                    SELECT COUNT(*)
+                    FROM inventory.rekon_used_header ruh
+                    JOIN inventory.rekon_used_list rul ON rul.rekon_used_id = ruh.id
+                    ${branch1MaterialCountJoinSql}
+                    ${branch1SapJoinSql}
+                    ${branch1WhereSql}
+                ) + (
+                    SELECT COUNT(*)
+                    FROM inventory.transaction_used_header tuh
+                    JOIN inventory.transaction_used_item tui ON tui.used_id = tuh.id
+                    JOIN inventory.sap_out_header soh ON soh.id = tuh.sap_out_id
+                    JOIN inventory.materials m ON m.id = tui.designator_id
+                    ${branch2WhereSql}
+                )
+            )::text as total
+        `;
+
+        const [dataRes, countRes] = await Promise.all([
+            dataQuery.execute(dbClient),
+            countQuery.execute(dbClient),
+        ]);
+        const total = Number(countRes.rows[0]?.total ?? 0);
 
         const items: HasilRekonItem[] = dataRes.rows.map((r) => ({
             header_id: Number(r.header_id),
@@ -330,13 +371,13 @@ export const createHasilRekonRepository = (dbClient: Kysely<DB> | Transaction<DB
         }
 
         const whFilterRekon =
-            warehouseIds !== undefined
-                ? sql`AND soh.warehouse_id = ANY(${warehouseIds as number[]}::int[])`
-                : sql``;
+            warehouseIds === undefined
+                ? sql``
+                : sql`AND soh.warehouse_id = ANY(${warehouseIds as number[]}::int[])`;
         const whFilterTuh =
-            warehouseIds !== undefined
-                ? sql`AND soh.warehouse_id = ANY(${warehouseIds as number[]}::int[])`
-                : sql``;
+            warehouseIds === undefined
+                ? sql``
+                : sql`AND soh.warehouse_id = ANY(${warehouseIds as number[]}::int[])`;
 
         const [whRes, typeRes, mats] = await Promise.all([
             sql<{ name: string | null }>`
@@ -345,10 +386,10 @@ export const createHasilRekonRepository = (dbClient: Kysely<DB> | Transaction<DB
                     SELECT NULLIF(TRIM(ruh.name_gudang), '') AS name
                     FROM inventory.rekon_used_header ruh
                     ${
-                        warehouseIds !== undefined
-                            ? sql`JOIN inventory.rekon_used_list rul ON rul.rekon_used_id = ruh.id
+                        warehouseIds === undefined
+                            ? sql``
+                            : sql`JOIN inventory.rekon_used_list rul ON rul.rekon_used_id = ruh.id
                                   JOIN inventory.sap_out_header soh ON soh.sap_number = TRIM(rul.out_sap)`
-                            : sql``
                     }
                     WHERE NULLIF(TRIM(ruh.name_gudang), '') IS NOT NULL
                     ${whFilterRekon}
@@ -367,10 +408,10 @@ export const createHasilRekonRepository = (dbClient: Kysely<DB> | Transaction<DB
                     SELECT NULLIF(TRIM(ruh.wo_type::text), '') AS wo_type
                     FROM inventory.rekon_used_header ruh
                     ${
-                        warehouseIds !== undefined
-                            ? sql`JOIN inventory.rekon_used_list rul ON rul.rekon_used_id = ruh.id
+                        warehouseIds === undefined
+                            ? sql``
+                            : sql`JOIN inventory.rekon_used_list rul ON rul.rekon_used_id = ruh.id
                                   JOIN inventory.sap_out_header soh ON soh.sap_number = TRIM(rul.out_sap)`
-                            : sql``
                     }
                     WHERE NULLIF(TRIM(ruh.wo_type::text), '') IS NOT NULL
                     ${whFilterRekon}

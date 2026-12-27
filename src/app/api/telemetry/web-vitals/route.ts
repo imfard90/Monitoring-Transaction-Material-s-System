@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { actionLogger } from '@/lib/logger';
-import { rateLimit } from '@/lib/rate-limit';
+import { rateLimit } from '@/lib/security/rate-limit';
 
 const MAX_PAYLOAD_BYTES = 4_096;
 const MAX_REPORTS_PER_MINUTE = 60;

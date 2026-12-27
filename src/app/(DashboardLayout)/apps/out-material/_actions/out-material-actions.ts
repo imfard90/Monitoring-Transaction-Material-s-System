@@ -6,6 +6,7 @@ import { getSessionUser } from '@/lib/auth-server';
 import { db } from '@/lib/db/db';
 import { actionLogger } from '@/lib/logger';
 import type { OutMaterialRow } from '@/lib/types/inventory';
+import { parsePaginationParams } from '@/lib/utils/pagination';
 
 const getOutMaterialsSchema = z.object({
     offsetMonths: z.number().int().min(0).default(0),
@@ -102,9 +103,7 @@ export interface GetOutMaterialsPaginatedOptions {
 export async function getOutMaterialsPaginated(options: GetOutMaterialsPaginatedOptions = {}) {
     try {
         const { isStaff, warehouseIds } = await getSessionUser();
-        const page = Math.max(1, options.page ?? 1);
-        const pageSize = Math.min(100, Math.max(10, options.pageSize ?? 20));
-        const offset = (page - 1) * pageSize;
+        const { page, pageSize, offset } = parsePaginationParams(options.page, options.pageSize);
 
         // Base query for counts by status
         let baseCountQuery = db.selectFrom('inventory.sap_out_header as h');
@@ -134,24 +133,6 @@ export async function getOutMaterialsPaginated(options: GetOutMaterialsPaginated
                 sql<boolean>`${sql.ref('h.warehouse_id')} = ANY(${warehouseIds as number[]}::int[])`
             );
         }
-
-        const countsRes = await baseCountQuery
-            .select([
-                sql<number>`count(*) filter (where h.end_status = 'wait_approve')`.as(
-                    'wait_approve'
-                ),
-                sql<number>`count(*) filter (where h.end_status = 'request')`.as('request'),
-                sql<number>`count(*) filter (where h.end_status = 'intech')`.as('intech'),
-                sql<number>`count(*) filter (where h.end_status = 'close')`.as('close'),
-            ])
-            .executeTakeFirst();
-
-        const counts = {
-            wait_approve: Number(countsRes?.wait_approve ?? 0),
-            request: Number(countsRes?.request ?? 0),
-            intech: Number(countsRes?.intech ?? 0),
-            close: Number(countsRes?.close ?? 0),
-        };
 
         if (options.status && options.status !== 'all') {
             listQuery = listQuery.where(sql<boolean>`h.end_status::text = ${options.status}`);
@@ -186,18 +167,34 @@ export async function getOutMaterialsPaginated(options: GetOutMaterialsPaginated
             );
         }
 
-        const countRes = await listQuery
-            .select((eb) => eb.fn.count('h.id').as('total'))
-            .executeTakeFirst();
-        const total = Number(countRes?.total ?? 0);
+        const [countsRes, countRes, rows] = await Promise.all([
+            baseCountQuery
+                .select([
+                    sql<number>`count(*) filter (where h.end_status = 'wait_approve')`.as(
+                        'wait_approve'
+                    ),
+                    sql<number>`count(*) filter (where h.end_status = 'request')`.as('request'),
+                    sql<number>`count(*) filter (where h.end_status = 'intech')`.as('intech'),
+                    sql<number>`count(*) filter (where h.end_status = 'close')`.as('close'),
+                ])
+                .executeTakeFirst(),
+            listQuery.select((eb) => eb.fn.count('h.id').as('total')).executeTakeFirst(),
+            listQuery
+                .selectAll('h')
+                .select(['t.name as nama_teknisi', 'wh.name as nama_gudang'])
+                .orderBy('h.request_time', 'desc')
+                .limit(pageSize)
+                .offset(offset)
+                .execute(),
+        ]);
 
-        const rows = await listQuery
-            .selectAll('h')
-            .select(['t.name as nama_teknisi', 'wh.name as nama_gudang'])
-            .orderBy('h.request_time', 'desc')
-            .limit(pageSize)
-            .offset(offset)
-            .execute();
+        const counts = {
+            wait_approve: Number(countsRes?.wait_approve ?? 0),
+            request: Number(countsRes?.request ?? 0),
+            intech: Number(countsRes?.intech ?? 0),
+            close: Number(countsRes?.close ?? 0),
+        };
+        const total = Number(countRes?.total ?? 0);
 
         return {
             success: true,
@@ -274,8 +271,14 @@ export async function getOutMaterialItems(headerId: number) {
     }
 
     try {
-        const items = await db
+        const { isStaff, warehouseIds } = await getSessionUser();
+        if (isStaff && warehouseIds.length === 0) {
+            return { success: false, data: [] };
+        }
+
+        let query = db
             .selectFrom('inventory.sap_out_items as i')
+            .innerJoin('inventory.sap_out_header as h', 'h.id', 'i.header_id')
             .leftJoin('inventory.materials as m', 'm.id', 'i.designator_id')
             .select([
                 'i.id',
@@ -284,8 +287,15 @@ export async function getOutMaterialItems(headerId: number) {
                 'm.code as designator_code',
                 'm.description as material_description',
             ])
-            .where('i.header_id', '=', String(headerId))
-            .execute();
+            .where('i.header_id', '=', String(parsed.data.headerId));
+
+        if (isStaff) {
+            query = query.where(
+                sql<boolean>`${sql.ref('h.warehouse_id')} = ANY(${warehouseIds as number[]}::int[])`
+            );
+        }
+
+        const items = await query.execute();
 
         return { success: true, data: items };
     } catch (error) {

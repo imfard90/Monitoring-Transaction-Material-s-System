@@ -13,7 +13,6 @@ export type {
     ScrapedOutLensaDetailResult,
 } from './out-lensa-commands';
 export {
-    internalTriggerScraping,
     scrapeReservationAction,
     scrapeSingleOutLensaDetail,
     triggerScraping,

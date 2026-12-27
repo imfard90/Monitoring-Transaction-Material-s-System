@@ -13,6 +13,37 @@ vi.mock('@/lib/auth-server', () => ({
     getSessionUser: () => mockGetSessionUser(),
 }));
 
+vi.mock('@/lib/warehouse-alias.server', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('@/lib/warehouse-alias.server')>();
+    return {
+        ...actual,
+        getWarehouseAliasDirectory: vi.fn().mockResolvedValue({
+            aliasNames: [
+                'SO Karangpilang',
+                'SO Karang Pilang',
+                'SO Gresik',
+                'SO Lamongan',
+                'SO Bojonegoro',
+                'SO Tuban',
+            ],
+            groups: [
+                ['SO Karangpilang', 'SO Karang Pilang'],
+                ['SO Gresik'],
+                ['SO Lamongan'],
+                ['SO Bojonegoro'],
+                ['SO Tuban'],
+            ],
+            canonicalByAliasKey: {
+                sokarangpilang: 'SO Karangpilang',
+                sogresik: 'SO Gresik',
+                solamongan: 'SO Lamongan',
+                sobojonegoro: 'SO Bojonegoro',
+                sotuban: 'SO Tuban',
+            },
+        }),
+    };
+});
+
 vi.mock('kysely', () => {
     const fakeSql = Object.assign(
         (strings: TemplateStringsArray, ...values: unknown[]) => ({

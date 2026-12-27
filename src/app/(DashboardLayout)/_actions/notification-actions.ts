@@ -7,6 +7,7 @@ import { db } from '@/lib/db/db';
 import { actionLogger } from '@/lib/logger';
 import { resolveWarehouseScope, warehouseScopeCacheKey } from '@/lib/policies';
 import { inventoryRepository } from '@/lib/repositories/inventory.repository';
+import { getWarehouseAliasDirectory } from '@/lib/warehouse-alias.server';
 import { expandWarehouseAliases } from '@/lib/warehouse-helper';
 
 export interface NotificationCategorySummary {
@@ -111,14 +112,18 @@ export async function getPendingNotifications(): Promise<{
             return { success: true, data: cached };
         }
 
-        // Determine warehouse names for Staff (uses cached inventoryRepository)
+        // Determine warehouse names for Staff (uses cached inventoryRepository & DB alias directory)
         let whNames: string[] = [];
         if (isStaff && warehouseIds && warehouseIds.length > 0) {
-            const whs = await inventoryRepository.getWarehouses(warehouseIds);
+            const [whs, aliasDir] = await Promise.all([
+                inventoryRepository.getWarehouses(warehouseIds),
+                getWarehouseAliasDirectory(),
+            ]);
             whNames = expandWarehouseAliases(
                 whs
                     .map((w) => w.name as string)
-                    .filter((name): name is string => typeof name === 'string' && name.length > 0)
+                    .filter((name): name is string => typeof name === 'string' && name.length > 0),
+                aliasDir.groups
             );
         }
 

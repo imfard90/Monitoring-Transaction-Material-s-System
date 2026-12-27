@@ -1,7 +1,6 @@
 import crypto from 'node:crypto';
 import { db } from '@/lib/db/db';
 import {
-    isBeforeCutoffOut,
     isWithinCutoffOut,
     scrapeLensaDetails,
     scrapeLensaHeaders,
@@ -12,8 +11,8 @@ import {
     type ScraperAction,
     scraperLogRepository,
 } from '@/lib/repositories/scraper-log.repository';
-import { findMatchingMasterWarehouse, isMasterWarehouse } from '@/lib/warehouse-helper';
-import { isWinSyncBridgeConfigured } from '@/lib/workers/win-sync-bridge-client';
+import { findMatchingMasterWarehouse } from '@/lib/warehouse-helper';
+import { checkWinSyncBridgeHealth } from '@/lib/workers/win-sync-bridge-client';
 import {
     executeWithLensaFallback,
     getActiveWarehousesWithLensaCandidates,
@@ -86,7 +85,13 @@ export async function executeOutLensaScraping(
             error?: string;
         }> = [];
 
-        const warehousePoolSize = isWinSyncBridgeConfigured() ? 2 : 5;
+        const hubHealth = await checkWinSyncBridgeHealth();
+        const warehousePoolSize = hubHealth.online ? 2 : 5;
+        const executionSourceLabel = hubHealth.online
+            ? 'windows-hub'
+            : hubHealth.configured
+              ? 'playwright-failback'
+              : 'playwright';
 
         // PHASE 1: SCRAPE HEADERS (Per Gudang via PIC 1 dengan Failback ke PIC 2)
         const headerResults = await asyncPool(warehousePoolSize, whTasks, async (task) => {
@@ -137,9 +142,7 @@ export async function executeOutLensaScraping(
         });
 
         const allNewHeaders = headerResults.flat();
-        const filteredHeaders = allNewHeaders.filter(
-            (h) => isMasterWarehouse(h.nama_gudang) && isWithinCutoffOut(h.tgl_entry)
-        );
+        const filteredHeaders = allNewHeaders.filter((h) => isWithinCutoffOut(h.tgl_entry));
         const uniqueHeadersMap = new Map();
         for (const h of filteredHeaders) {
             uniqueHeadersMap.set(h.reservation_id, h);
@@ -154,7 +157,13 @@ export async function executeOutLensaScraping(
                 deduplicatedHeaders,
                 action
             );
-            const { processedCount } = await lensaEltRepository.processOutLensaStaging(batchId);
+            const { processedCount, errorCount } =
+                await lensaEltRepository.processOutLensaStaging(batchId);
+            if (errorCount > 0) {
+                throw new Error(
+                    `SP ELT Out Lensa gagal memproses batch headers ${batchId} (errorCount=${errorCount})`
+                );
+            }
             totalInserted += processedCount;
             for (const h of deduplicatedHeaders) {
                 existingHeaderIds.push(h.reservation_id);
@@ -203,48 +212,52 @@ export async function executeOutLensaScraping(
                 })
             ).then((t) => t.filter((item): item is NonNullable<typeof item> => item !== null));
 
-            const detailResults = await asyncPool(warehousePoolSize, userDetailTasks, async (task) => {
-                const { candidates, headers, gudang } = task;
-                try {
-                    const details = await executeWithLensaFallback(
-                        candidates,
-                        async (creds) => {
-                            const d = await scrapeLensaDetails(
-                                headers,
-                                creds.username,
-                                creds.password,
-                                5
-                            );
-                            accountResults.push({
-                                username: creds.username,
-                                phase: 'details',
-                                gudang,
-                                status: d.length > 0 ? 'success' : 'no_data',
-                                count: d.length,
-                            });
-                            return d;
-                        },
-                        `Out-Lensa-Detail[${gudang}]`
-                    );
-                    return details;
-                } catch (e: unknown) {
-                    const msg = e instanceof Error ? e.message : String(e);
-                    const isLoginErr = isLoginFailureMessage(msg);
-                    accountResults.push({
-                        username: candidates[0]?.username || 'UNKNOWN',
-                        phase: 'details',
-                        gudang,
-                        status: isLoginErr ? 'login_fail' : 'scrape_fail',
-                        count: 0,
-                        error: msg,
-                    });
-                    actionLogger.error(
-                        `Failed to scrape details for gudang ${gudang}:`,
-                        e instanceof Error ? e : new Error(msg)
-                    );
-                    return [];
+            const detailResults = await asyncPool(
+                warehousePoolSize,
+                userDetailTasks,
+                async (task) => {
+                    const { candidates, headers, gudang } = task;
+                    try {
+                        const details = await executeWithLensaFallback(
+                            candidates,
+                            async (creds) => {
+                                const d = await scrapeLensaDetails(
+                                    headers,
+                                    creds.username,
+                                    creds.password,
+                                    5
+                                );
+                                accountResults.push({
+                                    username: creds.username,
+                                    phase: 'details',
+                                    gudang,
+                                    status: d.length > 0 ? 'success' : 'no_data',
+                                    count: d.length,
+                                });
+                                return d;
+                            },
+                            `Out-Lensa-Detail[${gudang}]`
+                        );
+                        return details;
+                    } catch (e: unknown) {
+                        const msg = e instanceof Error ? e.message : String(e);
+                        const isLoginErr = isLoginFailureMessage(msg);
+                        accountResults.push({
+                            username: candidates[0]?.username || 'UNKNOWN',
+                            phase: 'details',
+                            gudang,
+                            status: isLoginErr ? 'login_fail' : 'scrape_fail',
+                            count: 0,
+                            error: msg,
+                        });
+                        actionLogger.error(
+                            `Failed to scrape details for gudang ${gudang}:`,
+                            e instanceof Error ? e : new Error(msg)
+                        );
+                        return [];
+                    }
                 }
-            });
+            );
 
             const allDetails = detailResults.flat();
 
@@ -267,7 +280,13 @@ export async function executeOutLensaScraping(
                         detailPayload,
                         action
                     );
-                    await lensaEltRepository.processOutLensaStaging(detailBatchId);
+                    const { errorCount: detailErrorCount } =
+                        await lensaEltRepository.processOutLensaStaging(detailBatchId);
+                    if (detailErrorCount > 0) {
+                        throw new Error(
+                            `SP ELT Out Lensa gagal memproses batch detail ${detailBatchId} (errorCount=${detailErrorCount})`
+                        );
+                    }
                 }
             }
         }
@@ -292,8 +311,8 @@ export async function executeOutLensaScraping(
 
         const resumeResult =
             totalInserted > 0
-                ? `Sukses ${totalInserted} data baru (${akunLabel})`
-                : `Selesai: Tidak ada data baru (${akunLabel})`;
+                ? `Sukses ${totalInserted} data baru (${akunLabel}, ${executionSourceLabel})`
+                : `Selesai: Tidak ada data baru (${akunLabel}, ${executionSourceLabel})`;
 
         await scraperLogRepository
             .insertLog({

@@ -285,49 +285,32 @@ export const createStoredProcedureRepository = (dbClient: Kysely<DB> | Transacti
         )`.execute(dbClient),
 
     /**
-     * Generate deterministic 4-digit sequence for Intech rekon (trx_used_seq)
+     * Generate overflow-safe 4+ digit sequence for Intech rekon (trx_used_seq)
      */
     generateTrxUsedSeq: async (): Promise<string> => {
         const res = await sql<{ seq: string }>`
-            SELECT to_char(nextval('inventory.trx_used_seq'), 'FM0000') as seq
+            SELECT lpad(nextval('inventory.trx_used_seq')::text, 4, '0') as seq
         `.execute(dbClient);
         return res.rows[0]?.seq ?? '0001';
     },
 
     /**
-     * Generate deterministic 4-digit sequence for Lensa rekon (trx_used_lensa_seq)
+     * Generate overflow-safe 4+ digit sequence for Lensa rekon (trx_used_lensa_seq)
      */
     generateTrxUsedLensaSeq: async (): Promise<string> => {
         const res = await sql<{ seq: string }>`
-            SELECT to_char(nextval('inventory.trx_used_lensa_seq'), 'FM0000') as seq
+            SELECT lpad(nextval('inventory.trx_used_lensa_seq')::text, 4, '0') as seq
         `.execute(dbClient);
         return res.rows[0]?.seq ?? '0001';
     },
 
     /**
-     * Flag WO Lensa as reconciled (matches strictly on pemakaian_id and wo_number)
+     * Delete an unreconciled REJECTED WO Lensa header and its child items atomically via SP.
      */
-    markWoLensaReconciled: async (pemakaianId: string, woNumber?: string): Promise<void> => {
-        const cleanPemakaianId = pemakaianId.trim();
-        const cleanWoNumber = woNumber?.trim();
-        let query = dbClient.updateTable('inventory.wo_lensa_header').set({ rekon_check: true });
-        const pemakaianExpr = /^\d+$/.test(cleanPemakaianId)
-            ? sql<boolean>`pemakaian_id = ${cleanPemakaianId}::bigint`
-            : sql<boolean>`CAST(pemakaian_id AS VARCHAR) = ${cleanPemakaianId}`;
-
-        if (cleanPemakaianId && cleanWoNumber) {
-            query = query.where((eb) =>
-                eb.and([pemakaianExpr, eb('wo_number', '=', cleanWoNumber)])
-            );
-        } else if (cleanPemakaianId) {
-            query = query.where(pemakaianExpr);
-        } else if (cleanWoNumber) {
-            query = query.where('wo_number', '=', cleanWoNumber);
-        } else {
-            return;
-        }
-
-        await query.execute();
+    deleteRejectedWoLensa: async (headerId: number | string): Promise<void> => {
+        await sql`CALL inventory.sp_delete_rejected_wo_lensa(${Number(headerId)}::bigint)`.execute(
+            dbClient
+        );
     },
 
     /**

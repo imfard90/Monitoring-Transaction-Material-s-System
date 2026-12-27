@@ -19,9 +19,9 @@ export type { ScrapedWODetailMaterial, ScrapedWODetailResult };
 
 /**
  * Trigger internal scraping WO Lensa.
- * Delegated to executeWOLensaScraping in @/lib/services/lensa-wo-service.
+ * Kept internal to this module so unauthenticated clients cannot invoke it directly.
  */
-export async function internalTriggerWOScraping(
+async function internalTriggerWOScraping(
     perpage?: number,
     fullLoop: boolean = false,
     action: ScraperAction = 'system'

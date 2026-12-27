@@ -1,5 +1,6 @@
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
+import { cache } from 'react';
 import { auth } from '@/lib/auth';
 import { sessionMetaLru } from '@/lib/cache/lru-cache';
 import { db } from '@/lib/db/db';
@@ -109,7 +110,11 @@ export async function invalidateUserSessionMetaCache(nik: string): Promise<void>
  * Fallback aman (fail-closed) jika scope belum terdaftar.
  * Akan melempar Error 'Unauthorized' jika sesi tidak valid.
  */
-export async function getSessionUser(): Promise<SessionUser> {
+/**
+ * Resolves full authenticated user context once per React Server Component request
+ * via `React.cache`, while running fresh on standalone Server Actions & Route Handlers.
+ */
+const resolveSessionUserUncached = async (): Promise<SessionUser> => {
     try {
         const reqHeaders = await headers();
         const session = await auth.api.getSession({
@@ -287,6 +292,19 @@ export async function getSessionUser(): Promise<SessionUser> {
         authLogger.error('getSessionUser Error', e instanceof Error ? e : new Error(String(e)));
         throw errors.auth();
     }
+};
+
+const getSessionUserForRequest = cache(resolveSessionUserUncached);
+
+/**
+ * Helper untuk mengambil data user lengkap dari session (nik, role, permissions, warehouseIds).
+ * Prioritas 1: SuperUser dari .env (validasi ganda email + nik).
+ * Prioritas 2: auth.user_scopes + auth.role_permissions (RBAC + SBAC).
+ * Fallback aman (fail-closed) jika scope belum terdaftar.
+ * Akan melempar Error 'Unauthorized' jika sesi tidak valid.
+ */
+export async function getSessionUser(): Promise<SessionUser> {
+    return getSessionUserForRequest();
 }
 
 /**

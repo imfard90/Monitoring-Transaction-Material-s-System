@@ -3,7 +3,8 @@
 import { format } from 'date-fns';
 import { RefreshCw } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useCallback, useMemo, useState, useTransition } from 'react';
+import { useCallback, useEffect, useMemo, useState, useTransition } from 'react';
+import { useDebouncedCallback } from '@/hooks/use-debounce';
 import { DataTable } from '@/app/components/shared/DataTable';
 import { DataTablePagination } from '@/app/components/shared/DataTablePagination';
 import { Badge } from '@/components/ui/badge';
@@ -62,6 +63,14 @@ export default function KproRefClient({
     const [searchVal, setSearchVal] = useState(currentSearch);
     const [selectedDatel, setSelectedDatel] = useState(currentDatel);
 
+    useEffect(() => {
+        setSearchVal(currentSearch);
+    }, [currentSearch]);
+
+    useEffect(() => {
+        setSelectedDatel(currentDatel);
+    }, [currentDatel]);
+
     // Update parameter pencarian di URL secara halus
     const updateUrlParams = useCallback(
         (newParams: { datel?: string; search?: string; page?: number; pageSize?: number }) => {
@@ -98,14 +107,26 @@ export default function KproRefClient({
         [router, searchParams]
     );
 
+    const debouncedApplySearch = useDebouncedCallback((query: string) => {
+        updateUrlParams({ search: query, page: 1 });
+    }, 350);
+
     const handleDatelChange = (val: string) => {
+        debouncedApplySearch.cancel();
         setSelectedDatel(val);
-        updateUrlParams({ datel: val, page: 1 });
+        updateUrlParams({ datel: val, search: searchVal, page: 1 });
     };
 
     const handleSearchChange = (query: string) => {
         setSearchVal(query);
-        updateUrlParams({ search: query, page: 1 });
+        if (!query.trim()) {
+            debouncedApplySearch.cancel();
+            if (currentSearch.trim()) {
+                updateUrlParams({ search: '', page: 1 });
+            }
+            return;
+        }
+        debouncedApplySearch(query);
     };
 
     // Definisi Kolom Tabel mengikuti font styling WO / Out Lensa Ref

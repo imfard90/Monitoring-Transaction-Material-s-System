@@ -3,7 +3,7 @@
 import { headers } from 'next/headers';
 import { db } from '@/lib/db/db';
 import { actionLogger } from '@/lib/logger';
-import { rateLimit } from '@/lib/rate-limit';
+import { rateLimit } from '@/lib/security/rate-limit';
 import { verifyTurnstileToken } from '@/lib/security/turnstile';
 
 export async function checkEmployeeNik(nik: string, turnstileToken: string) {
@@ -19,7 +19,7 @@ export async function checkEmployeeNik(nik: string, turnstileToken: string) {
         reqHeaders.get('x-forwarded-for')?.split(',')[0]?.trim() ||
         '127.0.0.1';
 
-    const rate = await rateLimit(`check_nik:${clientIp}`, 15, 60);
+    const rate = await rateLimit(`check_nik:${clientIp}`, 15, 60, { failClosed: true });
     if (!rate.success) {
         return {
             success: false,

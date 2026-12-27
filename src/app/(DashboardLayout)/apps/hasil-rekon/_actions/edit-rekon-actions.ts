@@ -98,8 +98,8 @@ const submitEditRekonSchema = z.object({
             item_id: z.string().regex(/^\d+$/).optional(),
             designator_id: z.number().int().positive(),
             sap_out_item_id: z.string().regex(/^\d+$/),
-            new_qty: z.number().nonnegative(),
-            old_qty: z.number().nonnegative(),
+            new_qty: z.number().int().nonnegative(),
+            old_qty: z.number().int().nonnegative(),
         })
     ),
 });

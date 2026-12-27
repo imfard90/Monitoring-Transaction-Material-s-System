@@ -186,4 +186,59 @@ describe('kpro-win-bridge', () => {
         expect(res).toBeNull();
         expect(mockCreateImportJob).not.toHaveBeenCalled();
     });
+
+    it('returns null and marks job FAILED if ETL staging/SP fails mid-loop so kpro-service fails back instead of falsely succeeding', async () => {
+        const fetchMock = vi
+            .fn()
+            .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true }), { status: 200 }))
+            .mockResolvedValueOnce(
+                new Response(
+                    JSON.stringify({
+                        ok: true,
+                        schemaVersion: 1,
+                        jobId: 'kpro-etl-fail',
+                        worker: 'kpro',
+                        task: 'sync',
+                        failbackRecommended: false,
+                        metrics: {
+                            itemsExtracted: 1,
+                            pagesFetched: 1,
+                            bytesDownloaded: 1024,
+                            durationMs: 300,
+                            concurrencyInitial: 2,
+                            concurrencyPeak: 2,
+                            concurrencyFinal: 2,
+                            peakRssMb: 20,
+                            errorsNonFatal: 0,
+                        },
+                        data: {
+                            targets: [
+                                {
+                                    witel: 'SURAMADU',
+                                    psbType: 'CREATE',
+                                    fileName: 'kpro_SURAMADU_CREATE.html',
+                                    fileSize: 1024,
+                                    totalRows: 1,
+                                    headers: ['WONUM', 'STATUS'],
+                                    rawRecords: [{ WONUM: 'WO1', STATUS: 'COMPWORK' }],
+                                },
+                            ],
+                        },
+                    }),
+                    { status: 200 }
+                )
+            );
+        vi.stubGlobal('fetch', fetchMock);
+        mockCallSp.mockResolvedValueOnce({ totalStaging: 1, compworkUpserted: 0, errorCount: 1 });
+
+        const res = await tryExecuteKproSyncViaWindows({
+            witels: ['SURAMADU'],
+            psbTypes: ['CREATE'],
+            startStr: '2026-12-10',
+            endStr: '2026-12-12',
+        });
+
+        expect(res).toBeNull();
+        expect(mockUpdateImportJob).toHaveBeenCalledWith(99, 'FAILED', { errorRows: 1 });
+    });
 });

@@ -1,42 +1,8 @@
 /**
- * Warehouse helper utilities for normalization, alias expansion, and fuzzy matching.
- * Specifically resolves naming variations between external Lensa systems ("SO Karang Pilang")
- * and MTMS internal master data ("SO Karangpilang").
+ * Warehouse string normalization and matching helpers.
+ * Database alias lookup lives in `inventory.warehouse_alias` (`warehouse-alias.server.ts`),
+ * without hardcoded TypeScript warehouse dictionaries (AGENTS.md §1.9).
  */
-
-export const CANONICAL_KARANGPILANG = 'SO Karangpilang';
-export const ALIAS_KARANG_PILANG = 'SO Karang Pilang';
-
-/**
- * Known canonical and alias master warehouse names in MTMS (inventory.mas_wh).
- * Used to filter out non-master warehouses (e.g. SO Lakarsantri) before inserting to DB or UI.
- */
-export const KNOWN_MASTER_WAREHOUSE_NAMES = [
-    'SO Karangpilang',
-    'SO Karang Pilang',
-    'SO Gresik',
-    'SO Lamongan',
-    'SO Bojonegoro',
-    'SO Tuban',
-    'Sby Kebalen',
-    'Vendors',
-] as const;
-
-/**
- * Checks whether a given warehouse name matches any of the canonical master warehouses in MTMS.
- * Can take an optional list of master warehouses, or compare against known master warehouse names.
- */
-export function isMasterWarehouse(
-    name: string | null | undefined,
-    masterWarehouses?: Array<{ name: string | null }>
-): boolean {
-    if (!name) return false;
-    if (masterWarehouses && masterWarehouses.length > 0) {
-        return !!findMatchingMasterWarehouse(name, masterWarehouses);
-    }
-    const key = normalizeWarehouseKey(name);
-    return KNOWN_MASTER_WAREHOUSE_NAMES.some((km) => normalizeWarehouseKey(km) === key);
-}
 
 /**
  * Normalizes a warehouse string for comparison:
@@ -48,21 +14,38 @@ export function normalizeWarehouseKey(name: string | null | undefined): string {
 }
 
 /**
- * Returns the canonical system warehouse name for a given warehouse name or alias.
- * Maps known scraper variations (e.g. "SO Karang Pilang") to the master name ("SO Karangpilang").
+ * Checks whether a given warehouse name matches any master warehouse in a DB-provided list.
  */
-export function toCanonicalWarehouseName(name: string | null | undefined): string {
+export function isMasterWarehouse(
+    name: string | null | undefined,
+    masterWarehouses?: Array<{ name: string | null }>
+): boolean {
+    if (!name || !masterWarehouses || masterWarehouses.length === 0) return false;
+    return Boolean(findMatchingMasterWarehouse(name, masterWarehouses));
+}
+
+/**
+ * Returns the canonical warehouse name by matching against an optional DB list of
+ * master warehouses, or trims the input string when no lookup list is provided.
+ */
+export function toCanonicalWarehouseName(
+    name: string | null | undefined,
+    masterWarehouses?: Array<{ name: string | null }>
+): string {
     if (!name) return '';
-    const key = normalizeWarehouseKey(name);
-    if (key === normalizeWarehouseKey(CANONICAL_KARANGPILANG)) {
-        return CANONICAL_KARANGPILANG;
+    const trimmed = name.trim();
+    if (!trimmed) return '';
+    if (masterWarehouses && masterWarehouses.length > 0) {
+        const matched = findMatchingMasterWarehouse(trimmed, masterWarehouses);
+        if (matched?.name) return matched.name.trim();
     }
-    return name.trim();
+    return trimmed;
 }
 
 /**
  * Checks whether two warehouse names refer to the same warehouse.
- * Handles space variations (e.g. "SO Karang Pilang" vs "SO Karangpilang") and case insensitivity.
+ * Handles whitespace variations (e.g. "SO Karang Pilang" vs "SO Karangpilang")
+ * and case insensitivity.
  */
 export function isSameWarehouse(
     nameA: string | null | undefined,
@@ -73,14 +56,12 @@ export function isSameWarehouse(
 }
 
 /**
- * Expands a warehouse name or list of warehouse names to include all known alias variations.
- * E.g. 'SO Karangpilang' -> ['SO Karangpilang', 'SO Karang Pilang']
- * E.g. 'SO Karang Pilang' -> ['SO Karang Pilang', 'SO Karangpilang']
- * E.g. ['SO Gresik', 'SO Karangpilang'] -> ['SO Gresik', 'SO Karangpilang', 'SO Karang Pilang']
- * Useful for SQL WHERE ... IN clauses so queries match regardless of scraper spacing.
+ * Expands warehouse names against an explicit list of alias groups (typically fetched from DB),
+ * or returns unique trimmed names if no alias groups are supplied.
  */
 export function expandWarehouseAliases(
-    warehouseNames: string | string[] | null | undefined
+    warehouseNames: string | string[] | null | undefined,
+    aliasGroups?: string[][]
 ): string[] {
     if (!warehouseNames) return [];
     const inputs = Array.isArray(warehouseNames) ? warehouseNames : [warehouseNames];
@@ -89,12 +70,19 @@ export function expandWarehouseAliases(
     for (const name of inputs) {
         if (!name || name === 'all') continue;
         const trimmed = name.trim();
+        if (!trimmed) continue;
         result.add(trimmed);
 
-        const key = normalizeWarehouseKey(trimmed);
-        if (key === normalizeWarehouseKey(CANONICAL_KARANGPILANG)) {
-            result.add(CANONICAL_KARANGPILANG);
-            result.add(ALIAS_KARANG_PILANG);
+        if (aliasGroups && aliasGroups.length > 0) {
+            const key = normalizeWarehouseKey(trimmed);
+            for (const group of aliasGroups) {
+                if (group.some((alias) => normalizeWarehouseKey(alias) === key)) {
+                    for (const alias of group) {
+                        const cleanAlias = alias.trim();
+                        if (cleanAlias) result.add(cleanAlias);
+                    }
+                }
+            }
         }
     }
 

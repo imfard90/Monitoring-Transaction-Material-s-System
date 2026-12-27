@@ -23,7 +23,7 @@ import {
 } from '@/lib/lensa-scraper/lensa-scraper';
 import { actionLogger } from '@/lib/logger';
 import { redis } from '@/lib/redis';
-import { isWinSyncBridgeConfigured } from '@/lib/workers/win-sync-bridge-client';
+import { checkWinSyncBridgeHealth } from '@/lib/workers/win-sync-bridge-client';
 import {
     getWarehouseLensaCandidates,
     type LensaCredentialCandidate,
@@ -547,12 +547,15 @@ export async function bulkScrapeStockTeknisi(
         wp.onChunkComplete = reportProgress;
     }
 
+    const hubHealth = await checkWinSyncBridgeHealth();
+    const hubOnline = hubHealth.online;
+
     actionLogger.info(
-        `[BulkScrape] Meluncurkan ${workerParams.length} instance gudang (${isWinSyncBridgeConfigured() ? 'pool=2 Windows Hub' : 'paralel Playwright'}, total target seluruh teknisi: ${grandTotal})...`
+        `[BulkScrape] Meluncurkan ${workerParams.length} instance gudang (${hubOnline ? 'pool=2 Windows Hub' : hubHealth.configured ? 'paralel Playwright (Hub offline failback)' : 'paralel Playwright'}, total target seluruh teknisi: ${grandTotal})...`
     );
 
-    // 3. Jalankan seluruh gudang (dibatasi 2 paralel saat Windows Hub aktif agar tidak membanjiri TCP Lensa)
-    const warehouseExecutionResults = isWinSyncBridgeConfigured()
+    // 3. Jalankan seluruh gudang (dibatasi 2 paralel saat Windows Hub online agar tidak membanjiri TCP Lensa)
+    const warehouseExecutionResults = hubOnline
         ? await asyncPool(2, workerParams, (param) => scrapeWarehouseWorker(param))
         : await Promise.all(workerParams.map((param) => scrapeWarehouseWorker(param)));
 

@@ -19,7 +19,6 @@ import {
     type ScraperAction,
     scraperLogRepository,
 } from '@/lib/repositories/scraper-log.repository';
-import { isMasterWarehouse } from '@/lib/warehouse-helper';
 import {
     executeWithLensaFallback,
     getActiveWarehousesWithLensaCandidates,
@@ -156,9 +155,7 @@ export async function executeNightlyWOLensaScrapingByNik(
         }
 
         const allNewHeaders = headerResults.flat();
-        const filteredHeaders = allNewHeaders.filter(
-            (h) => !isRejectedWONumber(h.wo_number) && isMasterWarehouse(h.nama_gudang)
-        );
+        const filteredHeaders = allNewHeaders.filter((h) => !isRejectedWONumber(h.wo_number));
 
         const uniqueHeadersMap = new Map<string, (typeof filteredHeaders)[number]>();
         for (const h of filteredHeaders) {
@@ -175,7 +172,13 @@ export async function executeNightlyWOLensaScrapingByNik(
                 deduplicatedHeaders,
                 action
             );
-            const { processedCount } = await lensaEltRepository.processWOLensaStaging(batchId);
+            const { processedCount, errorCount } =
+                await lensaEltRepository.processWOLensaStaging(batchId);
+            if (errorCount > 0) {
+                throw new Error(
+                    `SP ELT Nightly WO Lensa gagal memproses batch ${batchId} (errorCount=${errorCount})`
+                );
+            }
             totalInserted += processedCount;
         }
 

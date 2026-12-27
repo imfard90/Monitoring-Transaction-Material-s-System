@@ -195,4 +195,51 @@ describe('win-sync-bridge-client', () => {
         ).rejects.toThrowError(WinSyncBridgeError);
         expect(fallbackFn).not.toHaveBeenCalled();
     });
+
+    it('marks HTTP 401/403 from Windows Hub with explicit AUTH_REJECTED diagnostic', async () => {
+        vi.stubGlobal(
+            'fetch',
+            vi.fn().mockResolvedValue(new Response('Unauthorized', { status: 401 }))
+        );
+        const health = await checkWinSyncBridgeHealth();
+        expect(health.configured).toBe(true);
+        expect(health.online).toBe(false);
+        expect(health.error).toContain('AUTH_REJECTED: HTTP 401');
+    });
+
+    it('gives HTTP fetch client +15s grace buffer above worker timeoutSecs', async () => {
+        vi.useFakeTimers();
+        try {
+            let capturedSignal: AbortSignal | undefined;
+            const fetchMock = vi.fn().mockImplementation((_url: string, init?: RequestInit) => {
+                capturedSignal = init?.signal ?? undefined;
+                return new Promise<Response>((_resolve, reject) => {
+                    capturedSignal?.addEventListener('abort', () => {
+                        reject(new Error('Aborted'));
+                    });
+                });
+            });
+            vi.stubGlobal('fetch', fetchMock);
+
+            const jobPromise = dispatchWinSyncJob({
+                worker: 'lensa',
+                task: 'out',
+                payload: {},
+                timeoutMs: 20_000,
+            });
+            const caught = jobPromise.catch((e) => e);
+
+            // At 25s (past worker 20s timeoutSecs, before 20s + 15s grace buffer), HTTP client must still wait
+            await vi.advanceTimersByTimeAsync(25_000);
+            expect(capturedSignal?.aborted).toBe(false);
+
+            // Past 35s grace deadline, HTTP client aborts cleanly
+            await vi.advanceTimersByTimeAsync(11_000);
+            expect(capturedSignal?.aborted).toBe(true);
+            const err = await caught;
+            expect(err).toBeInstanceOf(WinSyncBridgeError);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
 });

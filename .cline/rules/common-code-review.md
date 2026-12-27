@@ -87,7 +87,8 @@ In MTMS with Cline, code reviews are conducted using:
 - XSS vulnerabilities (unescaped user input)
 - Path traversal (unsanitized file paths)
 - CSRF protection missing
-- Authentication bypasses
+- Authentication bypasses, fail-open rate limits (`failClosed: true` on auth), or unauthenticated `'use server'` exports
+- State mutation before ownership verification, or unpinned `SECURITY DEFINER search_path`
 
 ### Code Quality
 
@@ -96,14 +97,16 @@ In MTMS with Cline, code reviews are conducted using:
 - Deep nesting (>4 levels) - use early returns
 - Missing error handling - handle explicitly
 - Mutation patterns - prefer immutable operations
+- `NaN`-prone `parseInt` pagination - enforce `parsePaginationParams`
 - Missing tests - add test coverage
 
 ### Performance
 
 - N+1 queries - use JOINs or batching
 - Missing pagination - add LIMIT to queries
-- Unbounded queries - add constraints
-- Missing caching - cache expensive operations
+- Full `UNION ALL` scans before `LIMIT` - push predicates & Top-N per branch
+- Sequential independent `await` DB roundtrips - run via `Promise.all`
+- SSR session deduplication via `React.cache()` and FK/functional indexes
 
 ## Approval Criteria
 

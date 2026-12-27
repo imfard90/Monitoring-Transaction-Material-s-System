@@ -2,6 +2,7 @@ import BreadcrumbComp from '@/app/(DashboardLayout)/layout/shared/breadcrumb/Bre
 import { getPageSessionUser } from '@/lib/auth-server';
 import { getOutLensaRefList } from './_actions/out-lensa-queries';
 import OutLensaRefClient from './_components/OutLensaRefClient';
+import { parsePaginationParams } from '@/lib/utils/pagination';
 
 export const dynamic = 'force-dynamic';
 export const metadata = {
@@ -37,8 +38,7 @@ export default async function OutLensaRefPage({
     const { isStaff } = await getPageSessionUser();
 
     const params = await searchParams;
-    const page = Math.max(1, parseInt(params.page ?? '1', 10));
-    const pageSize = Math.min(100, Math.max(10, parseInt(params.pageSize ?? '20', 10)));
+    const { page, pageSize } = parsePaginationParams(params.page, params.pageSize ?? '20');
     const warehouse = params.warehouse ?? 'all';
     const search = params.search ?? '';
 

@@ -164,6 +164,11 @@ export async function triggerManualStockScraping(
  */
 export async function checkBulkScrapingStatus(jobId: string): Promise<BulkScrapeJobStatus> {
     try {
+        const user = await getSessionUser();
+        if (!user || user.isStaff) {
+            return { status: 'error', error: 'Akses ditolak' };
+        }
+
         const data = await redis.get(`job:${jobId}`);
         if (!data) return { status: 'not_found' };
         return JSON.parse(data) as BulkScrapeJobStatus;

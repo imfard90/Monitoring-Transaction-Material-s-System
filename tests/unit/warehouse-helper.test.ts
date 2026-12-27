@@ -1,15 +1,45 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+const mockPoolQuery = vi.fn();
+
+vi.mock('@/lib/db/db', () => ({
+    pool: {
+        query: (...args: unknown[]) => mockPoolQuery(...args),
+    },
+    db: {},
+}));
+
+import { masterDataLru } from '@/lib/cache/lru-cache';
 import {
-    ALIAS_KARANG_PILANG,
-    CANONICAL_KARANGPILANG,
+    canonicalizeWarehouseWithDirectory,
+    expandWarehouseAliasesFromDb,
+    getMasterWarehouseAliasNames,
+    getWarehouseAliasDirectory,
+} from '@/lib/warehouse-alias.server';
+import {
     expandWarehouseAliases,
     findMatchingMasterWarehouse,
+    isMasterWarehouse,
     isSameWarehouse,
     normalizeWarehouseKey,
     toCanonicalWarehouseName,
 } from '@/lib/warehouse-helper';
 
 describe('warehouse-helper', () => {
+    const dbAliasGroups = [
+        ['SO Karangpilang', 'SO Karang Pilang'],
+        ['SO Gresik', 'Gresik'],
+        ['SO Lamongan', 'Lamongan'],
+        ['SO Tuban', 'Tuban'],
+    ];
+
+    const masterWarehouses = [
+        { id: 1, name: 'SO Karangpilang', branch: 'Lamongan' },
+        { id: 2, name: 'SO Gresik', branch: 'Lamongan' },
+        { id: 3, name: 'SO Lamongan', branch: 'Lamongan' },
+        { id: 5, name: 'SO Tuban', branch: 'Lamongan' },
+    ];
+
     describe('normalizeWarehouseKey', () => {
         it('normalizes strings by trimming, lowercasing, and stripping internal whitespace', () => {
             expect(normalizeWarehouseKey('SO Karang Pilang')).toBe('sokarangpilang');
@@ -27,15 +57,25 @@ describe('warehouse-helper', () => {
         });
     });
 
+    describe('isMasterWarehouse', () => {
+        it('validates against DB-supplied master warehouse list instead of hardcoded arrays', () => {
+            expect(isMasterWarehouse('SO Karang Pilang', masterWarehouses)).toBe(true);
+            expect(isMasterWarehouse('SO Gresik', masterWarehouses)).toBe(true);
+            expect(isMasterWarehouse('SO Lakarsantri', masterWarehouses)).toBe(false);
+            expect(isMasterWarehouse('SO Gresik')).toBe(false);
+            expect(isMasterWarehouse(null, masterWarehouses)).toBe(false);
+        });
+    });
+
     describe('toCanonicalWarehouseName', () => {
-        it('maps "SO Karang Pilang" variations to canonical "SO Karangpilang"', () => {
-            expect(toCanonicalWarehouseName('SO Karang Pilang')).toBe(CANONICAL_KARANGPILANG);
-            expect(toCanonicalWarehouseName('SO Karangpilang')).toBe(CANONICAL_KARANGPILANG);
-            expect(toCanonicalWarehouseName('so karang pilang')).toBe(CANONICAL_KARANGPILANG);
-            expect(toCanonicalWarehouseName('SO   Karang   Pilang')).toBe(CANONICAL_KARANGPILANG);
+        it('resolves aliases to canonical name when DB masterWarehouses list is provided', () => {
+            expect(toCanonicalWarehouseName('SO Karang Pilang', masterWarehouses)).toBe(
+                'SO Karangpilang'
+            );
+            expect(toCanonicalWarehouseName('so gresik', masterWarehouses)).toBe('SO Gresik');
         });
 
-        it('preserves other warehouse names trimmed', () => {
+        it('trims warehouse names cleanly when no master list is supplied', () => {
             expect(toCanonicalWarehouseName('SO Gresik')).toBe('SO Gresik');
             expect(toCanonicalWarehouseName('  SO Lamongan  ')).toBe('SO Lamongan');
             expect(toCanonicalWarehouseName('SO Tuban')).toBe('SO Tuban');
@@ -76,52 +116,48 @@ describe('warehouse-helper', () => {
     });
 
     describe('expandWarehouseAliases', () => {
-        it('expands single string "SO Karangpilang" to include both alias variants', () => {
-            const result = expandWarehouseAliases('SO Karangpilang');
-            expect(result).toContain(CANONICAL_KARANGPILANG);
-            expect(result).toContain(ALIAS_KARANG_PILANG);
+        it('expands single string "SO Karangpilang" using DB-provided alias groups', () => {
+            const result = expandWarehouseAliases('SO Karangpilang', dbAliasGroups);
+            expect(result).toContain('SO Karangpilang');
+            expect(result).toContain('SO Karang Pilang');
             expect(result.length).toBe(2);
         });
 
-        it('expands single string "SO Karang Pilang" to include both alias variants', () => {
-            const result = expandWarehouseAliases('SO Karang Pilang');
-            expect(result).toContain(CANONICAL_KARANGPILANG);
-            expect(result).toContain(ALIAS_KARANG_PILANG);
+        it('expands single string "SO Karang Pilang" using DB-provided alias groups', () => {
+            const result = expandWarehouseAliases('SO Karang Pilang', dbAliasGroups);
+            expect(result).toContain('SO Karangpilang');
+            expect(result).toContain('SO Karang Pilang');
             expect(result.length).toBe(2);
         });
 
-        it('expands an array of warehouse names preserving non-aliased warehouses and expanding Karangpilang', () => {
+        it('expands an array of warehouse names using DB alias groups', () => {
             const input = ['SO Gresik', 'SO Karangpilang', 'SO Tuban'];
-            const result = expandWarehouseAliases(input);
+            const result = expandWarehouseAliases(input, dbAliasGroups);
 
             expect(result).toContain('SO Gresik');
+            expect(result).toContain('Gresik');
             expect(result).toContain('SO Tuban');
-            expect(result).toContain(CANONICAL_KARANGPILANG);
-            expect(result).toContain(ALIAS_KARANG_PILANG);
-            expect(result.length).toBe(4);
+            expect(result).toContain('Tuban');
+            expect(result).toContain('SO Karangpilang');
+            expect(result).toContain('SO Karang Pilang');
+            expect(result.length).toBe(6);
         });
 
-        it('leaves non-aliased warehouse names unchanged without duplicates', () => {
-            const result = expandWarehouseAliases('SO Gresik');
+        it('deduplicates input names cleanly when no DB alias groups are passed', () => {
+            const result = expandWarehouseAliases(['SO Gresik', 'SO Gresik']);
             expect(result).toEqual(['SO Gresik']);
         });
 
         it('filters out "all", empty strings, null, and undefined', () => {
-            expect(expandWarehouseAliases('all')).toEqual([]);
-            expect(expandWarehouseAliases(['all', ''])).toEqual([]);
-            expect(expandWarehouseAliases(null)).toEqual([]);
-            expect(expandWarehouseAliases(undefined)).toEqual([]);
-            expect(expandWarehouseAliases([])).toEqual([]);
+            expect(expandWarehouseAliases('all', dbAliasGroups)).toEqual([]);
+            expect(expandWarehouseAliases(['all', ''], dbAliasGroups)).toEqual([]);
+            expect(expandWarehouseAliases(null, dbAliasGroups)).toEqual([]);
+            expect(expandWarehouseAliases(undefined, dbAliasGroups)).toEqual([]);
+            expect(expandWarehouseAliases([], dbAliasGroups)).toEqual([]);
         });
     });
 
     describe('findMatchingMasterWarehouse', () => {
-        const masterWarehouses = [
-            { id: 1, name: 'SO Karangpilang', branch: 'Lamongan' },
-            { id: 2, name: 'SO Gresik', branch: 'Lamongan' },
-            { id: 3, name: 'SO Lamongan', branch: 'Lamongan' },
-        ];
-
         it('matches scraper warehouse "SO Karang Pilang" to master item "SO Karangpilang"', () => {
             const match = findMatchingMasterWarehouse('SO Karang Pilang', masterWarehouses);
             expect(match).toBeDefined();
@@ -149,6 +185,39 @@ describe('warehouse-helper', () => {
         it('returns undefined for null or undefined input', () => {
             expect(findMatchingMasterWarehouse(null, masterWarehouses)).toBeUndefined();
             expect(findMatchingMasterWarehouse(undefined, masterWarehouses)).toBeUndefined();
+        });
+    });
+
+    describe('warehouse-alias.server (DB-backed lookup)', () => {
+        it('loads aliases from PostgreSQL and expands/canonicalizes without hardcoded lists', async () => {
+            masterDataLru.clear();
+            mockPoolQuery.mockResolvedValueOnce({
+                rows: [
+                    {
+                        warehouse_id: 1,
+                        master_name: 'SO Karangpilang',
+                        alias_name: 'SO Karang Pilang',
+                    },
+                    { warehouse_id: 1, master_name: 'SO Karangpilang', alias_name: 'Karangpilang' },
+                    { warehouse_id: 2, master_name: 'SO Gresik', alias_name: 'Gresik' },
+                ],
+            });
+
+            const dir = await getWarehouseAliasDirectory();
+            expect(canonicalizeWarehouseWithDirectory('SO Karang Pilang', dir)).toBe(
+                'SO Karangpilang'
+            );
+            expect(await getMasterWarehouseAliasNames()).toEqual(
+                expect.arrayContaining([
+                    'SO Karangpilang',
+                    'SO Karang Pilang',
+                    'SO Gresik',
+                    'Gresik',
+                ])
+            );
+            expect(await expandWarehouseAliasesFromDb('Karangpilang')).toEqual(
+                expect.arrayContaining(['SO Karangpilang', 'SO Karang Pilang', 'Karangpilang'])
+            );
         });
     });
 });

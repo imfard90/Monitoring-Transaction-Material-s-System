@@ -1,17 +1,36 @@
 'use server';
 
+import { verifyPassword } from 'better-auth/crypto';
 import { sql } from 'kysely';
 import { headers } from 'next/headers';
 import { z } from 'zod';
 import { getSessionUser } from '@/lib/auth-server';
 import { db } from '@/lib/db/db';
-import { actionLogger } from '@/lib/logger';
+import { actionLogger, securityLogger } from '@/lib/logger';
 import { clearUserPresence, getPresenceIndexKey } from '@/lib/presence';
-import { rateLimit } from '@/lib/rate-limit';
 import { redis } from '@/lib/redis';
 import { logAuthEvent } from '@/lib/security/auth-audit.service';
+import { rateLimit } from '@/lib/security/rate-limit';
 
-const emailSchema = z.string().email();
+const emailSchema = z.string().trim().email();
+const revokeSchema = z.object({
+    email: z.string().trim().email(),
+    password: z.string().min(1).max(256),
+});
+
+async function getClientIpSafe(): Promise<string> {
+    try {
+        const reqHeaders = await headers();
+        return (
+            reqHeaders.get('cf-connecting-ip') ||
+            reqHeaders.get('x-real-ip') ||
+            reqHeaders.get('x-forwarded-for')?.split(',')[0]?.trim() ||
+            'unknown'
+        );
+    } catch {
+        return 'unknown';
+    }
+}
 
 export async function precheckLogin(email: string, turnstileToken: string) {
     // Better Auth performs the authoritative Siteverify check on /sign-in/email.
@@ -21,10 +40,22 @@ export async function precheckLogin(email: string, turnstileToken: string) {
 
     const parsed = emailSchema.safeParse(email);
     if (!parsed.success) return { status: 'error' };
+    const normalizedEmail = parsed.data;
 
-    // Limit to 10 attempts per minute per email
-    const rate = await rateLimit(`login_precheck:${email}`, { limit: 10, windowMs: 60000 });
-    if (!rate.success) {
+    const clientIp = await getClientIpSafe();
+    const [ipRate, emailRate] = await Promise.all([
+        rateLimit(`login_precheck_ip:${clientIp}`, {
+            limit: 25,
+            windowMs: 60000,
+            failClosed: true,
+        }),
+        rateLimit(`login_precheck:${normalizedEmail.toLowerCase()}`, {
+            limit: 10,
+            windowMs: 60000,
+            failClosed: true,
+        }),
+    ]);
+    if (!ipRate.success || !emailRate.success) {
         return { status: 'rate_limited' };
     }
 
@@ -32,7 +63,7 @@ export async function precheckLogin(email: string, turnstileToken: string) {
         const user = await db
             .selectFrom('auth.user')
             .select(['id', 'nik', 'is_active'])
-            .where('email', '=', email)
+            .where('email', '=', normalizedEmail)
             .executeTakeFirst();
 
         if (!user) {
@@ -96,22 +127,62 @@ export async function precheckLogin(email: string, turnstileToken: string) {
     }
 }
 
-export async function revokeAllUserSessions(email: string) {
-    const parsed = emailSchema.safeParse(email);
+export async function revokeAllUserSessions(email: string, password: string) {
+    const parsed = revokeSchema.safeParse({ email, password });
     if (!parsed.success) return { success: false };
 
-    // Limit to 5 attempts per 5 minutes per email
-    const rate = await rateLimit(`login_revoke:${email}`, { limit: 5, windowMs: 300000 });
-    if (!rate.success) return { success: false };
+    const normalizedEmail = parsed.data.email;
+    const clientIp = await getClientIpSafe();
+    const [ipRate, emailRate] = await Promise.all([
+        rateLimit(`login_revoke_ip:${clientIp}`, {
+            limit: 10,
+            windowMs: 300000,
+            failClosed: true,
+        }),
+        rateLimit(`login_revoke:${normalizedEmail.toLowerCase()}`, {
+            limit: 5,
+            windowMs: 300000,
+            failClosed: true,
+        }),
+    ]);
+    if (!ipRate.success || !emailRate.success) return { success: false };
 
     try {
         const user = await db
             .selectFrom('auth.user')
-            .select(['id', 'nik'])
-            .where('email', '=', email)
+            .select(['id', 'nik', 'is_active'])
+            .where('email', '=', normalizedEmail)
             .executeTakeFirst();
 
-        if (!user) return { success: false };
+        if (!user || user.is_active !== true) return { success: false };
+
+        const credentialAccount = await db
+            .selectFrom('auth.account')
+            .select(['password'])
+            .where('userId', '=', user.id)
+            .where('providerId', '=', 'credential')
+            .executeTakeFirst();
+
+        if (!credentialAccount?.password) {
+            securityLogger.warn(
+                'Session revocation rejected: credential account missing',
+                undefined,
+                { userId: user.id, clientIp }
+            );
+            return { success: false };
+        }
+
+        const isValidPassword = await verifyPassword({
+            hash: credentialAccount.password,
+            password: parsed.data.password,
+        });
+        if (!isValidPassword) {
+            securityLogger.warn('Session revocation rejected: invalid password', undefined, {
+                userId: user.id,
+                clientIp,
+            });
+            return { success: false };
+        }
 
         // 1. Clear presence from Redis so presence check passes cleanly
         if (user.nik) {

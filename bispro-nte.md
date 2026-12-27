@@ -534,6 +534,8 @@ Tanggal transaksi menggunakan `create_at` (timestamptz) dari `log_transaction_nt
 | 026 | `026_create_nte_inventory_schema.sql` | CREATE SCHEMA, CREATE TABLE (4 tabel), CREATE SEQUENCE, INSERT address master |
 | 027 | `027_create_nte_stored_procedures.sql` | SP: create_tag, set_install, return, validate_sn_scope |
 | 028 | `028_grant_nte_permissions.sql` | GRANT permission ke aplikasi |
+| 082–087 | `082`–`087` SCMT Modular & ELT | Skema modular `mas_owner_nte`/`mas_status_nte`, 11 lokasi aktif SCMT, `etl.stg_scmt_nte_raw`, `sp_process_scmt_nte_batch`, & karantina luar cakupan |
+| 091–094 | `091`–`094` RLS & Hardening | Full RLS `nte_inventory.*` (`mtms_app`), pin `SET search_path` pada SP `SECURITY DEFINER`, serta sinkronisasi HTTP keep-alive di `scripts/sync-scmt-nte.py` |
 
 ### Detail Tabel `nte_inventory.mas_sn_nte`
 

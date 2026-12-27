@@ -14,18 +14,22 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import http.client
 import json
 import os
 import re
 import subprocess
 import sys
+import threading
 import time
-import urllib.error
-import urllib.request
+import urllib.parse
 import uuid
 from typing import Any
 
 API_BASE = os.environ.get("SCMT_API_BASE", "https://api-item-mgt-scm.telkom.co.id").rstrip("/")
+_PARSED_BASE = urllib.parse.urlsplit(API_BASE)
+_BASE_PATH = _PARSED_BASE.path.rstrip("/")
+_THREAD_LOCAL = threading.local()
 LOCAL_EXTRA_WH_CODES: dict[str, str] = {}
 EXIT_OK = 0
 EXIT_ERROR = 1
@@ -88,32 +92,66 @@ def record_failure_in_db(
     run_psql(db_url, sql, tuples_only=True)
 
 
+def _get_thread_conn() -> http.client.HTTPConnection | http.client.HTTPSConnection:
+    conn = getattr(_THREAD_LOCAL, "conn", None)
+    if conn is None:
+        if _PARSED_BASE.scheme == "http":
+            conn = http.client.HTTPConnection(
+                _PARSED_BASE.hostname or "",
+                _PARSED_BASE.port or 80,
+                timeout=30,
+            )
+        else:
+            conn = http.client.HTTPSConnection(
+                _PARSED_BASE.hostname or "",
+                _PARSED_BASE.port or 443,
+                timeout=30,
+            )
+        _THREAD_LOCAL.conn = conn
+    return conn
+
+
+def _reset_thread_conn() -> None:
+    conn = getattr(_THREAD_LOCAL, "conn", None)
+    if conn is not None:
+        try:
+            conn.close()
+        except Exception:
+            pass
+        _THREAD_LOCAL.conn = None
+
+
 def http_get_json(path: str, token: str, retries: int = 3) -> dict[str, Any]:
-    url = f"{API_BASE}{path}"
+    req_path = f"{_BASE_PATH}{path}" if _BASE_PATH else path
+    headers = {
+        "Accept": "application/json, text/plain, */*",
+        "Authorization": f"Bearer {token}",
+        "Connection": "keep-alive",
+    }
     last_err: Exception | None = None
     for attempt in range(retries):
-        req = urllib.request.Request(
-            url,
-            headers={
-                "Accept": "application/json, text/plain, */*",
-                "Authorization": f"Bearer {token}",
-            },
-            method="GET",
-        )
         try:
-            with urllib.request.urlopen(req, timeout=30) as resp:
-                data = json.loads(resp.read().decode("utf-8", errors="replace"))
-                if isinstance(data, dict):
-                    data.pop("token", None)
-                    return data
-                return {"body": data}
-        except urllib.error.HTTPError as e:
-            if e.code == 422:
+            conn = _get_thread_conn()
+            conn.request("GET", req_path, headers=headers)
+            resp = conn.getresponse()
+            raw_bytes = resp.read()
+            status = resp.status
+            if status == 422:
                 return {"body": [], "_http_status": 422}
-            if e.code in (401, 403):
-                raise ScmtAuthError(e.code, path) from e
-            last_err = e
+            if status in (401, 403):
+                raise ScmtAuthError(status, path)
+            if status >= 400:
+                raise RuntimeError(f"HTTP {status} on {path}")
+            data = json.loads(raw_bytes.decode("utf-8", errors="replace"))
+            if isinstance(data, dict):
+                data.pop("token", None)
+                return data
+            return {"body": data}
+        except ScmtAuthError:
+            _reset_thread_conn()
+            raise
         except Exception as e:
+            _reset_thread_conn()
             last_err = e
         time.sleep(0.35 * (attempt + 1))
     raise RuntimeError(f"SCMT GET failed on {path}: {last_err!r}")

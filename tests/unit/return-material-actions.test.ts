@@ -107,7 +107,7 @@ describe('return-material-actions Unit Tests', () => {
         expect(res.error).toContain('Minimal satu material harus direturn');
     });
 
-    it('rejects when qty is 0 or negative', async () => {
+    it('rejects when qty is 0, negative, or non-integer', async () => {
         const res = await createReturnMaterial({
             ...validPayload,
             items: [
@@ -119,7 +119,20 @@ describe('return-material-actions Unit Tests', () => {
             ],
         });
         expect(res.success).toBe(false);
-        expect(res.error).toContain('Jumlah return harus lebih dari 0');
+        expect(res.error).toContain('Jumlah return harus bilangan bulat lebih dari 0');
+
+        const fracRes = await createReturnMaterial({
+            ...validPayload,
+            items: [
+                {
+                    designator_id: 5,
+                    sap_out_item_id: 101,
+                    qty: 1.5,
+                },
+            ],
+        });
+        expect(fracRes.success).toBe(false);
+        expect(fracRes.error).toContain('Invalid input data');
     });
 
     it('rejects when user does not have access to the target warehouse', async () => {

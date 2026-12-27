@@ -1,6 +1,7 @@
 export const dynamic = 'force-dynamic';
 
 import type { Metadata } from 'next';
+import { parsePaginationParams } from '@/lib/utils/pagination';
 import BreadcrumbComp from '../../layout/shared/breadcrumb/BreadcrumbComp';
 import {
     getOutMaterialFilterOptions,
@@ -42,8 +43,7 @@ export default async function OutMaterialPage({
     searchParams: Promise<SearchParams>;
 }) {
     const params = await searchParams;
-    const page = Math.max(1, parseInt(params.page ?? '1', 10));
-    const pageSize = Math.min(100, Math.max(10, parseInt(params.pageSize ?? '20', 10)));
+    const { page, pageSize } = parsePaginationParams(params.page, params.pageSize);
     const status = params.status ?? 'all';
     const warehouse = params.warehouse ?? 'all';
     const search = params.search ?? '';

@@ -72,30 +72,49 @@ export function createStockOpnameRepository(db: Kysely<DB>) {
 
     return {
         async createLog(data: StockOpnameLogInsert): Promise<StockOpnameLog> {
-            const result = await typedDb
-                .insertInto('inventory.stock_opname_log')
-                .values({
-                    warehouse_id: data.warehouse_id,
-                    warehouse_name: data.warehouse_name,
-                    details: JSON.stringify(data.details),
-                    total_items: data.total_items,
-                    total_difference: data.total_difference,
-                    created_by: data.created_by,
-                    status: data.status ?? 'pending',
-                })
-                .returningAll()
-                .executeTakeFirstOrThrow();
+            const res = await sql<{
+                p_id: number;
+                p_canonical_wh_name: string;
+                p_final_status: 'pending' | 'approved';
+                p_created_at: Date;
+                p_updated_at: Date;
+            }>`CALL inventory.sp_create_stock_opname(
+                ${data.warehouse_id}::integer,
+                ${data.warehouse_name}::varchar,
+                ${JSON.stringify(data.details)}::jsonb,
+                ${data.total_items}::integer,
+                ${data.total_difference}::integer,
+                ${data.created_by}::varchar,
+                ${data.status ?? 'pending'}::varchar,
+                null,
+                null,
+                null,
+                null,
+                null
+            )`.execute(db);
 
+            const row = res.rows[0];
+            if (!row) {
+                throw new Error('Gagal menyimpan stock opname melalui stored procedure.');
+            }
+
+            const finalStatus = row.p_final_status;
+            const createdAt = new Date(row.p_created_at);
             return {
-                ...result,
-                details:
-                    typeof result.details === 'string'
-                        ? JSON.parse(result.details)
-                        : result.details,
-                created_at: new Date(result.created_at),
-                updated_at: new Date(result.updated_at),
-                approved_at: result.approved_at ? new Date(result.approved_at) : null,
-            } as StockOpnameLog;
+                id: Number(row.p_id),
+                warehouse_id: data.warehouse_id,
+                warehouse_name: row.p_canonical_wh_name,
+                details: data.details,
+                total_items: data.total_items,
+                total_difference: data.total_difference,
+                status: finalStatus,
+                approval_reason: null,
+                approved_by: finalStatus === 'approved' ? data.created_by : null,
+                approved_at: finalStatus === 'approved' ? createdAt : null,
+                created_by: data.created_by,
+                created_at: createdAt,
+                updated_at: new Date(row.p_updated_at),
+            };
         },
 
         async getLogs(filters: StockOpnameFilters = {}): Promise<StockOpnameLog[]> {
@@ -157,30 +176,18 @@ export function createStockOpnameRepository(db: Kysely<DB>) {
         },
 
         async approveLog(id: number, approvedBy: string): Promise<void> {
-            await typedDb
-                .updateTable('inventory.stock_opname_log')
-                .set({
-                    status: 'approved',
-                    approved_by: approvedBy,
-                    approved_at: new Date().toISOString(),
-                })
-                .where('id', '=', id)
-                .where('status', '=', 'pending')
-                .execute();
+            await sql`CALL inventory.sp_approve_stock_opname(
+                ${id}::integer,
+                ${approvedBy}::varchar
+            )`.execute(db);
         },
 
         async rejectLog(id: number, approvedBy: string, reason: string): Promise<void> {
-            await typedDb
-                .updateTable('inventory.stock_opname_log')
-                .set({
-                    status: 'rejected',
-                    approved_by: approvedBy,
-                    approved_at: new Date().toISOString(),
-                    approval_reason: reason,
-                })
-                .where('id', '=', id)
-                .where('status', '=', 'pending')
-                .execute();
+            await sql`CALL inventory.sp_reject_stock_opname(
+                ${id}::integer,
+                ${approvedBy}::varchar,
+                ${reason}::text
+            )`.execute(db);
         },
 
         async countLogs(

@@ -11,7 +11,7 @@ import { scmtSyncRepository } from '@/lib/repositories/scmt-sync.repository';
 import { scraperLogRepository } from '@/lib/repositories/scraper-log.repository';
 
 export const SCMT_NTE_SYNC_LOCK_KEY = 'lock:scmt_nte_sync';
-export const SCMT_NTE_SYNC_LOCK_TTL_SECONDS = 900; // 15 menit
+export const SCMT_NTE_SYNC_LOCK_TTL_SECONDS = 1500; // 25 menit (covers full_enrich 20m timeout + buffer)
 
 const DEFAULT_SCMT_API_BASE = 'https://api-item-mgt-scm.telkom.co.id';
 const RESULT_MARKER = '__SCMT_SYNC_RESULT__:';
@@ -328,7 +328,7 @@ export async function executeScmtNteSync(options: {
     );
 
     const scriptPath = path.resolve(process.cwd(), 'scripts', 'sync-scmt-nte.py');
-    const timeoutMs = mode === 'full_enrich' ? 600_000 : 180_000;
+    const timeoutMs = mode === 'full_enrich' ? 1_200_000 : 180_000;
     const args = [
         scriptPath,
         '--mode',

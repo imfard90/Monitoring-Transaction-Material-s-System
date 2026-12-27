@@ -116,16 +116,10 @@ export const createOutSapRepository = (dbClient: Kysely<DB> | Transaction<DB>) =
             .executeTakeFirst(),
 
     /**
-     * Update Out SAP status to intech and invoke stock reduction procedure atomically
+     * Update Out SAP status to intech and invoke stock reduction procedure atomically inside SP
      */
     updateOutSapStatusToIntech: async (headerId: number | string, userNik: string) => {
         return dbClient.transaction().execute(async (trx) => {
-            await trx
-                .updateTable('inventory.sap_out_header')
-                .set({ end_status: 'intech' })
-                .where('id', '=', String(headerId))
-                .execute();
-
             const header = await trx
                 .selectFrom('inventory.sap_out_header')
                 .select(['warehouse_id'])

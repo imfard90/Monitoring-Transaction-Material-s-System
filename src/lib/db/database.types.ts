@@ -287,12 +287,12 @@ export interface DataKpro {
     keterangan_pi: string | null;
     laborcode: string | null;
     laborname: string | null;
-    lat_inst_ut: number | null;
-    lat_retag_ut: number | null;
-    latitude_ins: number | null;
-    long_inst_ut: number | null;
-    long_retag_ut: number | null;
-    longitude_ins: number | null;
+    lat_inst_ut: Numeric | null;
+    lat_retag_ut: Numeric | null;
+    latitude_ins: Numeric | null;
+    long_inst_ut: Numeric | null;
+    long_retag_ut: Numeric | null;
+    longitude_ins: Numeric | null;
     measurement: string | null;
     ncli: string | null;
     new_reservationid: string | null;
@@ -343,13 +343,6 @@ export interface EtlImportJobs {
 }
 
 export interface EtlStagingDataKproRaw {
-    id: Generated<Int8>;
-    imported_at: Generated<Timestamp | null>;
-    job_id: Int8 | null;
-    raw_data: Json;
-}
-
-export interface EtlStagingDataRfcMaterialRaw {
     id: Generated<Int8>;
     imported_at: Generated<Timestamp | null>;
     job_id: Int8 | null;
@@ -427,7 +420,7 @@ export interface HrEmployees {
     level_id: number | null;
     mitra_id: number | null;
     nama: string | null;
-    nik: string | null;
+    nik: string;
     position_id: number | null;
     status: string | null;
 }
@@ -588,7 +581,7 @@ export interface InventoryMaterialReservations {
 }
 
 export interface InventoryMaterials {
-    code: string | null;
+    code: string;
     created_at: Generated<Timestamp>;
     description: string | null;
     id: Generated<number>;
@@ -611,11 +604,11 @@ export interface InventoryReturnMaterialHeader {
     nik_teknisi: string;
     notes: string | null;
     sap_out_id: Int8;
-    warehouse_id: Int8;
+    warehouse_id: number;
 }
 
 export interface InventoryReturnMaterialItems {
-    designator_id: Int8;
+    designator_id: number;
     header_id: Int8;
     id: Generated<Int8>;
     qty: number;
@@ -637,7 +630,7 @@ export interface InventorySapOutHeader {
     /**
      * Warehouse asal pengeluaran SAP. Wajib diisi agar stock_balance bisa dikurangi.
      */
-    warehouse_id: number | null;
+    warehouse_id: number;
 }
 
 export interface InventorySapOutItems {
@@ -687,7 +680,7 @@ export interface InventoryTransactionUsedHeader {
     created_at: Generated<Timestamp>;
     created_by: string | null;
     id: Generated<Int8>;
-    id_trx: string | null;
+    id_trx: string;
     name_sa: string;
     name_wh: string;
     nik_teknisi: string;
@@ -969,13 +962,6 @@ export interface ProjectWorkflowTransitions {
     transition_name: string | null;
 }
 
-export interface UploadLogs {
-    id: Generated<Int8>;
-    last_updated_at: Generated<Timestamp | null>;
-    table_name: string | null;
-    updated_by: number | null;
-}
-
 export interface InventoryScraperCronjobLog {
     id: Generated<string | number>;
     scraper_type: 'out_lensa' | 'wo_lensa' | 'stock_teknisi' | 'other_stock';
@@ -1003,6 +989,7 @@ export interface InventoryOutLensaRefHeader {
     tgl_entry: string | null;
     formatted_date: ColumnType<Date | string, string | undefined, string | undefined> | null;
     nama_gudang: string | null;
+    warehouse_id: ColumnType<number | null, number | null | undefined, number | null | undefined>;
     regional: string | null;
     reservation_id_sap: string | null;
     scraped_by_username: string | null;
@@ -1019,7 +1006,8 @@ export interface InventoryOutLensaRefList {
     header_id: string | null;
     material_id: string | null;
     material_desc: string | null;
-    qty_approve: Numeric | null;
+    qty_req: ColumnType<number | null, number | null | undefined, number | null | undefined>;
+    qty_approve: number | null;
     created_at: Generated<Timestamp>;
 }
 
@@ -1053,9 +1041,10 @@ export interface InventoryRekonUsedHeader {
     id_trx: string;
     id_pemakaian: string;
     wo_number: string | null;
-    wo_type: string | null;
+    wo_type: InventoryEnumWoType;
     nik_teknisi: string | null;
     name_gudang: string | null;
+    warehouse_id: ColumnType<number | null, number | null | undefined, number | null | undefined>;
     name_sa: string | null;
     notes: string | null;
     create_at: Generated<Timestamp | null>;
@@ -1064,11 +1053,11 @@ export interface InventoryRekonUsedHeader {
 
 export interface InventoryRekonUsedList {
     id: Generated<Int8>;
-    rekon_used_id: Int8 | null;
+    rekon_used_id: Int8;
     out_sap: string | null;
-    designator_id: string | null;
-    qty: number | null;
-    unit_price: number | null;
+    designator_id: string;
+    qty: number;
+    unit_price: Numeric | null;
     create_at: Generated<Timestamp | null>;
 }
 
@@ -1190,7 +1179,6 @@ export interface DB {
     data_kpro: DataKpro;
     'etl.import_jobs': EtlImportJobs;
     'etl.staging_data_kpro_raw': EtlStagingDataKproRaw;
-    'etl.staging_data_rfc_material_raw': EtlStagingDataRfcMaterialRaw;
     'etl.staging_data_sap_finance_tree_raw': EtlStagingDataSapFinanceTreeRaw;
     'etl.upload_logs': EtlUploadLogs;
     'finance.cost_structure': FinanceCostStructure;
@@ -1243,7 +1231,6 @@ export interface DB {
     'project.workflow_approval_logs': ProjectWorkflowApprovalLogs;
     'project.workflow_approvals': ProjectWorkflowApprovals;
     'project.workflow_transitions': ProjectWorkflowTransitions;
-    upload_logs: UploadLogs;
     'inventory.out_lensa_ref_header': InventoryOutLensaRefHeader;
     'inventory.out_lensa_ref_list': InventoryOutLensaRefList;
     'inventory.rekon_used_header': InventoryRekonUsedHeader;

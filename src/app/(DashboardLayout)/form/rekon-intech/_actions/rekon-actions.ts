@@ -17,7 +17,7 @@ const rekonItemSchema = z.object({
     name_wh: z.string().trim().nullable(),
     designator_id: z.number().int().positive(),
     sap_out_item_id: z.string().trim().min(1),
-    qty: z.number().positive(),
+    qty: z.number().int().positive(),
     wo_type: z.string().trim().min(1),
     wo_number: z.string().trim().min(1).max(50, 'Nomor WO maksimal 50 karakter'),
     notes: z.string().trim(),

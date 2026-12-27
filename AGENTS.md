@@ -13,12 +13,15 @@
 
 ## 1. Prinsip Mutlak
 
-### 1.1 Otorisasi Server Action (P0)
+### 1.1 Otorisasi Server Action & Route Internal (P0)
 
 - **Setiap** server action yang membaca/menulis data domain **wajib** memanggil `getSessionUser()`/`getSessionNik()` di awal.
 - Aksi baca berdasarkan ID (`headerId`, `sap_out_id`, dll) **wajib** memvalidasi kepemilikan: untuk Staff, cek `warehouseIds`/PIC; untuk non-Staff, cek peran admin/supervisor.
-- **Dilarang fail-open**: jika sesi invalid, lempar `errors.auth()`/`AuthorizationError`. Jangan return `true`/data kosong sebagai "aman".
-- Aksi manajemen (`management/*`) **wajib** cek peran admin eksplisit, bukan hanya `!isStaff`.
+- **Otorisasi Sebelum Mutasi:** Operasi ubah/hapus berdasarkan ID wajib mengambil target record dan memverifikasi `requireWarehouseAccess()` / hak akses **sebelum** mengeksekusi `UPDATE`/`DELETE`.
+- **Isolasi Endpoint `'use server'`:** Dilarang mengekspor helper dekripsi kredensial (mis. `resolveWarehouseLensaCredentials`) atau trigger internal bypass-auth (mis. `internalTriggerScraping`) dari file `'use server'`; pisahkan ke helper non-action (`_lib/`, `services/`).
+- **Dilarang fail-open**: jika sesi invalid, lempar `errors.auth()`/`AuthorizationError` atau kembalikan error fail-closed eksplisit. Jangan return `true`/data kosong seolah sukses.
+- Aksi manajemen (`management/*`) **wajib** cek peran admin eksplisit (`canAccessManagement` / `requireManagementAccess`), bukan hanya `!isStaff`.
+- **Endpoint Operasional Internal (`/api/internal/*`, `/api/health`)**: `/api/internal/*` wajib menolak request eksternal (header `cf-connecting-ip`/`x-forwarded-for`) kecuali disertai bearer `INTERNAL_HEALTH_TOKEN` valid (timing-safe) atau sesi admin eksplisit; `/api/health` wajib meredaksi field sensitif (`pid`, `contexts`, rincian `checks`) untuk pemanggil eksternal tanpa token.
 
 ### 1.2 Business Rules di Database (P0)
 
@@ -92,6 +95,13 @@
 - **Lock-Safe Materialized View Refresh:** Pemanggilan `REFRESH MATERIALIZED VIEW CONCURRENTLY` pasca-sinkronisasi worker yang berpotensi bentrok dengan scheduler (`pg_cron`) **wajib** dilindungi transaction advisory lock (`pg_try_advisory_xact_lock(...)`). Jika lock sedang dipegang sesi lain, refresh dilewati dengan aman (`refreshed = false`) tanpa melempar error konkurensi.
 - **Retensi Log & Pembersihan Data Otomatis:** Log pemrosesan job dan data staging yang telah berstatus `'PROCESSED'` dibersihkan otomatis dengan retensi terdefinisi (misal: 90 hari = 60 hari garansi transaksi + 30 hari buffer) di dalam SP atau jadwal cron. Data `'FAILED'` tidak dihapus otomatis agar dapat diaudit.
 
+### 1.10 Windows Sync Hub Primary Worker & Failback Otomatis (P1)
+
+- Sinkronisasi berat/eksternal (K-PRO, Out Lensa, WO Lensa, Bulk Intech) dapat menggunakan Windows Sync Hub (`WIN_SYNC_BRIDGE_URL` + `WIN_SYNC_BRIDGE_TOKEN`) sebagai worker primer dengan failback otomatis ke worker server/Playwright (`src/lib/workers/win-sync-bridge-client.ts`).
+- HTTP client bridge wajib memiliki grace buffer `+15` detik di atas `timeoutSecs` agar Windows Hub selesai mematikan child worker dan mengembalikan `WinSyncWorkerEnvelope` terstruktur sebelum koneksi diputus; kegagalan token `HTTP 401/403` wajib dicatat terpisah (`AUTH_REJECTED`).
+- Konkurensi worker (`warehousePoolSize`) wajib mengikuti status live `checkWinSyncBridgeHealth().online`, bukan sekadar konfigurasi statis `.env`, agar failback server ketika Hub offline berjalan penuh tanpa throttling.
+- Kegagalan parsial target atau kegagalan ETL di tengah batch (mis. `kpro-win-bridge.ts`) wajib membatalkan keberhasilan parsial dan memicu failback/status gagal yang akurat (`null` + job `'FAILED'`).
+
 ## 2. Alur Kerja Wajib
 
 Sebelum menyatakan tugas selesai, pastikan:
@@ -106,9 +116,9 @@ Sebelum menyatakan tugas selesai, pastikan:
 8. **Logging** — redact field spesifik (`password`, `token`, `authorization`), bukan seluruh `err`/`stack`.
 9. **Tes** — harness vitest sudah disetup (P1-Q1). Unit test di `tests/unit/` (mock, no DB); integration test di `tests/integration/` (read-only, butuh `DATABASE_URL`, auto-skip jika unset). Untuk perubahan SP/business rule, tambahkan integration test verifikasi objek. Untuk perubahan server action authz, tambahkan unit test positif/negatif (mock `@/lib/auth-server` via `tests/helpers/mock-auth.ts`).
 10. **Type-check & lint** — `npx tsc --noEmit` dan `npx biome lint .` harus lolos sebelum commit.
-11. **Rate limiting** — gunakan `lib/rate-limit.ts` (unified, P2-S3); dua signature: `rateLimit(key, {limit, windowMs})` atau `rateLimit(identifier, limit, windowSec)`.
+11. **Rate limiting** — gunakan `src/lib/security/rate-limit.ts` (unified, P2-S3); dua signature: `rateLimit(key, {limit, windowMs, failClosed?})` atau `rateLimit(identifier, limit, windowSec, { failClosed? })`. Wajib `failClosed: true` untuk endpoint autentikasi, forgot password, pencabutan sesi, dan mutasi kritikal.
 12. **Action file structure** — file action besar (>400 baris) dipecah jadi `*-queries.ts` (read) + `*-commands.ts` (write, `'use server'`) + barrel re-export (P2-M2). Lihat `tag-actions.ts`/`out-lensa-actions.ts` sebagai pola.
-13. **Dashboard queries** — semua query list/dashboard harus punya `.limit()` + `.orderBy()` eksplisit (P2-P1).
+13. **Dashboard queries & pagination** — semua query list/dashboard harus punya `.limit()` + `.orderBy()` eksplisit (P2-P1). Gunakan `parsePaginationParams` (`src/lib/utils/pagination.ts`) agar parameter URL non-numerik tidak memicu `NaN`. Untuk paginasi `UNION ALL` bervolume besar (`hasil-rekon`), dorong filter dan Top-N `ORDER BY ... LIMIT (offset + pageSize)` ke setiap cabang daripada `COUNT(*) OVER()` di CTE penuh. Jalankan query independen (`count`, `list`, `filterOptions`) secara paralel (`Promise.all`), dan manfaatkan `React.cache()` di `src/lib/auth-server.ts` untuk deduplikasi sesi per render SSR.
 - **Tanggal Lensa Ref** — query untuk `inventory.wo_lensa_header` (WO Lensa Ref) dan `inventory.out_lensa_ref_header` (Out Lensa Ref) wajib menggunakan kolom `formatted_date` sebagai sumber tanggal; jangan mengganti dengan timestamp atau kolom tanggal lain tanpa verifikasi skema dan kebutuhan bisnis. Sebelum menambahkan/mengubah filter tanggal seperti “hari ini”, rentang tanggal, atau zona waktu, verifikasi dulu tipe kolom, nilai/data aktual, dan arti tanggal bisnis. Jangan mengasumsikan bahwa `formatted_date = CURRENT_DATE` sesuai untuk semua query; pertahankan filter yang diminta secara spesifik.
 14. **Logging redaction** — redact field spesifik (`password`, `token`, `authorization`, `*.secret`, `cookies`), bukan seluruh `err`/`stack` (P3-Q2).
 15. **Server logging** — tidak ada `console.*` di server code; gunakan `actionLogger`/`securityLogger`/`dbLogger`/`cacheLogger` dari `lib/logger.ts` (P3-Q3).
@@ -143,16 +153,16 @@ Sebelum menyatakan tugas selesai, pastikan:
 
 - Jangan hardcode secret; gunakan env + `.env.example` untuk referensi.
 - `MFA_ENCRYPTION_SECRET` minimal 32 byte; gunakan AES-256-GCM; jangan `slice(0,32)`.
-- Reset password wajib verifikasi token via Better Auth (jangan TODO/dummy).
-- Rate limiter: gunakan satu modul (`src/lib/security/rate-limit.ts`); hapus `src/lib/rate-limit.ts` setelah migrasi.
+- Reset password wajib verifikasi token via Better Auth (jangan TODO/dummy); pencabutan sesi (`revokeAllUserSessions`) wajib memverifikasi password akun (`verifyPassword` dari `better-auth/crypto`) dan tidak boleh hanya bermodal email.
+- Rate limiter: terpusat pada satu modul (`src/lib/security/rate-limit.ts`) dengan mode `{ failClosed: true }` wajib untuk alur autentikasi/keamanan; modul lama `src/lib/rate-limit.ts` telah dihapus.
 - Middleware `proxy.ts` hanya untuk UX redirect, bukan otorisasi data.
 
 ### 3.3 Database
 
-- Schema: `inventory` (transaksi/stok), `hr` (karyawan/teknisi), `auth` (Better Auth).
-- Indeks wajib pada kolom filter: `warehouse_id`, `header_id`, `end_status`, `nik_teknisi`, `created_at`, `request_time`.
-- Pagination default (`LIMIT`/`OFFSET`) pada query list dashboard.
-- `SECURITY INVOKER` default; hanya gunakan `SECURITY DEFINER` dengan justifikasi tertulis.
+- Schema: `inventory` (transaksi/stok), `hr` (karyawan/teknisi), `auth` (Better Auth), `nte_inventory` (NTE/SCMT), `analytics` (MViews), `etl` (staging ELT).
+- Indeks wajib pada kolom filter dan seluruh kolom Foreign Key (`warehouse_id`, `header_id`, `designator_id`, `end_status`, `nik_teknisi`, `created_at`, `request_time`).
+- Pagination default (`LIMIT`/`OFFSET`) pada query list dashboard via `parsePaginationParams`.
+- `SECURITY INVOKER` default; setiap prosedur/fungsi `SECURITY DEFINER` **wajib** menyertakan justifikasi tertulis dan mengunci `SET search_path = <schema_terkait>, pg_temp`.
 
 ### 3.4 Komponen/UI & Desain Sistem
 

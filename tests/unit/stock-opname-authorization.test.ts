@@ -12,7 +12,7 @@ vi.mock('@/lib/auth-server', () => ({
     getSessionUser: () => mockGetSessionUser(),
 }));
 
-vi.mock('@/lib/rate-limit', () => ({
+vi.mock('@/lib/security/rate-limit', () => ({
     rateLimit: (...args: unknown[]) => mockRateLimit(...args),
 }));
 

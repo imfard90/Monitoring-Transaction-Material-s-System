@@ -33,14 +33,18 @@ vi.mock('@/lib/security/idempotency', () => ({
         mockCheckAndStoreIdempotency(key, data, callback),
 }));
 
-vi.mock('@/lib/repositories/inventory.repository', () => ({
-    inventoryRepository: {
+vi.mock('@/lib/repositories/inventory.repository', () => {
+    const repoMock = {
         createOutSap: (params: any) => mockInventoryRepoCreateOutSap(params),
         recordSapOut: (params: any) => mockInventoryRepoRecordSapOut(params),
         getWarehouses: () => mockGetWarehouses(),
         listMaterials: () => mockListMaterials(),
-    },
-}));
+    };
+    return {
+        createInventoryRepository: () => repoMock,
+        inventoryRepository: repoMock,
+    };
+});
 
 const mockGetTechnicianByNik = vi.fn();
 
@@ -103,13 +107,21 @@ vi.mock('@/lib/warehouse-helper', () => ({
     findMatchingMasterWarehouse: (...args: any[]) => mockFindMatchingMasterWarehouse(...args),
 }));
 
+const outSapActionsModule = await import(
+    '@/app/(DashboardLayout)/form/out-sap/_actions/out-sap-actions'
+);
 const {
     createOutSap,
+    getMaterials,
+    getMaterialsInWarehouse,
+    getTechnicians,
     updateOutSapStatusToIntech,
-    resolveWarehouseLensaCredentials,
     getOutSapReservationData,
     getOutLensaReservationOptionsForAdmin,
-} = await import('@/app/(DashboardLayout)/form/out-sap/_actions/out-sap-actions');
+} = outSapActionsModule;
+const { resolveWarehouseLensaCredentials } = await import(
+    '@/app/(DashboardLayout)/form/out-sap/_lib/lensa-credentials'
+);
 
 describe('out-sap-actions Unit Tests', () => {
     beforeEach(() => {
@@ -252,16 +264,11 @@ describe('out-sap-actions Unit Tests', () => {
     });
 
     describe('updateOutSapStatusToIntech', () => {
-        it('updates status and calls inventoryRepository.recordSapOut', async () => {
+        it('delegates atomic status update and stock reduction to sp_sap_out inside transaction', async () => {
+            const updateTableSpy = vi.fn();
             mockDbExecute.mockImplementation(async (cb: any) => {
                 const fakeTrx = {
-                    updateTable: () => ({
-                        set: () => ({
-                            where: () => ({
-                                execute: vi.fn(),
-                            }),
-                        }),
-                    }),
+                    updateTable: updateTableSpy,
                     selectFrom: () => ({
                         select: () => ({
                             where: () => ({
@@ -278,12 +285,60 @@ describe('out-sap-actions Unit Tests', () => {
             const res = await updateOutSapStatusToIntech(10);
 
             expect(res.success).toBe(true);
+            expect(updateTableSpy).not.toHaveBeenCalled();
             expect(mockInventoryRepoRecordSapOut).toHaveBeenCalledWith({
                 headerId: 10,
                 warehouseId: 5,
                 createdBy: 'STAFF_TEST_NIK',
             });
             expect(mockRevalidatePath).toHaveBeenCalledWith('/stock-intech');
+        });
+
+        it('does NOT mutate sap_out_header when requireWarehouseAccess rejects', async () => {
+            const updateExecuteMock = vi.fn();
+            mockRequireWarehouseAccess.mockRejectedValueOnce(new Error('Unauthorized warehouse'));
+            mockDbExecute.mockImplementation(async (cb: any) => {
+                const fakeTrx = {
+                    updateTable: () => ({
+                        set: () => ({
+                            where: () => ({
+                                execute: updateExecuteMock,
+                            }),
+                        }),
+                    }),
+                    selectFrom: () => ({
+                        select: () => ({
+                            where: () => ({
+                                executeTakeFirst: vi.fn().mockResolvedValue({ warehouse_id: 99 }),
+                            }),
+                        }),
+                    }),
+                };
+                return cb(fakeTrx);
+            });
+
+            const res = await updateOutSapStatusToIntech(10);
+
+            expect(res.success).toBe(false);
+            expect(updateExecuteMock).not.toHaveBeenCalled();
+            expect(mockInventoryRepoRecordSapOut).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('unauthenticated fail-closed guards & credential helper isolation', () => {
+        it('does not expose resolveWarehouseLensaCredentials on use-server module', () => {
+            expect('resolveWarehouseLensaCredentials' in outSapActionsModule).toBe(false);
+        });
+
+        it('fails closed for getTechnicians, getMaterials, and getMaterialsInWarehouse when unauthenticated', async () => {
+            mockGetSessionUser.mockRejectedValueOnce(new Error('Unauthorized'));
+            expect(await getTechnicians()).toEqual({ success: false, data: [] });
+
+            mockGetSessionUser.mockRejectedValueOnce(new Error('Unauthorized'));
+            expect(await getMaterials()).toEqual({ success: false, data: [] });
+
+            mockRequireWarehouseAccess.mockRejectedValueOnce(new Error('Forbidden warehouse'));
+            expect(await getMaterialsInWarehouse(1)).toEqual({ success: false, data: [] });
         });
     });
 

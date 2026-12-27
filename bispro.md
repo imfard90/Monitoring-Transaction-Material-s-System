@@ -1,7 +1,7 @@
 # MTMS — Business Process Document (Bispro)
 
-> **Version:** 1.1 (Updated)
-> **Tanggal:** 2026-09-23
+> **Version:** 2.0 (Updated — Enterprise RBAC, RLS, & Live Module Alignment)
+> **Tanggal:** 2026-12-27
 > **Scope:** Seluruh alur proses material dari warehouse ke teknisi hingga pemakaian di lapangan
 
 ---
@@ -52,9 +52,15 @@ Karena WH vendor **external** (branch berbeda), maka:
 | `adjustment` | ✅ ± | Koreksi manual / stock opname |
 | `material_used` | ❌ Audit only | Pemakaian di WO (tidak ubah balance) |
 
-### Authorization (RBAC)
+### Authorization (RBAC, SBAC, & PostgreSQL Full RLS)
 
-> 🔜 **Coming Soon** — Seluruh modul sementara bisa diakses oleh semua user. Nantinya akan di-setting via Role-Based Access Control (RBAC) untuk membatasi aksi per role user.
+Sistem MTMS menerapkan otorisasi berlapis **RBAC + SBAC** dan isolasi data **PostgreSQL Full RLS**:
+- **Authentication:** Better Auth + Cloudflare Turnstile + MFA TOTP + Trusted Device Check (`max 3 devices`). Pencabutan sesi aktif (`revokeAllUserSessions`) wajib memverifikasi password akun terlebih dahulu.
+- **RBAC (`auth.roles`, `auth.permissions`, `auth.role_permissions`) & SBAC (`auth.user_scopes`):**
+  - *Staff Gudang* dibatasi ketat (`warehouseIds` PIC 1/PIC 2) hanya pada gudang penugasan.
+  - *Non-Staff* (`Pejabat Branch`, `Pejabat Area`, `Pejabat Regional`) memiliki cakupan sesuai hirarki scope, sedangkan akses *Manajemen* dibatasi eksplisit via `canAccessManagement()` / `requireManagementAccess()`.
+  - *SuperUser* divalidasi ganda melalui environment variables (`email + nik`).
+- **Database Enforcement:** PostgreSQL Full RLS aktif di seluruh tabel domain (`091`/`092`/`094`) bersama konteks sesi GUC (`mtms_app` / `withUserDbRls`), dan seluruh Server Action (`'use server'`) wajib fail-closed sebelum membaca atau mengubah data.
 
 ---
 
@@ -476,59 +482,41 @@ Vendor (WH) ──InOut Tag──▶ WH ──transfer──▶ WH2 ──sap_ou
 
 | Modul | Status | UI | Server Action | Stored Procedure |
 |---|---|---|---|---|
-| InOut Tag (Create) | ✅ Done | CreateTagModal | createTag | sp_create_inout_tag |
-| InOut Tag (Update: request/send/accept) | ✅ Done | UpdateTagModal | updateTag | sp_update_inout_tag |
-| InOut Tag (Cancel) | ✅ Done | InOutTagTable | cancelTag | Direct update |
-| InOut Tag (Detail View) | ✅ Done | InOutTagDetailModal | getInoutTagItemsByHeaderId | — |
-| Out Material (List + Detail) | ✅ Done | OutMaterialTable + DetailModal | getOutMaterials, getOutMaterialItems | — |
-| Stock Balance | ✅ DB Ready | ❌ No UI | — | sp_opening_balance, sp_adjustment |
-| Stock Movement | ✅ DB Ready | ❌ No UI | — | Auto-insert by SPs |
-| Out SAP Process | ✅ SP Ready | ❌ No UI (create/close) | ❌ No Action | sp_sap_out |
-| Return Material | ⚠️ Partial | ❌ No UI | ❌ No Action | sp_return_material (perlu tabel baru + accept flow) |
-| Transaction Used | ✅ DB Ready | ❌ No UI | ❌ No Action | sp_record_material_used |
-| Receive Material | ℹ️ Via InOut Tag | — | — | InOut Tag dari WH vendor |
+| InOut Tag (Create, Update, Detail) | ✅ Done | CreateTagModal, UpdateTagModal, DetailModal | `createTag`, `updateTag`, `getInOutTagsPaginated` | `sp_create_inout_tag`, `sp_update_inout_tag`, `sp_close_inout_tag` |
+| InOut Tag (Cancel) | ✅ Done | InOutTagTable | `cancelTag` (dengan `rateLimit failClosed`) | Direct status update (tervalidasi scope + rate limit) |
+| Out SAP (Create & Status Intech) | ✅ Done | OutSapForm + List | `createOutSap`, `updateOutSapStatusToIntech` | `sp_create_out_sap`, `sp_sap_out` |
+| Out Material (List + Detail) | ✅ Done | OutMaterialClient + DetailModal | `getOutMaterialsPaginated`, `getOutMaterialItems` | Read view `sap_out_header/items` |
+| Return Material (Request & Accept) | ✅ Done | ReturnForm + ReturnTable | `createReturnRequest`, `acceptReturn` | `sp_return_material(bigint, varchar, varchar)` |
+| Rekon Lensa & Rekon Intech | ✅ Done | RekonLensa + RekonIntech + HasilRekonTable | `recordRekonLensa`, `submitRekonIntech`, `getHasilRekonPaginated` | `sp_record_rekon_lensa_v2`, `sp_submit_rekon_intech`, `sp_rollback_rekon_lensa` |
+| Stock Balance & Dashboard KPI | ✅ Done | Dashboard + `stock-inventory` | `getStockBalances`, `getDashboardKpis`, `getStockWarnings` | `sp_opening_balance`, `sp_adjustment`, `sp_calculate_stock_policy` |
+| Stock Movement Log Viewer | ✅ Done | StockMovementClient | `getStockMovementsPaginated` | Auto-insert by inventory SPs |
+| Referensi K-PRO, Out Lensa, WO Lensa | ✅ Done | `kpro-ref`, `out-lensa-ref`, `wo-lensa-ref` | ELT Workers + Windows Sync Hub failback | `sp_process_kpro_staging`, `sp_process_stg_out_lensa`, `sp_process_stg_wo_lensa` |
+| Modul NTE & Sinkronisasi SCMT | ✅ Done | `apps/nte-transaction/tag`, `form/return-nte`, `form/set-install-nte`, `stock-nte`, `management/nte-mapping` | `nte-scmt-sync-actions.ts`, `nte-actions.ts` | `sp_create_tag_nte`, `sp_set_install_nte`, `sp_return_nte`, `sp_process_scmt_nte_batch` |
+| Receive Material (Vendor) | ℹ️ Via InOut Tag | CreateTagModal (`from_wh` external) | `createTag`, `updateTag` | `sp_close_inout_tag` |
 
 ---
 
 ## 6. Keputusan Proses yang Sudah Disepakati
 
-Ringkasan dari Q&A klarifikasi proses:
+Ringkasan kebijakan operasional & arsitektur aktif:
 
 | # | Keputusan | Detail |
 |---|---|---|
-| 1 | Validasi stok InOut Tag | **Saat accept** — paling akurat, cek di tahap akhir |
-| 2 | Role/operator tiap modul | **Sementara semua user** — RBAC coming soon |
-| 3 | Return vs qty_used | Return **menambah** `qty_used` — artinya material "sudah diselesaikan" dari tangan teknisi. Stock WH bertambah, stock teknisi berkurang |
-| 4 | Return perlu tabel terpisah | **Ya, menyesuaikan** — butuh tabel return_header/items dengan accept flow karena setiap penambahan stock WH dari return wajib ada `accept_id` |
-| 5 | 1 WO banyak Out SAP | **Bisa** — 1 WO bisa memiliki banyak transaction_used_header dari sap_out_id berbeda. Perlu mapping `sap_number ↔ wo_number` untuk konsistensi |
-| 6 | Sumber data WO | **Input manual** — integrasi KPRO di tahap pengembangan selanjutnya |
-| 7 | Authorization | **RBAC coming soon** — sementara open access |
-| 8 | Penerimaan dari vendor | **WH asal = vendor** — bukan proses terpisah, pakai InOut Tag biasa |
-| 9 | WH internal vs external | **Berdasarkan `hr.branches`** — bandingkan branch WH asal dan WH tujuan |
-| 10 | Material rekonsiliasi | **Diabaikan dulu** — tidak termasuk scope bispro saat ini |
+| 1 | Validasi stok InOut Tag | **Saat accept** melalui `sp_close_inout_tag` (WH internal dicek saldo; WH external/vendor tidak memotong balance) |
+| 2 | Model otorisasi & RBAC/SBAC | **Aktif penuh**: RBAC/SBAC (`auth.roles`, `auth.user_scopes`), SuperUser dual-validation, MFA TOTP, dan PostgreSQL Full RLS (`091`/`092`/`094`) |
+| 3 | Return vs `qty_used` | Return **menambah** `qty_used` via `sp_return_material` (termasuk fallback lintas Intech teknisi pada migrasi `066`) |
+| 4 | Rekon Lensa vs Rekon Intech | Rekon Lensa otomatis terikat referensi `wo_lensa_header` & `sap_out_header` (`sp_record_rekon_lensa_v2`), sedangkan Rekon Intech mengakomodasi pemakaian material di luar referensi Lensa (`sp_submit_rekon_intech`) |
+| 5 | 1 WO banyak Out SAP | **Didukung** melalui multi-relasi pada `rekon_used_list` / `transaction_used_header` |
+| 6 | Sumber referensi WO & Lensa | Pipeline ELT Database-Centric (ADR-007) untuk K-PRO (`data_kpro`), Out Lensa (`out_lensa_ref_*`), WO Lensa (`wo_lensa_*`), dengan Windows Sync Hub primer + failback server (ADR-009) |
+| 7 | Konsistensi desain & perubahan bisnis | Setiap perubahan skema/SP/alur wajib tersinkronisasi dengan `AGENTS.md`, `docs/adr/`, dan `bispro.md` |
 
 ---
 
-## 7. Rekomendasi Pengembangan Selanjutnya
+## 7. Prioritas Pemeliharaan & Evolusi Berkelanjutan
 
-### Prioritas Tinggi (Core Flow)
-
-1. **UI + Action: Out SAP Create/Update** — Agar admin bisa membuat dan memproses pengeluaran material ke teknisi
-2. **Tabel + SP + UI: Return Material** — Buat tabel `return_material_header` & `return_material_items`, SP update, dan UI dengan accept flow
-3. **UI + Action: Transaction Used** — Agar teknisi/admin bisa melaporkan pemakaian material per WO dengan pilihan Out SAP sumber
-4. **Dashboard Stock Balance** — Monitoring real-time stok per warehouse
-
-### Prioritas Sedang (Traceability & Reporting)
-
-5. **Stock Movement Log Viewer** — Histori lengkap pergerakan material
-6. **Laporan Stock Balance Teknisi** — Material yang masih di tangan teknisi per NIK
-7. **Laporan Pemakaian per WO** — Detail material per work order + sumber Out SAP
-
-### Prioritas Rendah (Enhancement)
-
-8. **Stock Opname / Adjustment UI** — Koreksi manual
-9. **RBAC** — Role-based access control per modul
-10. **Integrasi WO dari KPRO** — Autocomplete wo_number dari data_kpro
+1. **Integritas Rekonsiliasi & Lensa Backfill:** Menjaga ketepatan sinkronisasi WO Lensa (termasuk backfill `gi_number` dan rollback `REJECTED`) agar selisih stok Intech Lensa vs MTMS nol.
+2. **Keandalan Worker Dual-Engine (Windows Sync Hub + Failback):** Memastikan bridge telemetry, HTTP timeout buffer, dan circuit/pool adaptif beroperasi deterministik tanpa false-success.
+3. **Hardening Keamanan & Performa Berkelanjutan:** Menjaga kepatuhan fail-closed rate limit (`@/lib/security/rate-limit`), penguncian `search_path` pada prosedur `SECURITY DEFINER`, indeks FK/komposit, serta cakupan unit + integration test.
 
 ---
 

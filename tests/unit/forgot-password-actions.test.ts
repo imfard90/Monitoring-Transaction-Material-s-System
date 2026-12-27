@@ -17,7 +17,7 @@ vi.mock('@/lib/security/turnstile', () => ({
     verifyTurnstileToken: mockVerifyTurnstileToken,
 }));
 
-vi.mock('@/lib/rate-limit', () => ({
+vi.mock('@/lib/security/rate-limit', () => ({
     rateLimit: mockRateLimit,
 }));
 

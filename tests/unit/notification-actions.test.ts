@@ -29,6 +29,14 @@ vi.mock('@/lib/warehouse-helper', () => ({
     expandWarehouseAliases: (names: string[]) => names,
 }));
 
+vi.mock('@/lib/warehouse-alias.server', () => ({
+    getWarehouseAliasDirectory: vi.fn().mockResolvedValue({
+        aliasNames: ['Gudang A'],
+        groups: [['Gudang A']],
+        canonicalByAliasKey: { gudanga: 'Gudang A' },
+    }),
+}));
+
 import { getPendingNotifications } from '@/app/(DashboardLayout)/_actions/notification-actions';
 
 describe('getPendingNotifications', () => {

@@ -1,7 +1,9 @@
 import BreadcrumbComp from '@/app/(DashboardLayout)/layout/shared/breadcrumb/BreadcrumbComp';
 import { getPageSessionUser } from '@/lib/auth-server';
-import { getKproRefList } from './_actions/kpro-ref-actions';
+import { actionLogger } from '@/lib/logger';
+import { parsePaginationParams } from '@/lib/utils/pagination';
 import KproRefClient from './_components/KproRefClient';
+import { fetchKproRefData, type PaginatedKproRefResult } from './_lib/kpro-ref-data';
 
 export const dynamic = 'force-dynamic';
 export const metadata = {
@@ -39,18 +41,28 @@ export default async function KproRefPage({
 
     // 2. Baca parameter URL
     const params = await searchParams;
-    const page = Math.max(1, Number.parseInt(params.page ?? '1', 10));
-    const pageSize = Math.min(100, Math.max(10, Number.parseInt(params.pageSize ?? '20', 10)));
+    const { page, pageSize } = parsePaginationParams(params.page, params.pageSize);
     const datel = params.datel ?? 'all';
     const search = params.search ?? '';
 
-    // 3. Ambil data list referensi K-Pro
-    const result = await getKproRefList({
-        page,
-        pageSize,
-        datelFilter: datel,
-        search,
-    });
+    // 3. Ambil data list referensi K-Pro langsung tanpa memanggil getSessionUser() dua kali
+    let data: PaginatedKproRefResult | null = null;
+    let errorMessage: string | undefined;
+
+    try {
+        data = await fetchKproRefData({
+            page,
+            pageSize,
+            datelFilter: datel,
+            search,
+        });
+    } catch (err) {
+        actionLogger.error(
+            'Failed to load K-PRO ref page data',
+            err instanceof Error ? err : new Error(String(err))
+        );
+        errorMessage = err instanceof Error ? err.message : 'Gagal memuat data referensi K-PRO';
+    }
 
     return (
         <div className="flex flex-col flex-1 w-full min-w-0 max-w-full gap-4 sm:gap-6">
@@ -59,22 +71,22 @@ export default async function KproRefPage({
             </div>
 
             <KproRefClient
-                initialData={result.success ? (result.data?.items ?? []) : []}
+                initialData={data?.items ?? []}
                 pagination={
-                    result.success
+                    data
                         ? {
-                              total: result.data?.total ?? 0,
-                              page: result.data?.page ?? 1,
-                              pageSize: result.data?.pageSize ?? 20,
-                              totalPages: result.data?.totalPages ?? 0,
+                              total: data.total,
+                              page: data.page,
+                              pageSize: data.pageSize,
+                              totalPages: data.totalPages,
                           }
                         : undefined
                 }
-                error={result.success ? undefined : result.error}
+                error={errorMessage}
                 currentDatel={datel}
                 currentSearch={search}
-                datelOptions={result.success ? (result.data?.datelOptions ?? []) : []}
-                lastUpdate={result.success ? (result.data?.lastUpdate ?? null) : null}
+                datelOptions={data?.datelOptions ?? []}
+                lastUpdate={data?.lastUpdate ?? null}
             />
         </div>
     );

@@ -4,7 +4,7 @@ import { auth } from '@/lib/auth';
 import { getSessionUser } from '@/lib/auth-server';
 import { actionLogger } from '@/lib/logger';
 import { getPresenceTtlSeconds, touchUserPresence } from '@/lib/presence';
-import { rateLimit } from '@/lib/rate-limit';
+import { rateLimit } from '@/lib/security/rate-limit';
 import { redis } from '@/lib/redis';
 
 export async function POST() {

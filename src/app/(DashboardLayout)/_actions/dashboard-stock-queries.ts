@@ -26,6 +26,8 @@ const otherStockInputSchema = z.object({
 
 export async function getStockBalances() {
     try {
+        await getSessionUser();
+
         const balances = await db
             .selectFrom('inventory.stock_balance as sb')
             .innerJoin('inventory.mas_wh as w', 'w.id', 'sb.warehouse_id')

@@ -120,4 +120,25 @@ describe('GET /api/health', () => {
         expect(body.checks.worker).toBe(false);
         expect(body.checks.browser.state).toBe('down');
     });
+
+    it('redacts internal checks and PID when request comes through external proxy without token', async () => {
+        mockGetWorkerBrowserSnapshot.mockResolvedValue({
+            pid: 4242,
+            contexts: 2,
+            connected: true,
+            updatedAt: Date.now(),
+        });
+
+        const { GET } = await import('@/app/api/health/route');
+        const req = new Request('https://mtms-app.credea.biz.id/api/health', {
+            headers: { 'cf-connecting-ip': '203.0.113.10' },
+        });
+
+        const response = await GET(req);
+        const body = await response.json();
+
+        expect(response.status).toBe(200);
+        expect(body.status).toBe('ok');
+        expect(body.checks).toBeUndefined();
+    });
 });

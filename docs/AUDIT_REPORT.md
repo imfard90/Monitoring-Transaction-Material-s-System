@@ -638,3 +638,45 @@ Berdasarkan kesepakatan arsitektur ADR-007 dan penyelarasan standar `AGENTS.md` 
 | Test Suite | `pnpm test` | ✅ 101 files, 871 tests passed (100%) |
 | Production Build | `pnpm build` (Turbopack) | ✅ Compiled successfully |
 
+---
+
+## Lampiran C — Enterprise Audit, Hardening Tahap A & Tahap B (27 Des 2026)
+
+Audit komprehensif terhadap seluruh 32 rute halaman, Server Actions, API internal, rencana eksekusi query PostgreSQL, serta pipeline sinkronisasi SCMT & Windows Sync Hub menghasilkan penyelesaian penuh pada dua fase kerja (ADR-009):
+
+### C.1 Tahap A — Keamanan Aplikasi & Endpoint Internal (P0)
+
+1. **Konsolidasi Rate Limiter Fail-Closed (`@/lib/security/rate-limit`)**:
+   - Menghapus modul duplikat `src/lib/rate-limit.ts` dan menyatukan seluruh caller + mock tes ke `src/lib/security/rate-limit.ts`.
+   - Menambahkan opsi `{ failClosed: true }` wajib pada `precheckLogin`, `revokeAllUserSessions`, `forgot-password-actions`, `checkEmployeeNik`, `cancelTag`, dan `/api/stock-opname`.
+2. **Pencabutan Sesi Terverifikasi Kredensial**:
+   - `revokeAllUserSessions(email, password)` kini memverifikasi kecocokan password terhadap `auth.account` menggunakan `verifyPassword` (`better-auth/crypto`) plus rate limit IP & email fail-closed sebelum menghapus sesi Redis dan `auth.session`.
+3. **Penutupan Celah Otorisasi Server Actions**:
+   - `updateOutSapStatusToIntech` kini membaca `header` (`warehouse_id`) dan menjalankan `requireWarehouseAccess()` + `getSessionNik()` **sebelum** mengubah status `sap_out_header`.
+   - `getTechnicians`, `getMaterials`, `getMaterialsInWarehouse` (`requireWarehouseAccess`), `getOutMaterialItems` (filter `warehouse_id` Staff), `getStockBalances`, `scrapeReservationAction`, dan `checkBulkScrapingStatus` seluruhnya diproteksi fail-closed.
+   - Helper dekripsi kredensial `resolveWarehouseLensaCredentials` dipindahkan ke modul server-only non-action `src/app/(DashboardLayout)/form/out-sap/_lib/lensa-credentials.ts`, serta trigger internal `internalTriggerScraping` & `internalTriggerWOScraping` tidak lagi diekspor sebagai Server Action publik.
+4. **Proteksi Endpoint Operasional (`/api/internal/lensa-browser` & `/api/health`)**:
+   - `/api/internal/lensa-browser` wajib memakai `INTERNAL_HEALTH_TOKEN` (perbandingan digest SHA-256 constant-time), loopback langsung tanpa header proxy eksternal (`cf-connecting-ip`, `x-forwarded-for`), atau sesi admin.
+   - `/api/health` otomatis menyembunyikan rincian `checks`, `pid`, dan `contexts` dari pemanggil proxy eksternal tanpa token.
+5. **Pembersihan File Sisa JS**: Menghapus `src/lib/db/db.js` dan `src/lib/db/database.types.js` yang tidak terpakai.
+
+### C.2 Tahap B — Performa Query, SCMT Timeout, DB Migration 094 & Windows Bridge
+
+1. **Deduplikasi Auth SSR & Sanitasi Paginasi**:
+   - `getSessionUser()` di `src/lib/auth-server.ts` dibungkus `React.cache()` untuk memangkas pemanggilan berulang dalam satu render SSR Next.js.
+   - Menambahkan helper `parsePaginationParams` (`Number.isFinite`) di 7 halaman SSR + server queries Lensa/Movement/Out Material dan memperbaiki bentuk return kosong Staff di `movement-actions.ts`.
+   - Menjalankan query independen (`count`, `rows`, `filterOptions`, `lastLog`) secara paralel via `Promise.all` pada `movement-actions.ts`, `out-material-actions.ts`, `out-lensa-queries.ts`, dan `wo-lensa-queries.ts`.
+2. **Optimasi Query `hasil-rekon` (`EXPLAIN ANALYZE`)**:
+   - Merefaktor `getHasilRekonPaginated` agar mendorong predikat `WHERE` serta Top-N `ORDER BY ... LIMIT (offset + pageSize)` langsung ke kedua cabang `UNION ALL` + query `COUNT(*)` paralel.
+   - Latensi eksekusi turun dari **46,690 ms** (full scan ~30,5 ribu baris) menjadi **0,455 ms** (`Index Scan` + `162` shared buffers hit).
+   - Indeks baru `idx_wo_lensa_header_date_pemakaian` memangkas query default `wo-lensa-ref` menjadi **0,043 ms** tanpa incremental sort.
+3. **SCMT Keep-Alive & Timeout `full_enrich`**:
+   - Mengganti `urllib.request.urlopen` per-panggilan di `scripts/sync-scmt-nte.py` dengan thread-local persistent `http.client.HTTPSConnection` Keep-Alive pool untuk mengeliminasi 8.400+ TLS handshake ulang.
+   - Menaikkan timeout `full_enrich` menjadi `1.200s` dan `SCMT_NTE_SYNC_LOCK_TTL_SECONDS` menjadi `1.500s`.
+4. **Reliabilitas Windows Sync Bridge & Failback**:
+   - `win-sync-bridge-client.ts` menambah grace buffer `+15s` di atas `timeoutSecs` Windows dan menandai kegagalan token `401/403` sebagai `AUTH_REJECTED`.
+   - `kpro-win-bridge.ts` langsung menggagalkan siklus (`FAILED` + return `null` untuk memicu failback) jika ada kesalahan ETL parsial, bukan melaporkan sukses semu.
+   - Service Lensa (`out`, `wo`, `bulk-stock`) kini menyesuaikan ukuran pool berdasarkan status live `checkWinSyncBridgeHealth().online` serta mencatat mode sumber di `scraper_cronjob_log`.
+5. **Migration `094_security_definer_search_path_and_perf_indexes.sql` & Maintenance DB**:
+   - Mengunci `SET search_path` pada semua 6 prosedur `SECURITY DEFINER`, menghapus overload legacy 6-arg `inventory.sp_return_material`, menambah 12 indeks FK + indeks fungsional `TRIM()`/komposit/`pg_trgm`, serta menjalankan `VACUUM ANALYZE` pada tabelStaging & histori (`0` unpinned `SECURITY DEFINER`, `0` unindexed FK).
+

@@ -223,4 +223,47 @@ describe('executeNightlyWOLensaScrapingByNik Unit Tests', () => {
             })
         );
     });
+
+    it('returns failure outcome when ELT SP reports errorCount > 0 instead of logging success', async () => {
+        mockScrapeWOLensaHeadersByNik.mockResolvedValue([
+            {
+                pemakaian_id: '990011',
+                wo_number: '1-95602227495',
+                nama_gudang: 'SO Karangpilang',
+                nik_pemakai: '25000123',
+                tanggal_update: '2026-10-30 10:00:00',
+                formatted_date: '2026-10-30',
+                type: 'provisioning',
+                wbs: 'WBS-01',
+                gi_number: 'GI-12345',
+            },
+        ]);
+        mockDbExecute.mockImplementation(async (table: string) => {
+            if (table === 'inventory.mas_wh') {
+                return [{ id: 1, name: 'SO Karangpilang', pic_1: '21980128', pic_2: null }];
+            }
+            if (table.startsWith('auth.user')) {
+                return [
+                    {
+                        id: 'u1',
+                        nik: '21980128',
+                        lensa_acount: { username: 'karangpilang_pic', password: 'secret_password' },
+                    },
+                ];
+            }
+            if (table === 'hr.technicians') {
+                return [{ nik: '25000123', wh_id: 1 }];
+            }
+            return [];
+        });
+        mockProcessWOLensaStaging.mockResolvedValueOnce({ processedCount: 0, errorCount: 1 });
+
+        const { executeNightlyWOLensaScrapingByNik } = await import(
+            '@/lib/services/lensa-wo-service'
+        );
+
+        const outcome = await executeNightlyWOLensaScrapingByNik('system');
+        expect(outcome.success).toBe(false);
+        expect(outcome.message).toContain('SP ELT Nightly WO Lensa gagal');
+    });
 });

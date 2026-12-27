@@ -12,42 +12,46 @@ import {
     isBeforeCutoffOut,
     isWithinCutoffOut,
 } from '@/lib/lensa-scraper/lensa-out-scraper';
-import { isMasterWarehouse, KNOWN_MASTER_WAREHOUSE_NAMES } from '@/lib/warehouse-helper';
+import { isMasterWarehouse } from '@/lib/warehouse-helper';
 
-describe('Master Warehouse Validation', () => {
-    it('approves all official master warehouses and aliases', () => {
-        expect(isMasterWarehouse('SO Karangpilang')).toBe(true);
-        expect(isMasterWarehouse('SO Karang Pilang')).toBe(true);
-        expect(isMasterWarehouse('SO Gresik')).toBe(true);
-        expect(isMasterWarehouse('SO Lamongan')).toBe(true);
-        expect(isMasterWarehouse('SO Bojonegoro')).toBe(true);
-        expect(isMasterWarehouse('SO Tuban')).toBe(true);
-        expect(isMasterWarehouse('Sby Kebalen')).toBe(true);
-        expect(isMasterWarehouse('Vendors')).toBe(true);
+const dbMasterWarehouses = [
+    { name: 'SO Karangpilang' },
+    { name: 'SO Gresik' },
+    { name: 'SO Lamongan' },
+    { name: 'SO Bojonegoro' },
+    { name: 'SO Tuban' },
+    { name: 'Sby Kebalen' },
+    { name: 'Vendors' },
+];
+
+describe('Master Warehouse Validation (DB-Driven)', () => {
+    it('approves all official master warehouses and whitespace aliases when provided by DB list', () => {
+        expect(isMasterWarehouse('SO Karangpilang', dbMasterWarehouses)).toBe(true);
+        expect(isMasterWarehouse('SO Karang Pilang', dbMasterWarehouses)).toBe(true);
+        expect(isMasterWarehouse('SO Gresik', dbMasterWarehouses)).toBe(true);
+        expect(isMasterWarehouse('SO Lamongan', dbMasterWarehouses)).toBe(true);
+        expect(isMasterWarehouse('SO Bojonegoro', dbMasterWarehouses)).toBe(true);
+        expect(isMasterWarehouse('SO Tuban', dbMasterWarehouses)).toBe(true);
+        expect(isMasterWarehouse('Sby Kebalen', dbMasterWarehouses)).toBe(true);
+        expect(isMasterWarehouse('Vendors', dbMasterWarehouses)).toBe(true);
 
         // Case insensitive and whitespace tolerant
-        expect(isMasterWarehouse('so gresik')).toBe(true);
-        expect(isMasterWarehouse('  SO TUBAN  ')).toBe(true);
+        expect(isMasterWarehouse('so gresik', dbMasterWarehouses)).toBe(true);
+        expect(isMasterWarehouse('  SO TUBAN  ', dbMasterWarehouses)).toBe(true);
     });
 
     it('rejects unmanaged and unauthorized external warehouses like Lakarsantri', () => {
-        expect(isMasterWarehouse('SO Lakarsantri')).toBe(false);
-        expect(isMasterWarehouse('Lakarsantri')).toBe(false);
-        expect(isMasterWarehouse('Gudang Antah Berantah')).toBe(false);
-        expect(isMasterWarehouse(null)).toBe(false);
-        expect(isMasterWarehouse(undefined)).toBe(false);
-        expect(isMasterWarehouse('')).toBe(false);
+        expect(isMasterWarehouse('SO Lakarsantri', dbMasterWarehouses)).toBe(false);
+        expect(isMasterWarehouse('Lakarsantri', dbMasterWarehouses)).toBe(false);
+        expect(isMasterWarehouse('Gudang Antah Berantah', dbMasterWarehouses)).toBe(false);
+        expect(isMasterWarehouse(null, dbMasterWarehouses)).toBe(false);
+        expect(isMasterWarehouse(undefined, dbMasterWarehouses)).toBe(false);
+        expect(isMasterWarehouse('', dbMasterWarehouses)).toBe(false);
     });
 
-    it('contains all 8 known master names in KNOWN_MASTER_WAREHOUSE_NAMES', () => {
-        expect(KNOWN_MASTER_WAREHOUSE_NAMES).toContain('SO Karangpilang');
-        expect(KNOWN_MASTER_WAREHOUSE_NAMES).toContain('SO Karang Pilang');
-        expect(KNOWN_MASTER_WAREHOUSE_NAMES).toContain('SO Gresik');
-        expect(KNOWN_MASTER_WAREHOUSE_NAMES).toContain('SO Lamongan');
-        expect(KNOWN_MASTER_WAREHOUSE_NAMES).toContain('SO Bojonegoro');
-        expect(KNOWN_MASTER_WAREHOUSE_NAMES).toContain('SO Tuban');
-        expect(KNOWN_MASTER_WAREHOUSE_NAMES).toContain('Sby Kebalen');
-        expect(KNOWN_MASTER_WAREHOUSE_NAMES).toContain('Vendors');
+    it('returns false when no DB master warehouse list is supplied (no hardcoded fallback)', () => {
+        expect(isMasterWarehouse('SO Gresik')).toBe(false);
+        expect(isMasterWarehouse('SO Gresik', [])).toBe(false);
     });
 });
 

@@ -1,8 +1,6 @@
 'use server';
 
-import { headers } from 'next/headers';
 import { z } from 'zod';
-import { auth } from '@/lib/auth';
 import { getSessionUser } from '@/lib/auth-server';
 import { db } from '@/lib/db/db';
 import { scrapeReservation } from '@/lib/lensa-scraper/lensa-scraper';
@@ -26,9 +24,9 @@ export type { ScrapedOutLensaDetailMaterial, ScrapedOutLensaDetailResult };
 
 /**
  * Trigger internal scraping Out Lensa.
- * Delegated to executeOutLensaScraping in @/lib/services/lensa-out-service.
+ * Kept internal to this module so unauthenticated clients cannot invoke it directly.
  */
-export async function internalTriggerScraping(
+async function internalTriggerScraping(
     perpage: number = 20,
     action: ScraperAction = 'system'
 ): Promise<OutLensaScrapeOutcome> {
@@ -149,6 +147,11 @@ export async function triggerScraping(): Promise<
  */
 export async function scrapeReservationAction(id: string) {
     try {
+        const sessionUser = await getSessionUser();
+        if (sessionUser.isStaff && sessionUser.warehouseIds.length === 0) {
+            return { error: 'Akses ditolak: Anda tidak memiliki penugasan gudang.' };
+        }
+
         const cleanId = (id || '').trim();
         if (!cleanId) {
             return { error: 'Masukkan Request ID terlebih dahulu' };
@@ -165,6 +168,23 @@ export async function scrapeReservationAction(id: string) {
                 ])
             )
             .executeTakeFirst();
+
+        let targetWhId: number | null = sessionUser.warehouseIds?.[0] || null;
+        if (headerInDb?.nama_gudang) {
+            const whs = await db
+                .selectFrom('inventory.mas_wh')
+                .select(['id', 'name', 'pic_1', 'pic_2'])
+                .execute();
+            const matched = findMatchingMasterWarehouse(headerInDb.nama_gudang, whs);
+            if (matched) {
+                if (sessionUser.isStaff && !sessionUser.warehouseIds.includes(matched.id)) {
+                    return {
+                        error: `Request ID ${cleanId} terdaftar untuk gudang "${headerInDb.nama_gudang}", tidak sesuai dengan gudang penugasan Anda.`,
+                    };
+                }
+                targetWhId = matched.id;
+            }
+        }
 
         if (headerInDb) {
             const detailRows = await db
@@ -198,20 +218,8 @@ export async function scrapeReservationAction(id: string) {
         }
 
         // 2. Resolusi kandidat kredensial Lensa: PIC 1 -> fallback PIC 2 -> user -> system
-        const session = await auth.api.getSession({ headers: await headers() }).catch(() => null);
-        const sessionUser = await getSessionUser().catch(() => null);
-        const userId = session?.user?.id;
-        const nik = sessionUser?.nik ?? (session?.user as { nik?: string } | undefined)?.nik;
-
-        let targetWhId: number | null = sessionUser?.warehouseIds?.[0] || null;
-        if (headerInDb?.nama_gudang) {
-            const whs = await db
-                .selectFrom('inventory.mas_wh')
-                .select(['id', 'name', 'pic_1', 'pic_2'])
-                .execute();
-            const matched = findMatchingMasterWarehouse(headerInDb.nama_gudang, whs);
-            if (matched) targetWhId = matched.id;
-        }
+        const userId = sessionUser.userId;
+        const nik = sessionUser.nik;
 
         const candidates = await getWarehouseLensaCandidates({
             warehouseId: targetWhId,

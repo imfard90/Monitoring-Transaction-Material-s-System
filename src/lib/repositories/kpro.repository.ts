@@ -26,7 +26,7 @@ export interface KproRepository {
         errorCount: number;
     }>;
     refreshKproMaterializedViewSafe(): Promise<boolean>;
-    getLastSyncInfo(): Promise<{
+    getLastSyncInfo(options?: { includeTotal?: boolean }): Promise<{
         lastUpdatedAt: Date | null;
         totalRecords: number;
         lastJobStatus: string | null;
@@ -196,30 +196,36 @@ export function createKproRepository(customPool?: Pool): KproRepository {
 
         /**
          * Mengambil statistik status sinkronisasi terakhir untuk tampilan web nantinya.
+         * Set includeTotal=false untuk melewati full table COUNT(*) pada public.data_kpro jika UI hanya membutuhkan waktu sinkronisasi.
          */
-        async getLastSyncInfo(): Promise<{
+        async getLastSyncInfo(options?: { includeTotal?: boolean }): Promise<{
             lastUpdatedAt: Date | null;
             totalRecords: number;
             lastJobStatus: string | null;
         }> {
+            const includeTotal = options?.includeTotal ?? true;
             const pool = getPool();
-            const countRes = await pool.query<{ total: string }>(
-                'SELECT count(*) as total FROM public.data_kpro;'
-            );
-            const totalRecords = Number(countRes.rows[0]?.total || 0);
 
-            const jobRes = await pool.query<{ finished_at: Date; status: string }>(`
-                SELECT finished_at, status 
-                FROM etl.import_jobs 
-                WHERE file_name LIKE 'kpro_%' 
-                ORDER BY id DESC 
-                LIMIT 1;
-            `);
+            const [countRes, jobRes] = await Promise.all([
+                includeTotal
+                    ? pool.query<{ total: string }>(
+                          'SELECT count(*) as total FROM public.data_kpro;'
+                      )
+                    : Promise.resolve(null),
+                pool.query<{ finished_at: Date | null; status: string }>(`
+                    SELECT finished_at, status 
+                    FROM etl.import_jobs 
+                    WHERE file_name LIKE 'kpro_%' 
+                    ORDER BY id DESC 
+                    LIMIT 1;
+                `),
+            ]);
 
+            const totalRecords = countRes ? Number(countRes.rows[0]?.total || 0) : 0;
             const lastJob = jobRes.rows[0];
 
             return {
-                lastUpdatedAt: lastJob ? new Date(lastJob.finished_at) : null,
+                lastUpdatedAt: lastJob?.finished_at ? new Date(lastJob.finished_at) : null,
                 totalRecords,
                 lastJobStatus: lastJob?.status || null,
             };

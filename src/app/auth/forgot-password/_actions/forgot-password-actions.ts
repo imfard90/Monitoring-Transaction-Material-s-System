@@ -4,7 +4,7 @@ import { headers } from 'next/headers';
 import { z } from 'zod';
 import { auth } from '@/lib/auth';
 import { actionLogger, securityLogger } from '@/lib/logger';
-import { rateLimit } from '@/lib/rate-limit';
+import { rateLimit } from '@/lib/security/rate-limit';
 import { logAuthEvent } from '@/lib/security/auth-audit.service';
 import { verifyTurnstileToken } from '@/lib/security/turnstile';
 
@@ -51,7 +51,7 @@ export async function requestPasswordResetAction(params: {
         '127.0.0.1';
 
     // 3. Rate limit per IP: max 5 requests per 15 minutes (900 seconds)
-    const ipRate = await rateLimit(`forgot_pwd_ip:${clientIp}`, 5, 900);
+    const ipRate = await rateLimit(`forgot_pwd_ip:${clientIp}`, 5, 900, { failClosed: true });
     if (!ipRate.success) {
         securityLogger.warn('Forgot password rate limit exceeded for IP', undefined, { clientIp });
         return {
@@ -61,7 +61,9 @@ export async function requestPasswordResetAction(params: {
     }
 
     // 4. Rate limit per Email: max 3 requests per 15 minutes (900 seconds)
-    const emailRate = await rateLimit(`forgot_pwd_email:${email.toLowerCase()}`, 3, 900);
+    const emailRate = await rateLimit(`forgot_pwd_email:${email.toLowerCase()}`, 3, 900, {
+        failClosed: true,
+    });
     if (!emailRate.success) {
         securityLogger.warn('Forgot password rate limit exceeded for email', undefined, { email });
         return {

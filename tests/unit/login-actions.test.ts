@@ -37,12 +37,19 @@ vi.mock('@/lib/redis', () => ({
     },
 }));
 
-vi.mock('@/lib/rate-limit', () => ({
+const mockVerifyPassword = vi.fn().mockResolvedValue(true);
+
+vi.mock('better-auth/crypto', () => ({
+    verifyPassword: (...args: unknown[]) => mockVerifyPassword(...args),
+}));
+
+vi.mock('@/lib/security/rate-limit', () => ({
     rateLimit: vi.fn().mockResolvedValue({ success: true }),
 }));
 
 vi.mock('@/lib/logger', () => ({
-    actionLogger: { error: vi.fn(), info: vi.fn() },
+    actionLogger: { error: vi.fn(), info: vi.fn(), warn: vi.fn() },
+    securityLogger: { error: vi.fn(), info: vi.fn(), warn: vi.fn() },
 }));
 
 const { precheckLogin, revokeAllUserSessions, logoutUser } = await import(
@@ -150,15 +157,62 @@ describe('login-actions: precheckLogin & revokeAllUserSessions', () => {
     });
 
     describe('revokeAllUserSessions', () => {
-        it('clears presence, deletes Redis sessions and purges DB session table', async () => {
-            mockDbSelectFrom.mockReturnValue({
-                select: vi.fn().mockReturnThis(),
-                where: vi.fn().mockReturnThis(),
-                executeTakeFirst: vi.fn().mockResolvedValue({
-                    id: 'u1',
-                    nik: '12345',
-                }),
+        it('rejects empty password without touching database or Redis', async () => {
+            const res = await revokeAllUserSessions('test@example.com', '');
+            expect(res).toEqual({ success: false });
+            expect(mockDbSelectFrom).not.toHaveBeenCalled();
+            expect(mockRedisDel).not.toHaveBeenCalled();
+        });
+
+        it('rejects wrong password without clearing sessions or presence', async () => {
+            mockDbSelectFrom
+                .mockReturnValueOnce({
+                    select: vi.fn().mockReturnThis(),
+                    where: vi.fn().mockReturnThis(),
+                    executeTakeFirst: vi.fn().mockResolvedValue({
+                        id: 'u1',
+                        nik: '12345',
+                        is_active: true,
+                    }),
+                })
+                .mockReturnValueOnce({
+                    select: vi.fn().mockReturnThis(),
+                    where: vi.fn().mockReturnThis(),
+                    executeTakeFirst: vi.fn().mockResolvedValue({
+                        password: 'hashed-password-value',
+                    }),
+                });
+            mockVerifyPassword.mockResolvedValueOnce(false);
+
+            const res = await revokeAllUserSessions('test@example.com', 'wrong-pass');
+            expect(res).toEqual({ success: false });
+            expect(mockVerifyPassword).toHaveBeenCalledWith({
+                hash: 'hashed-password-value',
+                password: 'wrong-pass',
             });
+            expect(mockRedisDel).not.toHaveBeenCalled();
+            expect(mockSqlExecute).not.toHaveBeenCalled();
+        });
+
+        it('clears presence, deletes Redis sessions and purges DB session table on valid password', async () => {
+            mockDbSelectFrom
+                .mockReturnValueOnce({
+                    select: vi.fn().mockReturnThis(),
+                    where: vi.fn().mockReturnThis(),
+                    executeTakeFirst: vi.fn().mockResolvedValue({
+                        id: 'u1',
+                        nik: '12345',
+                        is_active: true,
+                    }),
+                })
+                .mockReturnValueOnce({
+                    select: vi.fn().mockReturnThis(),
+                    where: vi.fn().mockReturnThis(),
+                    executeTakeFirst: vi.fn().mockResolvedValue({
+                        password: 'hashed-password-value',
+                    }),
+                });
+            mockVerifyPassword.mockResolvedValueOnce(true);
 
             mockRedisGet.mockResolvedValueOnce(
                 JSON.stringify([{ token: 'token-1' }, { token: 'token-2' }])
@@ -166,7 +220,7 @@ describe('login-actions: precheckLogin & revokeAllUserSessions', () => {
             mockRedisScan.mockResolvedValueOnce(['0', []]);
             mockSqlExecute.mockResolvedValueOnce({ rows: [] });
 
-            const res = await revokeAllUserSessions('test@example.com');
+            const res = await revokeAllUserSessions('test@example.com', 'SecretPass123!');
             expect(res).toEqual({ success: true });
             expect(mockRedisDel).toHaveBeenCalledWith('presence:index:12345');
             expect(mockRedisDel).toHaveBeenCalledWith('token-1', 'token-2');

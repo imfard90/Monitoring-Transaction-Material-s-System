@@ -74,11 +74,14 @@ Flag these patterns immediately:
 | String-concatenated SQL | CRITICAL | Parameterized queries |
 | `innerHTML = userInput` | HIGH | Use `textContent` or DOMPurify |
 | `fetch(userProvidedUrl)` | HIGH | Whitelist allowed domains |
-| Plaintext password comparison | CRITICAL | Use `bcrypt.compare()` |
-| No auth check on route | CRITICAL | Add authentication middleware |
-| Balance check without lock | CRITICAL | Use `FOR UPDATE` in transaction |
-| No rate limiting | HIGH | Add `express-rate-limit` |
-| Logging passwords/secrets | MEDIUM | Sanitize log output |
+| Plaintext password comparison | CRITICAL | Use `verifyPassword()` / hashed comparison (`better-auth/crypto`) |
+| No auth check on route or `'use server'` export | CRITICAL | Add `getSessionUser()` / `requireWarehouseAccess()` before any read/mutation |
+| Mutate before authorization check | CRITICAL | Fetch target row & verify ownership before `UPDATE`/`DELETE` |
+| Balance check without lock | CRITICAL | Use `FOR UPDATE` in PostgreSQL SP transaction |
+| `SECURITY DEFINER` without `SET search_path` | HIGH | Pin `SET search_path = <schemas>, pg_temp` on routine |
+| Fail-open auth rate limiting | HIGH | Use `@/lib/security/rate-limit` with `{ failClosed: true }` |
+| Public exposure of `/api/internal/*` or `/api/health` PIDs | HIGH | Require loopback/token/admin on internal routes & redact external health details |
+| Logging passwords/secrets | MEDIUM | Redact log output (`actionLogger`/`securityLogger`) |
 
 ## Key Principles
 

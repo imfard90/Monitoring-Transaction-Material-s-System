@@ -15,6 +15,7 @@ import {
     type WOLensaHeader,
 } from '@/lib/lensa-scraper/lensa-scraper';
 import { actionLogger } from '@/lib/logger';
+import { createInventoryRepository } from '@/lib/repositories';
 import { lensaEltRepository } from '@/lib/repositories/lensa-elt.repository';
 import { scraperLogRepository } from '@/lib/repositories/scraper-log.repository';
 import { executeWithLensaFallback, getWarehouseLensaCandidates } from '../lensa-credential-helper';
@@ -359,14 +360,7 @@ export async function scrapeSingleWODetailService(
                     actor: sessionNik,
                 });
             } else if (header?.id) {
-                await db
-                    .deleteFrom('inventory.wo_lensa_list')
-                    .where('header_id', '=', header.id)
-                    .execute();
-                await db
-                    .deleteFrom('inventory.wo_lensa_header')
-                    .where('id', '=', header.id)
-                    .execute();
+                await createInventoryRepository(db).deleteRejectedWoLensa(header.id);
             }
 
             return {
@@ -399,7 +393,12 @@ export async function scrapeSingleWODetailService(
 
         const batchId = crypto.randomUUID();
         await lensaEltRepository.insertWOLensaStagingBatch(batchId, singlePayload, 'manual');
-        await lensaEltRepository.processWOLensaStaging(batchId);
+        const { errorCount } = await lensaEltRepository.processWOLensaStaging(batchId);
+        if (errorCount > 0) {
+            throw new Error(
+                `SP ELT WO Lensa gagal memproses detail pemakaian_id=${resolvedPemakaianId} (errorCount=${errorCount})`
+            );
+        }
         await lensaEltRepository.refreshLensaMaterializedViewsSafe();
 
         // Ambil data terbaru dari database

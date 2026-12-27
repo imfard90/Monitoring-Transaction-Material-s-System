@@ -86,7 +86,6 @@ describe('WCAG 2.1 & 2.2 AA Accessibility Guardrails', () => {
             'src/app/(DashboardLayout)/reference/wo-lensa-ref/_components/WOLensaRefClient.tsx',
             'src/app/(DashboardLayout)/reference/stock-comparison/_components/StockComparisonDetailDialog.tsx',
             'src/app/(DashboardLayout)/reference/stock-comparison/_components/StockComparisonLiveDialog.tsx',
-            'src/app/(DashboardLayout)/apps/nte-transaction/tag/_components/NteTagClient.tsx',
         ];
 
         for (const relPath of dialogFiles) {

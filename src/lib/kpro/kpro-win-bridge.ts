@@ -219,16 +219,24 @@ export async function tryExecuteKproSyncViaWindows(params: {
 
                 await kproRepository.insertRawStagingBatch(jobId, item.rawRecords, 1000);
                 const spRes = await kproRepository.callProcessKproStaging(jobId);
+                if (spRes.errorCount > 0) {
+                    throw new Error(
+                        `SP ETL mencatat ${spRes.errorCount} error untuk ${witel} (${item.psbType})`
+                    );
+                }
                 witelUpserted += spRes.compworkUpserted;
             } catch (etlErr) {
                 if (jobId > 0) {
-                    await kproRepository
-                        .updateImportJob(jobId, 'FAILED', { errorRows: 1 })
-                        .catch(() => {});
+                    try {
+                        await kproRepository.updateImportJob(jobId, 'FAILED', { errorRows: 1 });
+                    } catch {
+                        // Best-effort job failure status update
+                    }
                 }
                 kproLogger.error(
-                    `[WIN-SYNC][KPRO] ETL gagal untuk ${witel} (${item.psbType}): ${etlErr instanceof Error ? etlErr.message : String(etlErr)}`
+                    `[WIN-SYNC][KPRO] ETL gagal untuk ${witel} (${item.psbType}); memicu failback ke worker server: ${etlErr instanceof Error ? etlErr.message : String(etlErr)}`
                 );
+                return null;
             }
         }
 
