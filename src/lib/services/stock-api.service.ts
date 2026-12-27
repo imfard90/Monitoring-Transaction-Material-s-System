@@ -1,6 +1,7 @@
 import { sql } from 'kysely';
 import { db } from '@/lib/db/db';
 import { runWithDbRlsContext } from '@/lib/db/rls-context';
+import { isSuperUserFromEnv } from '@/lib/policies';
 
 export interface StockBalanceItem {
     branch: string;
@@ -13,38 +14,44 @@ export interface StockBalanceItem {
 /**
  * Service to fetch stock balances for MTMS Public API.
  * Applies warehouse scoping:
+ * - SuperUser: unrestricted across all warehouses.
  * - Staff: restricted only to warehouses where user is PIC 1 or PIC 2.
  * - Non-staff: can view stock balances across all warehouses.
  */
 export async function getStockBalancesForApiUser(user: {
     id: string;
     nik: string;
+    email?: string | null;
 }): Promise<StockBalanceItem[]> {
-    // 1. Resolve role from hr.employees -> hr.levels
-    const employee = await db
-        .selectFrom('hr.employees as e')
-        .leftJoin('hr.levels as l', 'l.id', 'e.level_id')
-        .select(['l.level_name'])
-        .where('e.nik', '=', user.nik)
-        .executeTakeFirst();
-
-    const isStaff = employee?.level_name === 'Staff';
-
+    const isSuperUser = isSuperUserFromEnv(user.email, user.nik);
+    let isStaff = false;
     let allowedWarehouseIds: number[] | null = null;
 
-    if (isStaff) {
-        // Staff: resolve assigned warehouses by PIC
-        const whs = await db
-            .selectFrom('inventory.mas_wh')
-            .select('id')
-            .where((eb) => eb.or([eb('pic_1', '=', user.nik), eb('pic_2', '=', user.nik)]))
-            .execute();
+    if (!isSuperUser) {
+        // 1. Resolve role from hr.employees -> hr.levels
+        const employee = await db
+            .selectFrom('hr.employees as e')
+            .leftJoin('hr.levels as l', 'l.id', 'e.level_id')
+            .select(['l.level_name'])
+            .where('e.nik', '=', user.nik)
+            .executeTakeFirst();
 
-        allowedWarehouseIds = whs.map((w) => w.id);
+        isStaff = employee?.level_name === 'Staff';
 
-        // If staff is not mapped to any warehouse, return empty list
-        if (allowedWarehouseIds.length === 0) {
-            return [];
+        if (isStaff) {
+            // Staff: resolve assigned warehouses by PIC
+            const whs = await db
+                .selectFrom('inventory.mas_wh')
+                .select('id')
+                .where((eb) => eb.or([eb('pic_1', '=', user.nik), eb('pic_2', '=', user.nik)]))
+                .execute();
+
+            allowedWarehouseIds = whs.map((w) => w.id);
+
+            // If staff is not mapped to any warehouse, return empty list
+            if (allowedWarehouseIds.length === 0) {
+                return [];
+            }
         }
     }
 

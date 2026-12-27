@@ -108,6 +108,35 @@ describe('mfa-actions', () => {
             expect(res.success).toBe(true);
             expect(res.deviceId).toBe('dev-1');
         });
+
+        it('passes bypassDeviceLimit=true for SuperUser matching env email and NIK', async () => {
+            vi.stubEnv('SUPERUSER_EMAIL', 'super@telkomakses.co.id');
+            vi.stubEnv('SUPERUSER_NIK', '906627');
+            try {
+                mockGetSession.mockResolvedValueOnce({
+                    user: { id: 'su-1', nik: '906627', email: 'super@telkomakses.co.id' },
+                    session: { token: 'session-token' },
+                });
+                mockCheckAndRegisterDevice.mockResolvedValueOnce({
+                    allowed: true,
+                    deviceId: 'dev-4',
+                    isNew: true,
+                    deviceCount: 4,
+                });
+
+                const res = await checkDeviceAction({ deviceFingerprint: 'valid-fingerprint-12345' });
+                expect(res.success).toBe(true);
+                expect(mockCheckAndRegisterDevice).toHaveBeenCalledWith(
+                    expect.objectContaining({
+                        userId: 'su-1',
+                        nik: '906627',
+                        bypassDeviceLimit: true,
+                    })
+                );
+            } finally {
+                vi.unstubAllEnvs();
+            }
+        });
     });
 
     describe('verifyTotpForSensitiveAction', () => {

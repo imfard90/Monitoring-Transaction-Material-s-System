@@ -41,6 +41,7 @@ export type WarehouseScopeMode = 'when-assigned' | 'always';
  * `ids && ids.length > 0` silently drops the filter and leaks all warehouses.
  */
 export function warehouseScope(user: AuthorizationUser, mode: WarehouseScopeMode): number[] | null {
+    if (user.isSuperUser) return null;
     if (!user.isStaff) return null;
     if (mode === 'when-assigned' && user.warehouseIds.length === 0) return null;
     return user.warehouseIds;
@@ -117,6 +118,7 @@ export function canUpdateInOutTag(
     header: InOutTagAuthorizationResource,
     action: InOutTagActionType
 ): boolean {
+    if (user.isSuperUser) return true;
     if (!user.isStaff) return true;
 
     const fromWarehouse = Number(header.from_wh_id);
@@ -143,6 +145,7 @@ export function canCancelInOutTag(
     header: InOutTagAuthorizationResource,
     isReturn: boolean
 ): boolean {
+    if (user.isSuperUser) return true;
     if (!user.isStaff) return true;
 
     const fromWarehouse = Number(header.from_wh_id);
@@ -178,6 +181,7 @@ export function canCancelInOutTag(
 }
 
 export function canAccessWarehouse(user: AuthorizationUser, warehouseId: number | null): boolean {
+    if (user.isSuperUser) return warehouseId !== null;
     if (!user.isStaff) return warehouseId !== null;
     if (warehouseId === null) return false;
     return user.warehouseIds.includes(warehouseId);
@@ -188,6 +192,7 @@ export function canAccessReturnWarehouse(
     fromWarehouseId: number | null,
     toWarehouseId: number | null
 ): boolean {
+    if (user.isSuperUser) return true;
     if (!user.isStaff) return true;
     if (fromWarehouseId === null || toWarehouseId === null) return false;
     return user.warehouseIds.includes(fromWarehouseId) || user.warehouseIds.includes(toWarehouseId);

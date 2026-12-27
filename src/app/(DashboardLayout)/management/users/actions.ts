@@ -10,6 +10,7 @@ import {
     requirePermissionAccess,
 } from '@/lib/auth-server';
 import { db, pool } from '@/lib/db/db';
+import { errors } from '@/lib/errors';
 import { canAssignRole, isSuperUserFromEnv, type RoleKey } from '@/lib/policies';
 import { batchGetUsersOnlineStatus } from '@/lib/presence';
 import { redis } from '@/lib/redis';
@@ -117,6 +118,23 @@ function formatScopeSummary(
             : `WH: ${names.slice(0, 2).join(', ')} (+${names.length - 2})`;
     }
     return 'Personal (NIK)';
+}
+
+async function isProtectedSuperUserTarget(
+    actorIsSuperUser: boolean,
+    target: { userId?: string; nik?: string }
+): Promise<boolean> {
+    if (actorIsSuperUser) return false;
+    let query = db.selectFrom('auth.user').select(['email', 'nik']);
+    if (target.userId) {
+        query = query.where('id', '=', target.userId);
+    } else if (target.nik) {
+        query = query.where('nik', '=', target.nik);
+    } else {
+        return false;
+    }
+    const row = await query.executeTakeFirst();
+    return Boolean(row && isSuperUserFromEnv(row.email, row.nik));
 }
 
 export async function getUsers() {
@@ -233,6 +251,13 @@ export async function saveUserScopeMappingAction(
             return {
                 success: false,
                 error: 'Akses ditolak: Anda tidak dapat memberikan role lebih tinggi dari level Anda.',
+            };
+        }
+
+        if (await isProtectedSuperUserTarget(Boolean(actor?.isSuperUser), { nik: data.userNik })) {
+            return {
+                success: false,
+                error: 'Akses ditolak: Akun SuperUser hanya dapat dikelola oleh SuperUser.',
             };
         }
 
@@ -365,6 +390,12 @@ export async function revokeDeviceByAdmin(userId: string, deviceId: string) {
     const admin = await requirePermissionAccess('users:manage');
     const parsed = revokeDeviceSchema.safeParse({ userId, deviceId });
     if (!parsed.success) return { success: false, error: 'Parameter tidak valid' };
+    if (await isProtectedSuperUserTarget(Boolean(admin?.isSuperUser), { userId: parsed.data.userId })) {
+        return {
+            success: false,
+            error: 'Akses ditolak: Akun SuperUser hanya dapat dikelola oleh SuperUser.',
+        };
+    }
     const success = await revokeUserDevice(parsed.data.userId, parsed.data.deviceId, admin.nik);
     revalidatePath('/management/users');
     return { success };
@@ -375,6 +406,12 @@ export async function resetUserMfa(userId: string) {
     const parsed = userIdSchema.safeParse(userId);
     if (!parsed.success) return { success: false, error: 'User ID tidak valid' };
     const validUserId = parsed.data;
+    if (await isProtectedSuperUserTarget(Boolean(admin?.isSuperUser), { userId: validUserId })) {
+        return {
+            success: false,
+            error: 'Akses ditolak: Akun SuperUser hanya dapat dikelola oleh SuperUser.',
+        };
+    }
 
     // 1. Disable twoFactorEnabled on user
     await db
@@ -424,9 +461,12 @@ export async function resetUserMfa(userId: string) {
 }
 
 export async function toggleUserStatus(userId: string, isActive: boolean) {
-    await requirePermissionAccess('users:manage');
+    const admin = await requirePermissionAccess('users:manage');
     const parsed = userIdSchema.safeParse(userId);
     if (!parsed.success) return;
+    if (await isProtectedSuperUserTarget(Boolean(admin?.isSuperUser), { userId: parsed.data })) {
+        throw errors.accessDenied('Akses ditolak: Akun SuperUser hanya dapat dikelola oleh SuperUser.');
+    }
 
     await db
         .updateTable('auth.user')
@@ -438,9 +478,12 @@ export async function toggleUserStatus(userId: string, isActive: boolean) {
 }
 
 export async function deleteUser(userId: string) {
-    await requirePermissionAccess('users:manage');
+    const admin = await requirePermissionAccess('users:manage');
     const parsed = userIdSchema.safeParse(userId);
     if (!parsed.success) return;
+    if (await isProtectedSuperUserTarget(Boolean(admin?.isSuperUser), { userId: parsed.data })) {
+        throw errors.accessDenied('Akses ditolak: Akun SuperUser hanya dapat dikelola oleh SuperUser.');
+    }
 
     await db.deleteFrom('auth.user').where('id', '=', parsed.data).execute();
 
@@ -448,9 +491,12 @@ export async function deleteUser(userId: string) {
 }
 
 export async function toggleUserApiApproval(userId: string, apprApi: boolean) {
-    await requirePermissionAccess('users:manage');
+    const admin = await requirePermissionAccess('users:manage');
     const parsed = userIdSchema.safeParse(userId);
     if (!parsed.success) return;
+    if (await isProtectedSuperUserTarget(Boolean(admin?.isSuperUser), { userId: parsed.data })) {
+        throw errors.accessDenied('Akses ditolak: Akun SuperUser hanya dapat dikelola oleh SuperUser.');
+    }
 
     await db
         .updateTable('auth.user')

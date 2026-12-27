@@ -1,11 +1,22 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
     checkIsStaff,
+    deleteUser,
     getSidebarUserAccess,
     getUsers,
     isUserOnline,
+    resetUserMfa,
+    toggleUserStatus,
 } from '@/app/(DashboardLayout)/management/users/actions';
-import { getSessionUser, requireManagementAccess } from '@/lib/auth-server';
+import {
+    getSessionUser,
+    requireManagementAccess,
+    requirePermissionAccess,
+} from '@/lib/auth-server';
+
+vi.mock('next/cache', () => ({
+    revalidatePath: vi.fn(),
+}));
 import { db } from '@/lib/db/db';
 import * as presenceModule from '@/lib/presence';
 
@@ -32,8 +43,18 @@ vi.mock('@/lib/repositories/rbac.repository', () => ({
 }));
 
 vi.mock('@/lib/db/db', () => ({
+    pool: { query: vi.fn().mockResolvedValue({ rows: [] }) },
     db: {
         selectFrom: vi.fn(),
+        deleteFrom: vi.fn(() => ({
+            where: vi.fn().mockReturnThis(),
+            execute: vi.fn().mockResolvedValue({}),
+        })),
+        updateTable: vi.fn(() => ({
+            set: vi.fn().mockReturnThis(),
+            where: vi.fn().mockReturnThis(),
+            execute: vi.fn().mockResolvedValue({}),
+        })),
     },
 }));
 
@@ -128,6 +149,37 @@ describe('management/users/actions', () => {
             const online = await isUserOnline('NIK001');
             expect(requireManagementAccess).toHaveBeenCalled();
             expect(online).toBe(true);
+        });
+    });
+
+    describe('SuperUser account protection in user management', () => {
+        it('blocks non-SuperUser admin from deleting, disabling, or resetting MFA on SuperUser account', async () => {
+            vi.stubEnv('SUPERUSER_EMAIL', 'super@telkomakses.co.id');
+            vi.stubEnv('SUPERUSER_NIK', '906627');
+
+            try {
+                vi.mocked(requirePermissionAccess).mockResolvedValue({
+                    nik: 'ADMIN01',
+                    isSuperUser: false,
+                } as any);
+
+                vi.mocked(db.selectFrom).mockReturnValue({
+                    select: vi.fn().mockReturnThis(),
+                    where: vi.fn().mockReturnThis(),
+                    executeTakeFirst: vi.fn().mockResolvedValue({
+                        email: 'super@telkomakses.co.id',
+                        nik: '906627',
+                    }),
+                } as any);
+
+                await expect(deleteUser('su-id-1')).rejects.toThrow('SuperUser');
+                await expect(toggleUserStatus('su-id-1', false)).rejects.toThrow('SuperUser');
+                const resetRes = await resetUserMfa('su-id-1');
+                expect(resetRes.success).toBe(false);
+                expect(resetRes.error).toContain('SuperUser');
+            } finally {
+                vi.unstubAllEnvs();
+            }
         });
     });
 });

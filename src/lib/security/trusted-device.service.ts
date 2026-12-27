@@ -51,8 +51,9 @@ export async function checkAndRegisterDevice(params: {
     ipAddress?: string | null;
     userAgent?: string | null;
     nik?: string | null;
+    bypassDeviceLimit?: boolean;
 }): Promise<DeviceCheckResult> {
-    const { userId, deviceFingerprint, ipAddress, userAgent, nik } = params;
+    const { userId, deviceFingerprint, ipAddress, userAgent, nik, bypassDeviceLimit } = params;
     const resolvedDeviceName = params.deviceName || parseDeviceName(userAgent);
 
     try {
@@ -89,8 +90,8 @@ export async function checkAndRegisterDevice(params: {
             };
         }
 
-        // New device: check 3-device limit
-        if (activeDevices.length >= MAX_TRUSTED_DEVICES_PER_USER) {
+        // New device: check 3-device limit (SuperUser bypasses limit)
+        if (!bypassDeviceLimit && activeDevices.length >= MAX_TRUSTED_DEVICES_PER_USER) {
             securityLogger.warn('Device registration blocked: max 3 devices reached', {
                 userId,
                 deviceFingerprint,

@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { auth } from '@/lib/auth';
 import { pool } from '@/lib/db/db';
 import { actionLogger, securityLogger } from '@/lib/logger';
+import { isSuperUserFromEnv } from '@/lib/policies';
 import { redis } from '@/lib/redis';
 import { logAuthEvent } from './auth-audit.service';
 import {
@@ -67,9 +68,11 @@ export async function checkDeviceAction(params: {
         }
 
         const userId = session.user.id;
+        const email = (session.user as { email?: string }).email ?? null;
         const nik = (session.user as { nik?: string }).nik ?? null;
         const ipAddress = extractClientIp(reqHeaders);
         const userAgent = reqHeaders.get('user-agent');
+        const isSuperUser = isSuperUserFromEnv(email, nik);
 
         const result = await checkAndRegisterDevice({
             userId,
@@ -78,6 +81,7 @@ export async function checkDeviceAction(params: {
             ipAddress,
             userAgent,
             nik,
+            ...(isSuperUser ? { bypassDeviceLimit: true } : {}),
         });
 
         if (!result.allowed) {
