@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AuthorizationUser, InOutTagAuthorizationResource } from '@/lib/policies';
 import {
+    canAccessInOutTagHeaderScope,
     canAccessManagement,
     canAccessReturnWarehouse,
     canAccessTechnicianManagement,
@@ -8,8 +9,10 @@ import {
     canApproveStockOpname,
     canCancelInOutTag,
     canCreateInOutTag,
+    canPerformInOutTagUpdate,
     canSyncStock,
     canUpdateInOutTag,
+    canViewInOutTag,
     resolveWarehouseScope,
     warehouseScope,
     warehouseScopeCacheKey,
@@ -301,12 +304,112 @@ describe('canApproveStockOpname', () => {
 });
 
 describe('canCreateInOutTag', () => {
-    it('allows non-Staff', () => {
+    it('allows non-Staff in legacy mode (without RBAC permissions)', () => {
         expect(canCreateInOutTag({ ...staff, isStaff: false })).toBe(true);
     });
 
-    it('denies Staff', () => {
+    it('denies Staff in legacy mode', () => {
         expect(canCreateInOutTag(staff)).toBe(false);
+    });
+
+    it('denies Teknisi and TL_SA in legacy mode', () => {
+        expect(canCreateInOutTag({ ...staff, isStaff: false, role: 'Teknisi' })).toBe(false);
+        expect(canCreateInOutTag({ ...staff, isStaff: false, roleKey: 'TL_SA' })).toBe(false);
+    });
+
+    it('allows RBAC roles only when inout_tag:create permission is present', () => {
+        expect(
+            canCreateInOutTag({
+                ...staff,
+                isStaff: false,
+                roleKey: 'PEJABAT_BRANCH',
+                permissions: ['inout_tag:create', 'inout_tag:approve_branch'],
+            })
+        ).toBe(true);
+
+        // STAFF_GUDANG has inout_tag:transfer for updates, but MUST NOT see Create TAG
+        expect(
+            canCreateInOutTag({
+                ...staff,
+                roleKey: 'STAFF_GUDANG',
+                permissions: ['inout_tag:transfer'],
+            })
+        ).toBe(false);
+
+        // Pejabat without inout_tag:create revoked in RBAC matrix is denied
+        expect(
+            canCreateInOutTag({
+                ...staff,
+                isStaff: false,
+                roleKey: 'PEJABAT_BRANCH',
+                permissions: ['inout_tag:approve_branch'],
+            })
+        ).toBe(false);
+
+        // SuperUser always allowed
+        expect(
+            canCreateInOutTag({
+                ...staff,
+                isSuperUser: true,
+                permissions: [],
+            })
+        ).toBe(true);
+    });
+});
+
+describe('canPerformInOutTagUpdate, canViewInOutTag & canAccessInOutTagHeaderScope', () => {
+    it('allows update capability for RBAC transfer or approve permissions only', () => {
+        expect(
+            canPerformInOutTagUpdate({
+                ...staff,
+                roleKey: 'STAFF_GUDANG',
+                permissions: ['inout_tag:transfer'],
+            })
+        ).toBe(true);
+
+        expect(
+            canPerformInOutTagUpdate({
+                ...staff,
+                isStaff: false,
+                roleKey: 'TEKNISI',
+                permissions: ['dashboard:view', 'stock:view', 'return:create'],
+            })
+        ).toBe(false);
+
+        expect(
+            canViewInOutTag({
+                ...staff,
+                isStaff: false,
+                roleKey: 'TEKNISI',
+                permissions: ['dashboard:view'],
+            })
+        ).toBe(false);
+
+        expect(
+            canViewInOutTag({
+                ...staff,
+                isStaff: false,
+                roleKey: 'PEJABAT_BRANCH',
+                permissions: ['inout_tag:create'],
+            })
+        ).toBe(true);
+    });
+
+    it('validates header scope against fromWhId or toWhId for scoped roles', () => {
+        const branchAdmin: AuthorizationUser = {
+            ...staff,
+            isStaff: false,
+            roleKey: 'PEJABAT_BRANCH',
+            warehouseIds: [1, 2, 3, 4, 5],
+        };
+        // Vendor (7) -> SO Gresik (2): toWhId in scope
+        expect(canAccessInOutTagHeaderScope(branchAdmin, 7, 2)).toBe(true);
+        // Vendor (7) -> Sby Kebalen (6): both outside branch scope
+        expect(canAccessInOutTagHeaderScope(branchAdmin, 7, 6)).toBe(false);
+        // Empty warehouse scope denies fail-closed
+        expect(
+            canAccessInOutTagHeaderScope({ ...branchAdmin, warehouseIds: [] }, 7, 2)
+        ).toBe(false);
     });
 });
 

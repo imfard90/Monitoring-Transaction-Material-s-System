@@ -6,7 +6,16 @@ import { getSessionUser } from '@/lib/auth-server';
 import { invalidateLiveStockCache, invalidateNotificationCache } from '@/lib/cache/lru-cache';
 import { db } from '@/lib/db/db';
 import { actionLogger } from '@/lib/logger';
-import { canAccessWarehouse, canCancelInOutTag, canUpdateInOutTag } from '@/lib/policies';
+import {
+    canAccessInOutTagHeaderScope,
+    canAccessWarehouse,
+    canCancelInOutTag,
+    canCreateInOutTag,
+    canPerformInOutTagUpdate,
+    canUpdateInOutTag,
+    hasPermission,
+    resolveWarehouseScope,
+} from '@/lib/policies';
 import { rateLimit } from '@/lib/rate-limit';
 import { inventoryRepository } from '@/lib/repositories';
 import { checkAndStoreIdempotency } from '@/lib/security/idempotency';
@@ -22,7 +31,7 @@ const createTagSchema = z
             .array(
                 z.object({
                     designator_id: z.number().int().positive(),
-                    qty: z.number().positive(),
+                    qty: z.number().int().positive(),
                 })
             )
             .min(1),
@@ -102,15 +111,18 @@ export async function createTag(payload: {
 
     try {
         const user = await getSessionUser();
-        if (user.isStaff) {
-            const hasFromAccess = canAccessWarehouse(user, payload.fromWhId);
-            const hasToAccess = canAccessWarehouse(user, payload.toWhId);
-            if (!hasFromAccess && !hasToAccess) {
-                return {
-                    success: false,
-                    error: 'Akses ditolak: Anda tidak memiliki akses ke gudang asal maupun gudang tujuan.',
-                };
-            }
+        if (!canCreateInOutTag(user)) {
+            return {
+                success: false,
+                error: 'Akses ditolak: Anda tidak memiliki izin untuk membuat InOut Tag.',
+            };
+        }
+
+        if (!canAccessInOutTagHeaderScope(user, payload.fromWhId, payload.toWhId)) {
+            return {
+                success: false,
+                error: 'Akses ditolak: Anda tidak memiliki akses ke gudang asal maupun gudang tujuan.',
+            };
         }
 
         const { isDuplicate, result } = await checkAndStoreIdempotency(
@@ -174,8 +186,15 @@ export async function updateTag(payload: {
     }
 
     try {
-        // ── Authorization: enforce warehouse scope and PIC rules per actionType ──
+        // ── Authorization: enforce RBAC permission and warehouse/PIC SBAC rules ──
         const user = await getSessionUser();
+        if (!canPerformInOutTagUpdate(user)) {
+            return {
+                success: false,
+                error: 'Akses ditolak: Anda tidak memiliki izin untuk memperbarui InOut Tag.',
+            };
+        }
+
         if (user.isStaff && payload.actionType === 'request') {
             return {
                 success: false,
@@ -183,7 +202,15 @@ export async function updateTag(payload: {
             };
         }
 
-        if (user.isStaff) {
+        const scope = resolveWarehouseScope(user);
+        if (scope.kind === 'none') {
+            return {
+                success: false,
+                error: 'Akses ditolak: Anda tidak memiliki cakupan gudang untuk memperbarui transaksi ini.',
+            };
+        }
+
+        if (user.isStaff || scope.kind === 'scoped') {
             const header = await db
                 .selectFrom('inventory.inout_tag_header as h')
                 .leftJoin('inventory.mas_wh as wh_from', 'wh_from.id', 'h.from_wh_id')
@@ -203,15 +230,24 @@ export async function updateTag(payload: {
                 return { success: false, error: 'Transaksi tidak ditemukan.' };
             }
 
-            if (!canUpdateInOutTag(user, header, payload.actionType)) {
+            if (user.isStaff && !canUpdateInOutTag(user, header, payload.actionType)) {
                 const denialMessage =
                     payload.actionType === 'send'
                         ? 'Akses ditolak: hanya PIC gudang pengirim yang dapat mengisi Send ID.'
                         : 'Akses ditolak: hanya PIC gudang penerima yang dapat mengisi Accept ID.';
                 return { success: false, error: denialMessage };
             }
+
+            if (
+                !user.isStaff &&
+                !canAccessInOutTagHeaderScope(user, header.from_wh_id, header.to_wh_id)
+            ) {
+                return {
+                    success: false,
+                    error: 'Akses ditolak: Transaksi berada di luar cakupan wilayah Anda.',
+                };
+            }
         }
-        // Non-Staff (Admin, etc.) may perform any actionType without restriction.
 
         const { isDuplicate } = await checkAndStoreIdempotency(
             payload.idemKey,
@@ -361,7 +397,22 @@ export async function acceptReturnTag(headerId: number, acceptId: string, idemKe
 
     try {
         const user = await getSessionUser();
-        if (user.isStaff) {
+        if (!canPerformInOutTagUpdate(user) && !hasPermission(user, 'return:approve')) {
+            return {
+                success: false,
+                error: 'Akses ditolak: Anda tidak memiliki izin untuk menerima transaksi return.',
+            };
+        }
+
+        const scope = resolveWarehouseScope(user);
+        if (scope.kind === 'none') {
+            return {
+                success: false,
+                error: 'Akses ditolak: Anda tidak memiliki cakupan gudang untuk menerima transaksi ini.',
+            };
+        }
+
+        if (user.isStaff || scope.kind === 'scoped') {
             const ret = await db
                 .selectFrom('inventory.return_material_header')
                 .select('warehouse_id')
@@ -372,7 +423,11 @@ export async function acceptReturnTag(headerId: number, acceptId: string, idemKe
                 return { success: false, error: 'Transaksi tidak ditemukan.' };
             }
 
-            if (!canAccessWarehouse(user, Number(ret.warehouse_id))) {
+            const targetWhId = Number(ret.warehouse_id);
+            const allowed = user.isStaff
+                ? canAccessWarehouse(user, targetWhId)
+                : scope.kind !== 'scoped' || scope.ids.includes(targetWhId);
+            if (!allowed) {
                 return {
                     success: false,
                     error: 'Akses ditolak: hanya PIC gudang tujuan return yang dapat menerima transaksi ini.',

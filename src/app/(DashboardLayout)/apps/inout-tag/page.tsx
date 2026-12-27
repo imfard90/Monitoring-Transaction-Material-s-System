@@ -1,8 +1,14 @@
 export const dynamic = 'force-dynamic';
 
 import BreadcrumbComp from '@/app/(DashboardLayout)/layout/shared/breadcrumb/BreadcrumbComp';
-import { getSessionUser } from '@/lib/auth-server';
-import { canCreateInOutTag } from '@/lib/policies';
+import { AccessDeniedState } from '@/components/auth/AccessDeniedState';
+import { getPageSessionUser } from '@/lib/auth-server';
+import {
+    canCreateInOutTag,
+    canPerformInOutTagUpdate,
+    canViewInOutTag,
+    resolveWarehouseScope,
+} from '@/lib/policies';
 import { getInOutTagFilterOptions, getInOutTagsPaginated } from './_actions/tag-actions';
 import InOutTagClient from './_components/InOutTagClient';
 
@@ -28,8 +34,16 @@ export default async function InOutTagPage({
 }: {
     searchParams: Promise<SearchParams>;
 }) {
-    const sessionUser = await getSessionUser();
+    const sessionUser = await getPageSessionUser();
+    if (!canViewInOutTag(sessionUser)) {
+        return (
+            <AccessDeniedState description="Anda tidak memiliki izin untuk mengakses halaman InOut Tag." />
+        );
+    }
+
     const canCreateTag = canCreateInOutTag(sessionUser);
+    const canUpdateTag = canPerformInOutTagUpdate(sessionUser);
+    const isScopeAll = resolveWarehouseScope(sessionUser).kind === 'all';
 
     const params = await searchParams;
     const page = Math.max(1, parseInt(params.page ?? '1', 10));
@@ -61,6 +75,8 @@ export default async function InOutTagPage({
 
             <InOutTagClient
                 canCreateTag={canCreateTag}
+                canUpdateTag={canUpdateTag}
+                isScopeAll={isScopeAll}
                 isStaff={sessionUser.isStaff}
                 warehouseIds={sessionUser.warehouseIds}
                 initialData={result.success ? result.data.tags : []}

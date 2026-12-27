@@ -64,9 +64,111 @@ vi.mock('@/lib/rate-limit', () => ({
     rateLimit: (...args: unknown[]) => mockRateLimit(...args),
 }));
 
-const { updateTag, cancelTag } = await import(
+const { createTag, updateTag, cancelTag } = await import(
     '@/app/(DashboardLayout)/apps/inout-tag/_actions/tag-commands'
 );
+
+describe('createTag RBAC + SBAC authorization', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        mockCheckAndStoreIdempotency.mockImplementation((_key, data, cb) =>
+            cb(data).then((res: any) => ({ isDuplicate: false, result: res }))
+        );
+        mockSqlExecute.mockResolvedValue({
+            rows: [{ p_id_trx: 'TRX-TAG-VDRS-GSK-26120158' }],
+        });
+    });
+
+    const validPayload = {
+        fromWhId: 7,
+        toWhId: 2,
+        requestId: 'REQ-001',
+        vendorName: 'Vendor Uji',
+        cost: 0,
+        items: [{ designator_id: 166, qty: 2 }],
+        idemKey: 'idem-create-1',
+    };
+
+    it('denies STAFF_GUDANG even when user has inout_tag:transfer and toWhId matches warehouseIds', async () => {
+        mockGetSessionUser.mockResolvedValue({
+            nik: '20950080',
+            role: 'Staff',
+            roleKey: 'STAFF_GUDANG',
+            warehouseIds: [2],
+            isStaff: true,
+            permissions: ['dashboard:view', 'stock:view', 'inout_tag:transfer'],
+        });
+
+        const result = await createTag(validPayload);
+        expect(result.success).toBe(false);
+        expect(result.error).toContain('tidak memiliki izin untuk membuat InOut Tag');
+        expect(mockSqlExecute).not.toHaveBeenCalled();
+    });
+
+    it('denies TEKNISI without inout_tag:create permission', async () => {
+        mockGetSessionUser.mockResolvedValue({
+            nik: '16881081',
+            role: 'Teknisi',
+            roleKey: 'TEKNISI',
+            warehouseIds: [],
+            isStaff: false,
+            permissions: ['dashboard:view', 'stock:view', 'return:create'],
+        });
+
+        const result = await createTag(validPayload);
+        expect(result.success).toBe(false);
+        expect(result.error).toContain('tidak memiliki izin');
+        expect(mockSqlExecute).not.toHaveBeenCalled();
+    });
+
+    it('denies scoped PEJABAT_BRANCH when neither fromWhId nor toWhId is in branch scope', async () => {
+        mockGetSessionUser.mockResolvedValue({
+            nik: '20890186',
+            role: 'Officer 3',
+            roleKey: 'PEJABAT_BRANCH',
+            warehouseIds: [1, 2, 3, 4, 5],
+            isStaff: false,
+            permissions: ['inout_tag:create', 'inout_tag:approve_branch'],
+        });
+
+        const result = await createTag({ ...validPayload, fromWhId: 7, toWhId: 6 });
+        expect(result.success).toBe(false);
+        expect(result.error).toContain('tidak memiliki akses ke gudang asal maupun gudang tujuan');
+        expect(mockSqlExecute).not.toHaveBeenCalled();
+    });
+
+    it('allows PEJABAT_BRANCH with inout_tag:create for Vendor (7) to scoped warehouse (2)', async () => {
+        mockGetSessionUser.mockResolvedValue({
+            nik: '20890186',
+            role: 'Officer 3',
+            roleKey: 'PEJABAT_BRANCH',
+            warehouseIds: [1, 2, 3, 4, 5],
+            isStaff: false,
+            permissions: ['inout_tag:create', 'inout_tag:approve_branch'],
+        });
+
+        const result = await createTag(validPayload);
+        expect(result.success).toBe(true);
+        expect(result.id_trx).toBe('TRX-TAG-VDRS-GSK-26120158');
+        expect(mockSqlExecute).toHaveBeenCalled();
+    });
+
+    it('allows SuperUser override to create tag', async () => {
+        mockGetSessionUser.mockResolvedValue({
+            nik: '906627',
+            role: 'SuperUser',
+            roleKey: null,
+            warehouseIds: [],
+            isStaff: false,
+            isSuperUser: true,
+            permissions: ['*'],
+        });
+
+        const result = await createTag({ ...validPayload, fromWhId: 7, toWhId: 6 });
+        expect(result.success).toBe(true);
+        expect(mockSqlExecute).toHaveBeenCalled();
+    });
+});
 
 describe('updateTag authorization', () => {
     beforeEach(() => {
@@ -225,6 +327,84 @@ describe('updateTag authorization', () => {
         });
 
         expect(result.success).toBe(true);
+    });
+
+    it('denies TEKNISI and roles without inout_tag update RBAC permission', async () => {
+        mockGetSessionUser.mockResolvedValue({
+            nik: '16881081',
+            role: 'Teknisi',
+            roleKey: 'TEKNISI',
+            warehouseIds: [],
+            isStaff: false,
+            permissions: ['dashboard:view', 'stock:view'],
+        });
+
+        const result = await updateTag({
+            headerId: 101,
+            actionType: 'accept',
+            actionId: 'ACC-TEK',
+            items: [{ designator_id: 166, qty: 1 }],
+            idemKey: 'idem-test-tek',
+        });
+
+        expect(result.success).toBe(false);
+        expect(result.error).toContain('tidak memiliki izin');
+        expect(mockSqlExecute).not.toHaveBeenCalled();
+    });
+
+    it('denies Staff when inout_tag:transfer permission is missing in RBAC', async () => {
+        mockGetSessionUser.mockResolvedValue({
+            nik: '21980128',
+            role: 'Staff',
+            roleKey: 'STAFF_GUDANG',
+            warehouseIds: [1],
+            isStaff: true,
+            permissions: ['dashboard:view', 'stock:view'],
+        });
+
+        const result = await updateTag({
+            headerId: 101,
+            actionType: 'accept',
+            actionId: 'ACC-NO-PERM',
+            items: [{ designator_id: 166, qty: 1 }],
+            idemKey: 'idem-test-noperm',
+        });
+
+        expect(result.success).toBe(false);
+        expect(result.error).toContain('tidak memiliki izin');
+        expect(mockSqlExecute).not.toHaveBeenCalled();
+    });
+
+    it('denies scoped PEJABAT_BRANCH when updating tag outside assigned branch warehouses', async () => {
+        mockGetSessionUser.mockResolvedValue({
+            nik: '20890186',
+            role: 'Officer 3',
+            roleKey: 'PEJABAT_BRANCH',
+            warehouseIds: [1, 2, 3, 4, 5],
+            isStaff: false,
+            permissions: ['inout_tag:create', 'inout_tag:approve_branch'],
+        });
+
+        mockDbExecuteTakeFirst.mockResolvedValue({
+            from_wh_id: 7,
+            to_wh_id: 6,
+            from_pic_1: null,
+            from_pic_2: null,
+            to_pic_1: null,
+            to_pic_2: null,
+        });
+
+        const result = await updateTag({
+            headerId: 101,
+            actionType: 'send',
+            actionId: 'SND-OUT-SCOPE',
+            items: [{ designator_id: 166, qty: 1 }],
+            idemKey: 'idem-test-scope',
+        });
+
+        expect(result.success).toBe(false);
+        expect(result.error).toContain('di luar cakupan wilayah');
+        expect(mockSqlExecute).not.toHaveBeenCalled();
     });
 });
 

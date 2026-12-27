@@ -222,6 +222,20 @@ export function canApproveStockOpname(user: AuthorizationUser): boolean {
 export function canCreateInOutTag(user: AuthorizationUser): boolean {
     if (user.isSuperUser) return true;
     if (user.permissions !== undefined) {
+        return hasPermission(user, 'inout_tag:create');
+    }
+    if (!user.role) return false;
+    return (
+        !user.isStaff &&
+        user.role !== 'Teknisi' &&
+        user.roleKey !== 'TEKNISI' &&
+        user.roleKey !== 'TL_SA'
+    );
+}
+
+export function canPerformInOutTagUpdate(user: AuthorizationUser): boolean {
+    if (user.isSuperUser) return true;
+    if (user.permissions !== undefined) {
         return (
             hasPermission(user, 'inout_tag:transfer') ||
             hasPermission(user, 'inout_tag:approve_branch') ||
@@ -229,7 +243,30 @@ export function canCreateInOutTag(user: AuthorizationUser): boolean {
             hasPermission(user, 'inout_tag:approve_area')
         );
     }
-    return !user.isStaff;
+    if (!user.role) return false;
+    return user.role !== 'Teknisi' && user.roleKey !== 'TEKNISI';
+}
+
+export function canViewInOutTag(user: AuthorizationUser): boolean {
+    return canCreateInOutTag(user) || canPerformInOutTagUpdate(user);
+}
+
+export function canAccessInOutTagHeaderScope(
+    user: AuthorizationUser,
+    fromWhId: number | string | null,
+    toWhId: number | string | null
+): boolean {
+    const scope = resolveWarehouseScope(user);
+    if (scope.kind === 'all') return true;
+    if (scope.kind === 'none') return false;
+
+    const fromId = fromWhId !== null ? Number(fromWhId) : null;
+    const toId = toWhId !== null ? Number(toWhId) : null;
+
+    return (
+        (fromId !== null && !Number.isNaN(fromId) && scope.ids.includes(fromId)) ||
+        (toId !== null && !Number.isNaN(toId) && scope.ids.includes(toId))
+    );
 }
 
 export function canSyncStock(user: AuthorizationUser): boolean {

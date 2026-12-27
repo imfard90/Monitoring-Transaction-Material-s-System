@@ -4,14 +4,14 @@ import { sql } from 'kysely';
 import { getSessionUser } from '@/lib/auth-server';
 import { db } from '@/lib/db/db';
 import { actionLogger } from '@/lib/logger';
-import { resolveWarehouseScope } from '@/lib/policies';
+import { canViewInOutTag, resolveWarehouseScope } from '@/lib/policies';
 import type { InOutTagRow } from '@/lib/types/inventory';
 
 export async function getInOutTags(offsetMonths = 0, limitMonths = 5) {
     try {
         const user = await getSessionUser();
         const scope = resolveWarehouseScope(user);
-        if (scope.kind === 'none') return { success: true, data: [] };
+        if (!canViewInOutTag(user) || scope.kind === 'none') return { success: true, data: [] };
 
         const endDate = new Date();
         endDate.setMonth(endDate.getMonth() - offsetMonths);
@@ -176,7 +176,7 @@ export async function getInOutTagsPaginated(options: GetInOutTagsPaginatedOption
         const scope = resolveWarehouseScope(user);
         const page = Math.max(1, options.page ?? 1);
         const pageSize = Math.min(100, Math.max(10, options.pageSize ?? 20));
-        if (scope.kind === 'none') {
+        if (!canViewInOutTag(user) || scope.kind === 'none') {
             return {
                 success: true,
                 data: {

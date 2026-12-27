@@ -32,6 +32,8 @@ interface UpdateTagModalProps {
     onClose: () => void;
     row: InOutTagRow | null;
     items: InOutTagItem[];
+    canUpdateTag?: boolean;
+    isScopeAll?: boolean;
     isStaff: boolean;
     warehouseIds: number[];
 }
@@ -50,6 +52,8 @@ export default function UpdateTagModal({
     onClose,
     row,
     items,
+    canUpdateTag = false,
+    isScopeAll = false,
     isStaff,
     warehouseIds,
 }: UpdateTagModalProps) {
@@ -91,7 +95,15 @@ export default function UpdateTagModal({
     const toWhId = row?.to_wh_id ?? null;
 
     const canUpdate = (() => {
-        if (!isStaff) return true; // Admin / non-Staff: bebas
+        if (!canUpdateTag) return false;
+        if (!isStaff) {
+            if (isScopeAll) return true;
+            if (warehouseIds.length === 0) return false;
+            return (
+                (fromWhId !== null && warehouseIds.includes(Number(fromWhId))) ||
+                (toWhId !== null && warehouseIds.includes(Number(toWhId)))
+            );
+        }
         if (actionType === 'request') return false;
         if (actionType === 'send')
             return fromWhId !== null && warehouseIds.includes(Number(fromWhId));
@@ -102,6 +114,10 @@ export default function UpdateTagModal({
 
     const deniedReason = (() => {
         if (canUpdate) return null;
+        if (!canUpdateTag)
+            return 'Anda tidak memiliki izin untuk memperbarui transaksi InOut Tag.';
+        if (!isStaff)
+            return 'Anda tidak berhak memperbarui transaksi di luar cakupan gudang Anda.';
         if (actionType === 'request')
             return 'Anda tidak berhak mengisi Request ID (hanya non-Staff).';
         if (actionType === 'send')

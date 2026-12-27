@@ -23,6 +23,8 @@ const InOutTagDetailModal = dynamic(() => import('./InOutTagDetailModal'), { ssr
 
 interface InOutTagClientProps {
     canCreateTag: boolean;
+    canUpdateTag?: boolean;
+    isScopeAll?: boolean;
     isStaff: boolean;
     warehouseIds: number[];
     initialData: InOutTagRow[];
@@ -50,6 +52,8 @@ interface InOutTagClientProps {
 
 export default function InOutTagClient({
     canCreateTag,
+    canUpdateTag = false,
+    isScopeAll = false,
     isStaff,
     warehouseIds,
     initialData,
@@ -204,7 +208,7 @@ export default function InOutTagClient({
                 </Card>
             </StaggerItem>
 
-            {isCreateModalOpen && (
+            {canCreateTag && isCreateModalOpen && (
                 <CreateTagModal
                     isOpen={isCreateModalOpen}
                     onClose={() => {
@@ -223,6 +227,8 @@ export default function InOutTagClient({
                     }}
                     row={updateRow}
                     items={updateItems}
+                    canUpdateTag={canUpdateTag}
+                    isScopeAll={isScopeAll}
                     isStaff={isStaff}
                     warehouseIds={warehouseIds}
                 />

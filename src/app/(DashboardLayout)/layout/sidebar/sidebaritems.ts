@@ -136,6 +136,7 @@ const SidebarContent: MenuItem[] = [
                 url: '/apps/inout-tag',
                 isPro: false,
                 requiredPermission: [
+                    'inout_tag:create',
                     'inout_tag:transfer',
                     'inout_tag:approve_branch',
                     'inout_tag:approve_regional',

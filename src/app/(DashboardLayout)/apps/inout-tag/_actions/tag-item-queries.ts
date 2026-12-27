@@ -1,14 +1,78 @@
 'use server';
 
 import { sql } from 'kysely';
-import { getSessionUser } from '@/lib/auth-server';
+import { getSessionUser, type SessionUser } from '@/lib/auth-server';
 import { db } from '@/lib/db/db';
 import { actionLogger } from '@/lib/logger';
-import { resolveWarehouseScope } from '@/lib/policies';
+import {
+    canAccessInOutTagHeaderScope,
+    canAccessWarehouse,
+    canCreateInOutTag,
+    canViewInOutTag,
+    hasPermission,
+    resolveWarehouseScope,
+} from '@/lib/policies';
 import type { InOutTagItem } from '@/lib/types/inventory';
+
+async function canReadTagHeader(
+    user: SessionUser,
+    headerId: number,
+    kind: 'inout' | 'return'
+): Promise<boolean> {
+    if (!canViewInOutTag(user) && !(kind === 'return' && hasPermission(user, 'return:approve'))) {
+        return false;
+    }
+
+    const scope = resolveWarehouseScope(user);
+    if (scope.kind === 'all') return true;
+    if (scope.kind === 'none') return false;
+
+    if (kind === 'return') {
+        const ret = await db
+            .selectFrom('inventory.return_material_header')
+            .select('warehouse_id')
+            .where('id', '=', String(headerId))
+            .executeTakeFirst();
+        if (!ret?.warehouse_id) return false;
+        return scope.ids.includes(Number(ret.warehouse_id));
+    }
+
+    const header = await db
+        .selectFrom('inventory.inout_tag_header as h')
+        .leftJoin('inventory.mas_wh as wh_from', 'wh_from.id', 'h.from_wh_id')
+        .leftJoin('inventory.mas_wh as wh_to', 'wh_to.id', 'h.to_wh_id')
+        .select([
+            'h.from_wh_id',
+            'h.to_wh_id',
+            'wh_from.pic_1 as from_pic_1',
+            'wh_from.pic_2 as from_pic_2',
+            'wh_to.pic_1 as to_pic_1',
+            'wh_to.pic_2 as to_pic_2',
+        ])
+        .where('h.id', '=', String(headerId))
+        .executeTakeFirst();
+
+    if (!header) return false;
+    if (canAccessInOutTagHeaderScope(user, header.from_wh_id, header.to_wh_id)) {
+        return true;
+    }
+
+    return (
+        header.from_pic_1 === user.nik ||
+        header.from_pic_2 === user.nik ||
+        header.to_pic_1 === user.nik ||
+        header.to_pic_2 === user.nik
+    );
+}
 
 export async function getInOutTagItems(headerId: number, type?: string) {
     try {
+        const user = await getSessionUser();
+        const kind = type === 'return' ? 'return' : 'inout';
+        if (!(await canReadTagHeader(user, headerId, kind))) {
+            return { success: false, data: [] as InOutTagItem[], error: 'Akses ditolak.' };
+        }
+
         let items: InOutTagItem[];
         if (type === 'return') {
             const rawReturnItems = await db
@@ -60,6 +124,11 @@ export async function getInOutTagItems(headerId: number, type?: string) {
 
 export async function getWarehouses() {
     try {
+        const user = await getSessionUser();
+        if (!canViewInOutTag(user)) {
+            return { success: false, data: [] };
+        }
+
         const whs = await db.selectFrom('inventory.mas_wh').selectAll().execute();
         return { success: true, data: whs };
     } catch (error) {
@@ -73,6 +142,11 @@ export async function getWarehouses() {
 
 export async function getMaterials() {
     try {
+        const user = await getSessionUser();
+        if (!canViewInOutTag(user)) {
+            return { success: false, data: [] };
+        }
+
         const mats = await db.selectFrom('inventory.materials').selectAll().execute();
         return { success: true, data: mats };
     } catch (error) {
@@ -86,6 +160,13 @@ export async function getMaterials() {
 
 export async function getMaterialsWithStock(fromWhId?: number | null) {
     try {
+        const user = await getSessionUser();
+        if (!canCreateInOutTag(user)) {
+            if (!canViewInOutTag(user) || !fromWhId || !canAccessWarehouse(user, Number(fromWhId))) {
+                return { success: false, data: [] };
+            }
+        }
+
         // If no WH selected, or vendor, return all materials with stock ~
         let checkStock = false;
 
@@ -128,6 +209,11 @@ export async function getMaterialsWithStock(fromWhId?: number | null) {
 
 export async function getInoutTagItemsByHeaderId(headerId: number) {
     try {
+        const user = await getSessionUser();
+        if (!(await canReadTagHeader(user, headerId, 'inout'))) {
+            return { success: false, error: 'Akses ditolak.' };
+        }
+
         const items = await db
             .selectFrom('inventory.inout_tag_items as items')
             .innerJoin('inventory.materials as mat', 'items.designator_id', 'mat.id')
@@ -157,6 +243,11 @@ export async function getInoutTagItemsByHeaderId(headerId: number) {
 
 export async function getReturnMaterialItemsByHeaderId(headerId: number) {
     try {
+        const user = await getSessionUser();
+        if (!(await canReadTagHeader(user, headerId, 'return'))) {
+            return { success: false, data: [], error: 'Akses ditolak.' };
+        }
+
         const items = await db
             .selectFrom('inventory.return_material_items as ri')
             .innerJoin('inventory.materials as m', 'm.id', 'ri.designator_id')
@@ -188,6 +279,7 @@ export async function getReturnMaterialItemsByHeaderId(headerId: number) {
 export async function getInOutTagFilterOptions() {
     try {
         const user = await getSessionUser();
+        if (!canViewInOutTag(user)) return { toWhOptions: [] };
         const scope = resolveWarehouseScope(user);
         if (scope.kind === 'none') return { toWhOptions: [] };
         let whQuery = db
