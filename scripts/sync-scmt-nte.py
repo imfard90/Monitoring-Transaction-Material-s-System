@@ -27,6 +27,14 @@ import uuid
 from typing import Any
 
 API_BASE = os.environ.get("SCMT_API_BASE", "https://api-item-mgt-scm.telkom.co.id").rstrip("/")
+SCMT_ORIGIN = "https://newscmt-nte.telkom.co.id"
+SCMT_USER_AGENT = os.environ.get(
+    "SCMT_USER_AGENT",
+    (
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+        "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+    ),
+)
 _PARSED_BASE = urllib.parse.urlsplit(API_BASE)
 _BASE_PATH = _PARSED_BASE.path.rstrip("/")
 _THREAD_LOCAL = threading.local()
@@ -121,21 +129,32 @@ def _reset_thread_conn() -> None:
         _THREAD_LOCAL.conn = None
 
 
-def http_get_json(path: str, token: str, retries: int = 3) -> dict[str, Any]:
-    req_path = f"{_BASE_PATH}{path}" if _BASE_PATH else path
-    headers = {
+def build_scmt_headers(token: str, *, use_keep_alive: bool = True) -> dict[str, str]:
+    """Build SCMT API headers including User-Agent required by upstream WAF."""
+    return {
         "Accept": "application/json, text/plain, */*",
         "Authorization": f"Bearer {token}",
-        "Connection": "keep-alive",
+        "Origin": SCMT_ORIGIN,
+        "Referer": f"{SCMT_ORIGIN}/",
+        "User-Agent": SCMT_USER_AGENT,
+        "Connection": "keep-alive" if use_keep_alive else "close",
     }
+
+
+def http_get_json(path: str, token: str, retries: int = 3) -> dict[str, Any]:
+    req_path = f"{_BASE_PATH}{path}" if _BASE_PATH else path
     last_err: Exception | None = None
     for attempt in range(retries):
+        use_keep_alive = attempt == 0
+        headers = build_scmt_headers(token, use_keep_alive=use_keep_alive)
         try:
             conn = _get_thread_conn()
             conn.request("GET", req_path, headers=headers)
             resp = conn.getresponse()
             raw_bytes = resp.read()
             status = resp.status
+            if not use_keep_alive or resp.will_close:
+                _reset_thread_conn()
             if status == 422:
                 return {"body": [], "_http_status": 422}
             if status in (401, 403):

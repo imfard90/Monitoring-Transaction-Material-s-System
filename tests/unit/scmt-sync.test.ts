@@ -621,4 +621,52 @@ print("PY_QUARANTINE_OK")
         );
         expect(pyCheck.trim()).toBe('PY_QUARANTINE_OK');
     });
+
+    it('sends User-Agent and Origin/Referer headers in Python sync script and live probe', async () => {
+        const pyHeaderCheck = execFileSync(
+            'python3',
+            [
+                '-B',
+                '-c',
+                `
+import importlib.util
+spec = importlib.util.spec_from_file_location("sync_scmt_nte", "scripts/sync-scmt-nte.py")
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+
+h1 = mod.build_scmt_headers("jwt-test")
+assert h1["Authorization"] == "Bearer jwt-test", h1
+assert h1["User-Agent"].startswith("Mozilla/"), h1
+assert h1["Origin"] == "https://newscmt-nte.telkom.co.id", h1
+assert h1["Referer"] == "https://newscmt-nte.telkom.co.id/", h1
+assert h1["Connection"] == "keep-alive", h1
+
+h2 = mod.build_scmt_headers("jwt-test", use_keep_alive=False)
+assert h2["Connection"] == "close", h2
+print("PY_HEADERS_OK")
+`,
+            ],
+            { cwd: process.cwd(), encoding: 'utf8' }
+        );
+        expect(pyHeaderCheck.trim()).toBe('PY_HEADERS_OK');
+
+        const fetchSpy = vi.fn().mockImplementation(
+            async () =>
+                new Response(JSON.stringify({ body: [] }), {
+                    status: 200,
+                    headers: { 'Content-Type': 'application/json' },
+                })
+        );
+        globalThis.fetch = fetchSpy as unknown as typeof fetch;
+
+        const jwt = makeFakeJwt({ id: 334196, warehouse_id: 95987176 });
+        const probe = await verifyScmtTokenLive(jwt);
+        expect(probe.ok).toBe(true);
+        const init = fetchSpy.mock.calls[0]?.[1] as
+            | { headers?: Record<string, string> }
+            | undefined;
+        expect(init?.headers?.['User-Agent']).toMatch(/^Mozilla\//);
+        expect(init?.headers?.Origin).toBe('https://newscmt-nte.telkom.co.id');
+        expect(init?.headers?.Referer).toBe('https://newscmt-nte.telkom.co.id/');
+    });
 });

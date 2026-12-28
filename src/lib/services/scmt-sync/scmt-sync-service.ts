@@ -14,6 +14,10 @@ export const SCMT_NTE_SYNC_LOCK_KEY = 'lock:scmt_nte_sync';
 export const SCMT_NTE_SYNC_LOCK_TTL_SECONDS = 1500; // 25 menit (covers full_enrich 20m timeout + buffer)
 
 const DEFAULT_SCMT_API_BASE = 'https://api-item-mgt-scm.telkom.co.id';
+const SCMT_BROWSER_ORIGIN = 'https://newscmt-nte.telkom.co.id';
+const SCMT_USER_AGENT =
+    process.env.SCMT_USER_AGENT?.trim() ||
+    'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const RESULT_MARKER = '__SCMT_SYNC_RESULT__:';
 
 function getScmtApiBase(): string {
@@ -83,6 +87,9 @@ export async function verifyScmtTokenLive(
                     headers: {
                         Accept: 'application/json, text/plain, */*',
                         Authorization: `Bearer ${token}`,
+                        Origin: SCMT_BROWSER_ORIGIN,
+                        Referer: `${SCMT_BROWSER_ORIGIN}/`,
+                        'User-Agent': SCMT_USER_AGENT,
                     },
                     cache: 'no-store',
                     signal: AbortSignal.timeout(12_000),
