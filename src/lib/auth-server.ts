@@ -4,10 +4,7 @@ import { cache } from 'react';
 import { auth } from '@/lib/auth';
 import { sessionMetaLru } from '@/lib/cache/lru-cache';
 import { db } from '@/lib/db/db';
-import {
-    runWithUserRlsContext,
-    runWithWorkerRlsContext,
-} from '@/lib/db/rls-context';
+import { runWithUserRlsContext, runWithWorkerRlsContext } from '@/lib/db/rls-context';
 
 import { errors } from '@/lib/errors';
 import { authLogger } from '@/lib/logger';
@@ -58,6 +55,8 @@ export async function getSessionNik(): Promise<string> {
                     id: session.session.id,
                     userId: user.id,
                     token: session.session.token,
+                    createdAt: session.session.createdAt,
+                    expiresAt: session.session.expiresAt,
                     user: { nik },
                 },
                 reqHeaders
@@ -137,6 +136,8 @@ const resolveSessionUserUncached = async (): Promise<SessionUser> => {
                     id: session.session.id,
                     userId,
                     token: session.session.token,
+                    createdAt: session.session.createdAt,
+                    expiresAt: session.session.expiresAt,
                     user: { nik },
                 },
                 reqHeaders

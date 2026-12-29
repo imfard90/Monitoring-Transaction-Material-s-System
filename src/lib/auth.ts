@@ -9,7 +9,11 @@ import { VerificationEmail } from './emails/verification-email';
 import { redis } from './redis';
 import { logAuthEvent } from './security/auth-audit.service';
 import { recordSessionBaseline } from './security/session-anomaly.service';
-import { enforceAbsoluteSessionLifetime } from './session-lifetime';
+import { readSecondaryStorageWithRotation } from './security/session-rotation.service';
+import {
+    enforceAbsoluteSessionLifetime,
+    SESSION_ABSOLUTE_MAX_AGE_SECONDS,
+} from './session-lifetime';
 
 const resend = new Resend(process.env.RESEND_API_KEY || 're_placeholder_secret');
 
@@ -61,14 +65,13 @@ export const auth = betterAuth({
     },
     session: {
         modelName: 'auth.session',
-        expiresIn: 60 * 60 * 10, // Absolute 10-hour maximum session lifetime.
-        updateAge: 0, // Disable sliding expiration; login time remains the hard deadline.
+        expiresIn: SESSION_ABSOLUTE_MAX_AGE_SECONDS, // Absolute 10-hour maximum session lifetime.
+        updateAge: 0, // Sliding idle timeout and rotation are managed server-side with hard 10h cap.
         disableSessionRefresh: true,
     },
     secondaryStorage: {
         get: async (key) => {
-            const value = await redis.get(key);
-            return value;
+            return readSecondaryStorageWithRotation(key);
         },
         set: async (key, value, ttl) => {
             if (ttl) {
@@ -235,6 +238,9 @@ export const auth = betterAuth({
                                         userId: session.userId,
                                         nik: userNik ?? '',
                                         headers: reqHeaders,
+                                        absoluteExpiresAtMs: session.expiresAt
+                                            ? new Date(session.expiresAt).getTime()
+                                            : undefined,
                                     });
                                 } catch {
                                     // Non-blocking in non-request environments

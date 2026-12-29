@@ -8,6 +8,7 @@ import { actionLogger, securityLogger } from '@/lib/logger';
 import { isSuperUserFromEnv } from '@/lib/policies';
 import { redis } from '@/lib/redis';
 import { logAuthEvent } from './auth-audit.service';
+import { bindDeviceFingerprintToSessionBaseline } from './session-anomaly.service';
 import {
     checkAndRegisterDevice,
     listUserDevices,
@@ -110,6 +111,20 @@ export async function checkDeviceAction(params: {
                 error: result.reason,
                 deviceCount: result.deviceCount,
             };
+        }
+
+        if (session.session?.id) {
+            const binding = await bindDeviceFingerprintToSessionBaseline(
+                session.session.id,
+                parsed.data.deviceFingerprint
+            );
+            if (binding.mismatch) {
+                return {
+                    success: false,
+                    blocked: true,
+                    error: 'Sidik jari perangkat tidak sesuai dengan sesi aktif.',
+                };
+            }
         }
 
         return {

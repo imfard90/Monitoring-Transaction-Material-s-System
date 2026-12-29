@@ -86,6 +86,7 @@ export async function proxy(request: NextRequest) {
         // Jika diarahkan karena sesi expired/invalid/anomali, bersihkan cookie basi dari browser
         const reasonParam = request.nextUrl.searchParams.get('reason');
         if (
+            reasonParam === 'idle' ||
             reasonParam === 'expired' ||
             reasonParam === 'anomaly' ||
             reasonParam === 'hijack_prevented'

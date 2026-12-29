@@ -63,7 +63,7 @@ const LoginForm = () => {
     useEffect(() => {
         const reason = searchParams.get('reason');
         if (reason === 'idle') {
-            toast.info('Anda telah logout otomatis setelah 1 jam tanpa aktivitas.');
+            toast.info('Anda telah logout otomatis setelah 30 menit tanpa aktivitas.');
         } else if (reason === 'expired') {
             toast.info('Sesi Anda telah berakhir. Silakan masuk kembali.');
         } else if (reason === 'anomaly' || reason === 'hijack_prevented') {

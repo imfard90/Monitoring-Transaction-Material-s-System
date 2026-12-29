@@ -165,6 +165,29 @@ describe('proxy authentication and reverse proxy redirect handling', () => {
         ).toBe(true);
     });
 
+    it('deletes stale session cookies when accessing auth route with reason=idle', async () => {
+        const req = new NextRequest('http://127.0.0.1:8000/auth/login?reason=idle', {
+            headers: {
+                host: '127.0.0.1:8000',
+                'x-forwarded-host': 'mtms-app.credea.biz.id',
+                'x-forwarded-proto': 'https',
+                cookie: '__Secure-better-auth.session_token=stale-token; better-auth.session_token=stale-token',
+            },
+        });
+
+        const res = await proxy(req);
+        expect(res.status).toBe(200);
+        const setCookieHeaders = res.headers.getSetCookie();
+        expect(
+            setCookieHeaders.some((header) => header.includes('better-auth.session_token=;'))
+        ).toBe(true);
+        expect(
+            setCookieHeaders.some((header) =>
+                header.includes('__Secure-better-auth.session_token=;')
+            )
+        ).toBe(true);
+    });
+
     it('sets Content-Security-Policy (enforce) and Cache-Control headers on responses', async () => {
         const req = new NextRequest('http://127.0.0.1:8000/auth/login', {
             headers: {
