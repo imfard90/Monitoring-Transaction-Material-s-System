@@ -2,7 +2,7 @@
 
 import { z } from 'zod';
 import { getSessionUser } from '@/lib/auth-server';
-import { encryptScmtToken, normalizeScmtBearerToken } from '@/lib/crypto/scmt-token';
+import { buildScmtTokenMetaRecord, encryptScmtToken } from '@/lib/crypto/scmt-token';
 import { AuthorizationError } from '@/lib/errors';
 import { actionLogger } from '@/lib/logger';
 import type { ScmtSyncJobStatus } from '@/lib/nte-stock.types';
@@ -200,6 +200,8 @@ export async function updateScmtTokenAndSyncAction(input: unknown): Promise<
           syncWarning?: string;
           verifiedOwners: string[];
           tokenOwnerLabel: string | null;
+          tokenUpgraded?: boolean;
+          tokenExp?: string | null;
       }
     | { success: false; error: string; authRejected?: boolean }
 > {
@@ -223,21 +225,12 @@ export async function updateScmtTokenAndSyncAction(input: unknown): Promise<
     }
 
     try {
-        const normalized = normalizeScmtBearerToken(parsed.data.token);
-        const encryptedToken = encryptScmtToken(normalized);
+        const encryptedToken = encryptScmtToken(probe.token);
         await scmtSyncRepository.saveEncryptedToken({
             encryptedToken,
             updatedBy: user.nik,
             tokenIat: probe.metadata.iat,
-            tokenMeta: {
-                userId: probe.metadata.userId,
-                roleId: probe.metadata.roleId,
-                buRoleId: probe.metadata.buRoleId,
-                warehouseId: probe.metadata.warehouseId,
-                warehouseOwnerId: probe.metadata.warehouseOwnerId,
-                warehouseOwnerValue: probe.metadata.warehouseOwnerValue,
-                schemeLogin: probe.metadata.schemeLogin,
-            },
+            tokenMeta: buildScmtTokenMetaRecord(probe.metadata),
         });
 
         let jobId: string | null = null;
@@ -255,7 +248,7 @@ export async function updateScmtTokenAndSyncAction(input: unknown): Promise<
         }
 
         actionLogger.info(
-            `[SCMT-TOKEN] Tokenx SCMT diperbarui oleh NIK ${user.nik} (owner: ${probe.metadata.warehouseOwnerValue ?? 'unknown'})`
+            `[SCMT-TOKEN] Tokenx SCMT diperbarui oleh NIK ${user.nik} (owner: ${probe.metadata.warehouseOwnerValue ?? 'unknown'}, upgraded=${probe.wasUpgraded}, exp=${probe.metadata.exp ?? 'none'})`
         );
 
         return {
@@ -264,6 +257,8 @@ export async function updateScmtTokenAndSyncAction(input: unknown): Promise<
             syncWarning,
             verifiedOwners: probe.probedEndpoints.map((ep) => ep.owner.toUpperCase()),
             tokenOwnerLabel: probe.metadata.warehouseOwnerValue,
+            tokenUpgraded: probe.wasUpgraded,
+            tokenExp: probe.metadata.exp,
         };
     } catch (error) {
         actionLogger.error(

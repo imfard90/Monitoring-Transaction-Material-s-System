@@ -217,6 +217,11 @@ export function NteSyncStatusSheet({
                                         {syncControl.tokenOwnerLabel
                                             ? ` (${syncControl.tokenOwnerLabel})`
                                             : ''}
+                                        {syncControl.tokenExp
+                                            ? ` • Kedaluwarsa: ${formatDateId(syncControl.tokenExp)}`
+                                            : syncControl.tokenIat
+                                              ? ' • Mode: Token sesi otomatis (tanpa batas exp)'
+                                              : ''}
                                     </p>
                                 )}
 

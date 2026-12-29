@@ -129,6 +129,7 @@ export interface NteScmtSyncControl {
     tokenUpdatedAt: string | null;
     tokenUpdatedBy: string | null;
     tokenIat: string | null;
+    tokenExp?: string | null;
     tokenOwnerLabel: string | null;
     recentRuns: NteScmtRunHistoryItem[];
 }

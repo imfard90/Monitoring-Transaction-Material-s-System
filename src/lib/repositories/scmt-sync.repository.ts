@@ -21,6 +21,7 @@ export interface ScmtSyncConfigRecord {
     tokenUpdatedAt: string | null;
     tokenUpdatedBy: string | null;
     tokenIat: string | null;
+    tokenExp?: string | null;
     tokenOwnerLabel: string | null;
 }
 
@@ -89,6 +90,10 @@ export function createScmtSyncRepository(customPool?: Pool) {
                 row.token_meta && typeof row.token_meta.warehouseOwnerValue === 'string'
                     ? row.token_meta.warehouseOwnerValue
                     : null;
+            const tokenExp =
+                row.token_meta && typeof row.token_meta.exp === 'string'
+                    ? row.token_meta.exp
+                    : null;
 
             return {
                 hasEncryptedToken: Boolean(row.has_encrypted_token),
@@ -104,6 +109,7 @@ export function createScmtSyncRepository(customPool?: Pool) {
                 tokenUpdatedAt: toIso(row.token_updated_at),
                 tokenUpdatedBy: row.token_updated_by,
                 tokenIat: toIso(row.token_iat),
+                tokenExp,
                 tokenOwnerLabel: ownerVal,
             };
         },
@@ -179,6 +185,34 @@ export function createScmtSyncRepository(customPool?: Pool) {
                     params.tokenIat,
                     JSON.stringify(params.tokenMeta),
                 ]
+            );
+        },
+
+        /**
+         * Merotasi Tokenx terenkripsi secara otomatis memakai sliding token terbaru dari API SCMT
+         * tanpa mengubah histori aktor (`token_updated_by`) maupun status sync yang sedang berjalan.
+         */
+        async rotateEncryptedToken(params: {
+            encryptedToken: string;
+            tokenIat: string | null;
+            tokenMeta: Record<string, unknown>;
+        }): Promise<void> {
+            const pool = getPool();
+            await pool.query(
+                `
+                UPDATE nte_inventory.scmt_sync_config
+                SET
+                    encrypted_token    = $1,
+                    token_updated_at   = NOW(),
+                    token_iat          = $2::timestamptz,
+                    token_meta         = $3::jsonb,
+                    auth_status        = 'ACTIVE',
+                    last_error_code    = NULL,
+                    last_error_message = NULL,
+                    updated_at         = NOW()
+                WHERE id = 1;
+                `,
+                [params.encryptedToken, params.tokenIat, JSON.stringify(params.tokenMeta)]
             );
         },
 

@@ -1,10 +1,13 @@
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import {
+    buildScmtTokenMetaRecord,
     decryptScmtToken,
+    encryptScmtToken,
     normalizeScmtBearerToken,
     parseScmtJwtMetadata,
     type ScmtJwtMetadata,
+    selectBestScmtToken,
 } from '@/lib/crypto/scmt-token';
 import { actionLogger } from '@/lib/logger';
 import { scmtSyncRepository } from '@/lib/repositories/scmt-sync.repository';
@@ -33,8 +36,20 @@ function redactSecret(text: string, secret?: string | null): string {
     return safe;
 }
 
+function buildScmtRequestHeaders(token: string): Record<string, string> {
+    return {
+        Accept: 'application/json, text/plain, */*',
+        Authorization: `Bearer ${token}`,
+        Origin: SCMT_BROWSER_ORIGIN,
+        Referer: `${SCMT_BROWSER_ORIGIN}/`,
+        'User-Agent': SCMT_USER_AGENT,
+    };
+}
+
 export interface ScmtTokenProbeResult {
     ok: true;
+    token: string;
+    wasUpgraded: boolean;
     metadata: ScmtJwtMetadata;
     probedEndpoints: Array<{
         addressName: string;
@@ -58,9 +73,8 @@ export async function verifyScmtTokenLive(
     rawToken: string
 ): Promise<ScmtTokenProbeResult | ScmtTokenProbeError> {
     const token = normalizeScmtBearerToken(rawToken);
-    let metadata: ScmtJwtMetadata;
     try {
-        metadata = parseScmtJwtMetadata(token);
+        parseScmtJwtMetadata(token);
     } catch (err) {
         return {
             ok: false,
@@ -84,13 +98,7 @@ export async function verifyScmtTokenLive(
             try {
                 const res = await fetch(url, {
                     method: 'GET',
-                    headers: {
-                        Accept: 'application/json, text/plain, */*',
-                        Authorization: `Bearer ${token}`,
-                        Origin: SCMT_BROWSER_ORIGIN,
-                        Referer: `${SCMT_BROWSER_ORIGIN}/`,
-                        'User-Agent': SCMT_USER_AGENT,
-                    },
+                    headers: buildScmtRequestHeaders(token),
                     cache: 'no-store',
                     signal: AbortSignal.timeout(12_000),
                 });
@@ -115,10 +123,11 @@ export async function verifyScmtTokenLive(
                     };
                 }
 
-                const json = (await res.json()) as { body?: unknown };
+                const json = (await res.json()) as { body?: unknown; token?: unknown };
                 const itemCount = Array.isArray(json.body) ? json.body.length : 0;
                 return {
                     ok: true as const,
+                    returnedToken: typeof json.token === 'string' ? json.token : null,
                     endpoint: {
                         addressName: ep.addressName,
                         owner: ep.owner,
@@ -161,11 +170,66 @@ export async function verifyScmtTokenLive(
         };
     }
 
+    const returnedTokens = settled.flatMap((item) =>
+        item.ok && item.returnedToken ? [item.returnedToken] : []
+    );
+    const best = selectBestScmtToken(token, returnedTokens);
+
     return {
         ok: true,
-        metadata,
+        token: best.token,
+        wasUpgraded: best.upgraded,
+        metadata: best.metadata,
         probedEndpoints: settled.flatMap((item) => (item.ok ? [item.endpoint] : [])),
     };
+}
+
+/**
+ * Mengambil token sliding terbaru (`json.token`) dari 1 endpoint SCMT yang ringan
+ * lalu menyimpannya terenkripsi jika lebih baru atau tidak membawa batas `exp`.
+ */
+export async function rotateActiveScmtTokenFromApi(
+    currentToken: string,
+    reason: 'pre_sync_upgrade' | 'post_sync_slide'
+): Promise<string> {
+    const endpoints = await scmtSyncRepository.listActiveProbeEndpoints().catch(() => []);
+    const locationId = endpoints[0]?.scmtLocationId ?? 95987176;
+    const url = `${getScmtApiBase()}/product-detail-by-location-id/?type_location_id=3&parent_location_id=${locationId}&product_id=ALL`;
+
+    try {
+        const res = await fetch(url, {
+            method: 'GET',
+            headers: buildScmtRequestHeaders(currentToken),
+            cache: 'no-store',
+            signal: AbortSignal.timeout(10_000),
+        });
+        if (!res.ok) return currentToken;
+
+        const json = (await res.json()) as { token?: unknown };
+        if (typeof json.token !== 'string' || !json.token.trim()) return currentToken;
+
+        const best = selectBestScmtToken(currentToken, [json.token]);
+        if (!best.upgraded) return currentToken;
+
+        await scmtSyncRepository.rotateEncryptedToken({
+            encryptedToken: encryptScmtToken(best.token),
+            tokenIat: best.metadata.iat,
+            tokenMeta: {
+                ...buildScmtTokenMetaRecord(best.metadata),
+                lastRotationReason: reason,
+            },
+        });
+        actionLogger.info(
+            `[SCMT-SYNC] Tokenx berhasil dirotasi (${reason}, exp=${best.metadata.exp ?? 'none'}, iat=${best.metadata.iat ?? 'unknown'})`
+        );
+        return best.token;
+    } catch (err) {
+        actionLogger.warn(
+            `[SCMT-SYNC] Rotasi Tokenx (${reason}) dilewati:`,
+            err instanceof Error ? err : { error: String(err) }
+        );
+        return currentToken;
+    }
 }
 
 /**
@@ -262,7 +326,7 @@ export async function executeScmtNteSync(options: {
     const triggeredBy = options.triggeredBy || (action === 'system' ? 'system' : 'manual');
 
     // Circuit breaker: jika cron mendeteksi token sudah AUTH_EXPIRED, hentikan spam hit hingga token diperbarui via UI
-    const { token, authStatus } = await resolveActiveScmtToken();
+    const { token, authStatus, source } = await resolveActiveScmtToken();
     if (action === 'system' && authStatus === 'AUTH_EXPIRED') {
         actionLogger.info(
             '[SCMT-SYNC] Jadwal otomatis dilewati: Tokenx berstatus AUTH_EXPIRED (menunggu pembaruan via UI).'
@@ -330,6 +394,19 @@ export async function executeScmtNteSync(options: {
     }
 
     await scmtSyncRepository.markSyncRunning({ syncMode: mode, triggeredBy }).catch(() => {});
+
+    let activeToken = token;
+    if (source === 'db') {
+        try {
+            const currentMeta = parseScmtJwtMetadata(activeToken);
+            if (currentMeta.exp !== null) {
+                activeToken = await rotateActiveScmtTokenFromApi(activeToken, 'pre_sync_upgrade');
+            }
+        } catch {
+            // Biarkan fallback ke eksekusi Python jika token lama tidak lolos pre-parse lokal
+        }
+    }
+
     await options.onProgress?.(
         `Menghubungi SCMT API (mode ${mode === 'full_enrich' ? 'Full Enrich' : 'Delta Incremental'})...`
     );
@@ -358,7 +435,7 @@ export async function executeScmtNteSync(options: {
             cwd: process.cwd(),
             env: {
                 ...process.env,
-                SCMT_BEARER_TOKEN: token,
+                SCMT_BEARER_TOKEN: activeToken,
             },
             stdio: ['ignore', 'pipe', 'pipe'],
         });
@@ -433,6 +510,10 @@ export async function executeScmtNteSync(options: {
     }
 
     if (execResult.exitCode === 0 && parsed?.ok) {
+        if (source === 'db') {
+            await rotateActiveScmtTokenFromApi(activeToken, 'post_sync_slide');
+        }
+
         const warehouses = Number(parsed.warehouses ?? 0);
         const insertedSn = Number(parsed.inserted_sn ?? 0);
         const updatedSn = Number(parsed.updated_sn ?? 0);
@@ -467,9 +548,9 @@ export async function executeScmtNteSync(options: {
     const errorCode = parsed?.error_code || (authExpired ? 'AUTH_EXPIRED' : 'SYNC_ERROR');
     const rawMsg =
         parsed?.error_message ||
-        redactSecret(execResult.stderr.trim() || execResult.stdout.trim(), token) ||
+        redactSecret(execResult.stderr.trim() || execResult.stdout.trim(), activeToken) ||
         `Sinkronisasi SCMT gagal (exit=${execResult.exitCode ?? 'unknown'}).`;
-    const safeMsg = redactSecret(rawMsg, token).slice(0, 500);
+    const safeMsg = redactSecret(redactSecret(rawMsg, activeToken), token).slice(0, 500);
 
     actionLogger.error(`[SCMT-SYNC] Failed (${errorCode}): ${safeMsg}`);
     await scraperLogRepository

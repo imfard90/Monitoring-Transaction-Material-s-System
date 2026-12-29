@@ -80,6 +80,85 @@ export function parseScmtJwtMetadata(rawToken: string): ScmtJwtMetadata {
     };
 }
 
+function toEpochMs(iso: string | null): number {
+    if (!iso) return 0;
+    const ms = Date.parse(iso);
+    return Number.isFinite(ms) ? ms : 0;
+}
+
+function isCandidateStrictlyBetter(candidate: ScmtJwtMetadata, current: ScmtJwtMetadata): boolean {
+    const candHasNoExp = candidate.exp === null;
+    const curHasNoExp = current.exp === null;
+
+    // SCMT login issues 1h exp tokens, whereas API data responses return session tokens without exp.
+    if (candHasNoExp && !curHasNoExp) return true;
+    if (!candHasNoExp && curHasNoExp) return false;
+
+    const candIat = toEpochMs(candidate.iat);
+    const curIat = toEpochMs(current.iat);
+
+    if (candHasNoExp && curHasNoExp) {
+        return candIat > curIat;
+    }
+
+    const candExp = toEpochMs(candidate.exp);
+    const curExp = toEpochMs(current.exp);
+    if (candExp !== curExp) return candExp > curExp;
+    return candIat > curIat;
+}
+
+/**
+ * Memilih JWT SCMT terbaik dari token awal dan kandidat `json.token` hasil respons API SCMT:
+ * selalu memprioritaskan session token tanpa `exp`, lalu `exp` terpanjang / `iat` terbaru.
+ */
+export function selectBestScmtToken(
+    baseToken: string,
+    candidates: readonly unknown[]
+): { token: string; metadata: ScmtJwtMetadata; upgraded: boolean } {
+    const normalizedBase = normalizeScmtBearerToken(baseToken);
+    let bestToken = normalizedBase;
+    let bestMeta = parseScmtJwtMetadata(normalizedBase);
+
+    for (const rawCandidate of candidates) {
+        if (typeof rawCandidate !== 'string' || !rawCandidate.trim()) continue;
+        let normalizedCandidate: string;
+        let candidateMeta: ScmtJwtMetadata;
+        try {
+            normalizedCandidate = normalizeScmtBearerToken(rawCandidate);
+            candidateMeta = parseScmtJwtMetadata(normalizedCandidate);
+        } catch {
+            continue;
+        }
+
+        if (isCandidateStrictlyBetter(candidateMeta, bestMeta)) {
+            bestToken = normalizedCandidate;
+            bestMeta = candidateMeta;
+        }
+    }
+
+    return {
+        token: bestToken,
+        metadata: bestMeta,
+        upgraded: bestToken !== normalizedBase,
+    };
+}
+
+/**
+ * Menyusun payload `token_meta` JSONB non-rahasia untuk disimpan ke `nte_inventory.scmt_sync_config`.
+ */
+export function buildScmtTokenMetaRecord(metadata: ScmtJwtMetadata): Record<string, unknown> {
+    return {
+        userId: metadata.userId,
+        roleId: metadata.roleId,
+        buRoleId: metadata.buRoleId,
+        warehouseId: metadata.warehouseId,
+        warehouseOwnerId: metadata.warehouseOwnerId,
+        warehouseOwnerValue: metadata.warehouseOwnerValue,
+        schemeLogin: metadata.schemeLogin,
+        exp: metadata.exp,
+    };
+}
+
 /**
  * Mengenkripsi Tokenx SCMT dengan AES-256-GCM (<iv-hex>:<authTag-hex>:<ciphertext-hex>).
  */

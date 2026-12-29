@@ -191,6 +191,7 @@ export async function getNteStockOverviewAction(input: {
                     tokenUpdatedAt: canManage ? (configMeta?.tokenUpdatedAt ?? null) : null,
                     tokenUpdatedBy: canManage ? (configMeta?.tokenUpdatedBy ?? null) : null,
                     tokenIat: canManage ? (configMeta?.tokenIat ?? null) : null,
+                    tokenExp: canManage ? (configMeta?.tokenExp ?? null) : null,
                     tokenOwnerLabel: canManage ? (configMeta?.tokenOwnerLabel ?? null) : null,
                     recentRuns: sanitizedRuns,
                 },

@@ -34,7 +34,20 @@ interface JwtClientPreview {
     roleId: number | null;
     schemeLogin: string | null;
     iatIso: string | null;
+    expIso: string | null;
+    ttlMinutes: number | null;
 }
+
+const INVALID_JWT_PREVIEW: JwtClientPreview = {
+    validFormat: false,
+    ownerLabel: null,
+    warehouseId: null,
+    roleId: null,
+    schemeLogin: null,
+    iatIso: null,
+    expIso: null,
+    ttlMinutes: null,
+};
 
 function decodeJwtClientPreview(raw: string): JwtClientPreview | null {
     let cleaned = raw.trim();
@@ -52,14 +65,7 @@ function decodeJwtClientPreview(raw: string): JwtClientPreview | null {
 
     const parts = cleaned.split('.');
     if (parts.length !== 3 || parts.some((p) => !/^[A-Za-z0-9_-]+$/.test(p))) {
-        return {
-            validFormat: false,
-            ownerLabel: null,
-            warehouseId: null,
-            roleId: null,
-            schemeLogin: null,
-            iatIso: null,
-        };
+        return INVALID_JWT_PREVIEW;
     }
 
     try {
@@ -70,6 +76,9 @@ function decodeJwtClientPreview(raw: string): JwtClientPreview | null {
         const decoded = JSON.parse(new TextDecoder().decode(bytes)) as Record<string, unknown>;
 
         const iatSec = typeof decoded.iat === 'number' ? decoded.iat : null;
+        const expSec = typeof decoded.exp === 'number' ? decoded.exp : null;
+        const ttlMinutes =
+            iatSec && expSec && expSec > iatSec ? Math.round((expSec - iatSec) / 60) : null;
         return {
             validFormat: true,
             ownerLabel:
@@ -80,16 +89,11 @@ function decodeJwtClientPreview(raw: string): JwtClientPreview | null {
             roleId: typeof decoded.role_id === 'number' ? decoded.role_id : null,
             schemeLogin: typeof decoded.scheme_login === 'string' ? decoded.scheme_login : null,
             iatIso: iatSec && iatSec > 0 ? new Date(iatSec * 1000).toISOString() : null,
+            expIso: expSec && expSec > 0 ? new Date(expSec * 1000).toISOString() : null,
+            ttlMinutes,
         };
     } catch {
-        return {
-            validFormat: false,
-            ownerLabel: null,
-            warehouseId: null,
-            roleId: null,
-            schemeLogin: null,
-            iatIso: null,
-        };
+        return INVALID_JWT_PREVIEW;
     }
 }
 
@@ -148,7 +152,9 @@ export function NteScmtTokenDialog({
             }
 
             toast.success(
-                `Tokenx SCMT terverifikasi (${res.verifiedOwners.join(' & ')}) dan disimpan terenkripsi.`
+                res.tokenUpgraded
+                    ? `Tokenx SCMT terverifikasi (${res.verifiedOwners.join(' & ')}) dan otomatis di-upgrade ke token sesi jangka panjang.`
+                    : `Tokenx SCMT terverifikasi (${res.verifiedOwners.join(' & ')}) dan disimpan terenkripsi.`
             );
             onTokenSaved?.();
 
@@ -239,6 +245,14 @@ export function NteScmtTokenDialog({
                                     Diterbitkan:{' '}
                                     <strong className="text-foreground">
                                         {preview.iatIso ? formatDateId(preview.iatIso) : '—'}
+                                    </strong>
+                                </span>
+                                <span className="sm:col-span-2">
+                                    Masa Berlaku:{' '}
+                                    <strong className="text-foreground">
+                                        {preview.expIso
+                                            ? `${formatDateId(preview.expIso)}${preview.ttlMinutes ? ` (${preview.ttlMinutes} mnt — otomatis di-upgrade ke token sesi saat disimpan)` : ''}`
+                                            : 'Token sesi tanpa batas exp'}
                                     </strong>
                                 </span>
                             </div>

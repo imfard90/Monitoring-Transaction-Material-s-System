@@ -3,10 +3,12 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+    buildScmtTokenMetaRecord,
     decryptScmtToken,
     encryptScmtToken,
     normalizeScmtBearerToken,
     parseScmtJwtMetadata,
+    selectBestScmtToken,
 } from '@/lib/crypto/scmt-token';
 import { AuthorizationError } from '@/lib/errors';
 import { canManageScmtSync } from '@/lib/policies';
@@ -25,6 +27,7 @@ const mockGetOverview = vi.fn();
 const mockListActiveProbeEndpoints = vi.fn();
 const mockGetEncryptedToken = vi.fn();
 const mockSaveEncryptedToken = vi.fn();
+const mockRotateEncryptedToken = vi.fn();
 const mockGetSyncConfigMeta = vi.fn();
 const mockListRecentRuns = vi.fn();
 const mockMarkSyncRunning = vi.fn();
@@ -82,6 +85,7 @@ vi.mock('@/lib/repositories/scmt-sync.repository', () => ({
         listActiveProbeEndpoints: (...args: unknown[]) => mockListActiveProbeEndpoints(...args),
         getEncryptedToken: (...args: unknown[]) => mockGetEncryptedToken(...args),
         saveEncryptedToken: (...args: unknown[]) => mockSaveEncryptedToken(...args),
+        rotateEncryptedToken: (...args: unknown[]) => mockRotateEncryptedToken(...args),
         getSyncConfigMeta: (...args: unknown[]) => mockGetSyncConfigMeta(...args),
         listRecentRuns: (...args: unknown[]) => mockListRecentRuns(...args),
         markSyncRunning: (...args: unknown[]) => mockMarkSyncRunning(...args),
@@ -89,7 +93,9 @@ vi.mock('@/lib/repositories/scmt-sync.repository', () => ({
     },
 }));
 
-const { verifyScmtTokenLive } = await import('@/lib/services/scmt-sync/scmt-sync-service');
+const { verifyScmtTokenLive, rotateActiveScmtTokenFromApi } = await import(
+    '@/lib/services/scmt-sync/scmt-sync-service'
+);
 const { updateScmtTokenAndSyncAction, triggerScmtSyncAction, checkScmtSyncJobStatusAction } =
     await import('@/app/(DashboardLayout)/_actions/nte-scmt-sync-actions');
 const { getNteStockOverviewAction } = await import(
@@ -146,6 +152,36 @@ describe('SCMT Token Crypto & JWT Metadata', () => {
         const parts = encrypted.split(':');
         const tamperedTag = parts[1].replace(/^./, parts[1][0] === 'a' ? 'b' : 'a');
         expect(() => decryptScmtToken(`${parts[0]}:${tamperedTag}:${parts[2]}`)).toThrow();
+    });
+
+    it('prefers SCMT API session tokens without exp over 1-hour login JWTs', () => {
+        const loginJwt = makeFakeJwt({
+            id: 334196,
+            warehouse_id: 88720812,
+            iat: 1798552689,
+            exp: 1798556289,
+        });
+        const sessionJwt = makeFakeJwt({
+            id: 334196,
+            warehouse_id: 88720812,
+            iat: 1798553267,
+        });
+        const newerSessionJwt = makeFakeJwt({
+            id: 334196,
+            warehouse_id: 88720812,
+            iat: 1798554000,
+        });
+
+        const upgraded = selectBestScmtToken(loginJwt, ['invalid', sessionJwt, newerSessionJwt]);
+        expect(upgraded.upgraded).toBe(true);
+        expect(upgraded.token).toBe(newerSessionJwt);
+        expect(upgraded.metadata.exp).toBeNull();
+        expect(buildScmtTokenMetaRecord(upgraded.metadata).exp).toBeNull();
+
+        // Never downgrades a non-expiring session token back to a short-lived login token
+        const keepSession = selectBestScmtToken(sessionJwt, [loginJwt]);
+        expect(keepSession.upgraded).toBe(false);
+        expect(keepSession.token).toBe(sessionJwt);
     });
 });
 
@@ -668,5 +704,84 @@ print("PY_HEADERS_OK")
         expect(init?.headers?.['User-Agent']).toMatch(/^Mozilla\//);
         expect(init?.headers?.Origin).toBe('https://newscmt-nte.telkom.co.id');
         expect(init?.headers?.Referer).toBe('https://newscmt-nte.telkom.co.id/');
+    });
+
+    it('auto-upgrades a 1-hour login JWT to SCMT response session token without exp during live probe & rotation', async () => {
+        const loginJwt = makeFakeJwt({
+            id: 334196,
+            warehouse_id: 88720812,
+            warehouse_owner_value: 'Regular Warehouse',
+            iat: 1798552689,
+            exp: 1798556289,
+        });
+        const upgradedSessionJwt = makeFakeJwt({
+            id: 334196,
+            warehouse_id: 88720812,
+            warehouse_owner_value: 'Regular Warehouse',
+            iat: 1798553267,
+        });
+
+        globalThis.fetch = vi.fn().mockImplementation(
+            async () =>
+                new Response(
+                    JSON.stringify({
+                        body: [{ serial_number: 'SN1' }],
+                        token: upgradedSessionJwt,
+                    }),
+                    { status: 200, headers: { 'Content-Type': 'application/json' } }
+                )
+        ) as unknown as typeof fetch;
+
+        mockGetSessionUser.mockResolvedValue({
+            nik: '906627',
+            role: 'SuperUser',
+            isSuperUser: true,
+            warehouseIds: [],
+            isStaff: false,
+            permissions: ['*'],
+        });
+
+        const res = await updateScmtTokenAndSyncAction({
+            token: loginJwt,
+            mode: 'incremental',
+            runSync: false,
+        });
+
+        expect(res.success).toBe(true);
+        if (res.success) {
+            expect(res.tokenUpgraded).toBe(true);
+            expect(res.tokenExp).toBeNull();
+        }
+        expect(mockSaveEncryptedToken).toHaveBeenCalledTimes(1);
+        const saved = mockSaveEncryptedToken.mock.calls[0]?.[0] as {
+            encryptedToken: string;
+            tokenMeta: { exp: string | null };
+        };
+        expect(decryptScmtToken(saved.encryptedToken)).toBe(upgradedSessionJwt);
+        expect(saved.tokenMeta.exp).toBeNull();
+
+        // Post-sync / pre-sync sliding rotation upgrades an existing finite-exp token in DB too
+        const nextSlideJwt = makeFakeJwt({
+            id: 334196,
+            warehouse_id: 88720812,
+            iat: 1798555000,
+        });
+        globalThis.fetch = vi.fn().mockResolvedValue(
+            new Response(JSON.stringify({ body: [], token: nextSlideJwt }), {
+                status: 200,
+                headers: { 'Content-Type': 'application/json' },
+            })
+        ) as unknown as typeof fetch;
+
+        const rotated = await rotateActiveScmtTokenFromApi(loginJwt, 'post_sync_slide');
+        expect(rotated).toBe(nextSlideJwt);
+        expect(mockRotateEncryptedToken).toHaveBeenCalledTimes(1);
+        const rotatedArg = mockRotateEncryptedToken.mock.calls[0]?.[0] as {
+            encryptedToken: string;
+            tokenMeta: { exp: string | null; lastRotationReason: string };
+        };
+        expect(decryptScmtToken(rotatedArg.encryptedToken)).toBe(nextSlideJwt);
+        expect(rotatedArg.tokenMeta.exp).toBeNull();
+        expect(rotatedArg.tokenMeta.lastRotationReason).toBe('post_sync_slide');
     });
 });
