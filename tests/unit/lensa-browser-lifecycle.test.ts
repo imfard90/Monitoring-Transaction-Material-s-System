@@ -215,4 +215,25 @@ describe('lensa browser lifecycle', () => {
         expect(mockLaunch).toHaveBeenCalledTimes(1);
         expect(instance).toBe(browser);
     });
+
+    it('recovers from hung browser.close / server.kill during closeBrowser(true) and clears active leases', async () => {
+        browser.close = vi.fn(() => new Promise<void>(() => {}));
+        server.kill = vi.fn(() => new Promise<void>(() => {}));
+
+        const { getBrowserInstance, closeBrowser, acquireBrowserLease, getActiveOperationsCount } =
+            await import('@/lib/lensa-scraper/lensa-browser');
+
+        await getBrowserInstance();
+        acquireBrowserLease();
+        expect(getActiveOperationsCount()).toBe(1);
+
+        vi.useFakeTimers();
+        const closePromise = closeBrowser(true);
+        await vi.advanceTimersByTimeAsync(17_000);
+        await closePromise;
+        vi.useRealTimers();
+
+        expect(getActiveOperationsCount()).toBe(0);
+        expect(mockRedisDel).toHaveBeenCalledWith('worker:lensa:browser');
+    });
 });

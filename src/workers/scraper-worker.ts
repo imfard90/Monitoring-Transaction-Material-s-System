@@ -11,6 +11,7 @@ import {
     getActiveOperationsCount,
     getLensaBrowserHealth,
     publishBrowserSnapshot,
+    withPromiseTimeout,
 } from '@/lib/lensa-scraper/lensa-scraper';
 import { actionLogger } from '@/lib/logger';
 import { redis } from '@/lib/redis';
@@ -28,6 +29,12 @@ import {
     SCMT_NTE_SYNC_LOCK_KEY,
     SCMT_NTE_SYNC_LOCK_TTL_SECONDS,
 } from '@/lib/services/scmt-sync/scmt-sync-service';
+import {
+    detectAndRecoverStalledBrowser,
+    isBrowserDependentJob,
+    JOB_TIMEOUT_MS_BY_TYPE,
+    runWorkerJobWithTimeout,
+} from '@/lib/workers/scraper-job-runner';
 import {
     WORKER_HEARTBEAT_KEY,
     WORKER_HEARTBEAT_TTL_SECONDS,
@@ -74,6 +81,7 @@ void Promise.all([
 
 let isRunning = true;
 let isJobActive = false;
+let activeJobStartedAt: number | null = null;
 
 // Dedicated Redis connection for blocking queue pops
 const queueRedis = redis.duplicate();
@@ -132,15 +140,50 @@ const schedules = [
 ];
 
 const runScrapers = async (perpage: number) => {
+    if (isJobActive) {
+        actionLogger.warn(
+            `[CRON] Jadwal Lensa (perpage=${perpage}) dilewati karena worker sedang memproses job aktif.`
+        );
+        return;
+    }
+
     isJobActive = true;
+    activeJobStartedAt = Date.now();
     await setCronRunning('out_lensa', `Out & WO Lensa (perpage=${perpage})`);
     try {
-        actionLogger.info(`[CRON] Running Lensa scrapers perpage=${perpage}...`);
-        await executeOutLensaScraping(perpage, 'system');
-        actionLogger.info(`[CRON] Lensa scrapers perpage=${perpage} completed.`);
-        actionLogger.info('[CRON] Running WO Lensa scrapers...');
-        await executeWOLensaScraping(undefined, undefined, 'system');
-        actionLogger.info('[CRON] WO Lensa scrapers completed.');
+        const outLock = await acquireLock('lock:out_lensa_scrape', 1800);
+        if (outLock) {
+            try {
+                actionLogger.info(`[CRON] Running Lensa scrapers perpage=${perpage}...`);
+                await withPromiseTimeout(
+                    executeOutLensaScraping(perpage, 'system'),
+                    JOB_TIMEOUT_MS_BY_TYPE['scrape:out-lensa'],
+                    'cron:out_lensa'
+                );
+                actionLogger.info(`[CRON] Lensa scrapers perpage=${perpage} completed.`);
+            } finally {
+                await outLock.release();
+            }
+        } else {
+            actionLogger.warn('[CRON] Out Lensa dilewati; lock:out_lensa_scrape masih aktif.');
+        }
+
+        const woLock = await acquireLock('lock:wo_lensa_scrape', 1800);
+        if (woLock) {
+            try {
+                actionLogger.info('[CRON] Running WO Lensa scrapers...');
+                await withPromiseTimeout(
+                    executeWOLensaScraping(undefined, undefined, 'system'),
+                    JOB_TIMEOUT_MS_BY_TYPE['scrape:wo-lensa'],
+                    'cron:wo_lensa'
+                );
+                actionLogger.info('[CRON] WO Lensa scrapers completed.');
+            } finally {
+                await woLock.release();
+            }
+        } else {
+            actionLogger.warn('[CRON] WO Lensa dilewati; lock:wo_lensa_scrape masih aktif.');
+        }
     } catch (error) {
         actionLogger.error(
             '[CRON] Error during scheduled scraping:',
@@ -150,6 +193,7 @@ const runScrapers = async (perpage: number) => {
         await clearCronRunning();
         await closeBrowser().catch(() => {});
         isJobActive = false;
+        activeJobStartedAt = null;
     }
 };
 
@@ -420,7 +464,8 @@ for (const schedule of deepSweepWOLensaSchedules) {
 for (const schedule of schedules) {
     cron.schedule(
         schedule.time,
-        () => void runWithWorkerRlsContext(() => runScrapers(schedule.perpage), 'scraper-cron-lensa'),
+        () =>
+            void runWithWorkerRlsContext(() => runScrapers(schedule.perpage), 'scraper-cron-lensa'),
         {
             timezone: 'Asia/Jakarta',
         }
@@ -464,7 +509,7 @@ void runWithWorkerRlsContext(() => runWithRetry('STARTUP'), 'scraper-startup');
 // 4. Job Queue Processor (Manual Triggers from Web)
 // ----------------------------------------------------
 const handleWorkerJob = async (job: WorkerJob) => {
-    const requiresBrowser = job.type !== 'sync:scmt-nte' && job.type !== 'sync:sheets';
+    const requiresBrowser = isBrowserDependentJob(job.type);
 
     // Check if any scheduled cronjob is currently active (only blocks browser-dependent Lensa jobs)
     if (requiresBrowser) {
@@ -482,248 +527,250 @@ const handleWorkerJob = async (job: WorkerJob) => {
                 'EX',
                 3600
             );
+            if (job.type === 'scrape:out-lensa') {
+                await redis.del('lock:out_lensa_scrape').catch(() => {});
+            } else if (job.type === 'scrape:wo-lensa') {
+                await redis.del('lock:wo_lensa_scrape').catch(() => {});
+            }
             return;
         }
     }
 
     isJobActive = true;
+    activeJobStartedAt = Date.now();
     actionLogger.info(`[MTMS-WORKER] Executing job: ${job.id} (${job.type})`);
 
     try {
-        switch (job.type) {
-            case 'scrape:out-lensa': {
-                await redis.set(
-                    `job:${job.id}`,
-                    JSON.stringify({
-                        status: 'running',
-                        message: 'Scraping Out Lensa berjalan...',
-                    }),
-                    'EX',
-                    3600
-                );
-                const result = await executeOutLensaScraping(job.perpage, 'manual');
-                if (result.success) {
-                    await redis.set(
-                        `job:${job.id}`,
-                        JSON.stringify({ status: 'success', data: result }),
-                        'EX',
-                        3600
-                    );
-                } else {
-                    await redis.set(
-                        `job:${job.id}`,
-                        JSON.stringify({ status: 'error', error: result.error }),
-                        'EX',
-                        3600
-                    );
-                }
-                break;
-            }
-
-            case 'scrape:wo-lensa': {
-                await redis.set(
-                    `job:${job.id}`,
-                    JSON.stringify({ status: 'running', message: 'Scraping WO Lensa berjalan...' }),
-                    'EX',
-                    3600
-                );
-                const result = await executeWOLensaScraping(
-                    job.perpage,
-                    job.fullLoop ?? true,
-                    'manual'
-                );
-                if (result.success) {
-                    await redis.set(
-                        `job:${job.id}`,
-                        JSON.stringify({ status: 'success', data: result }),
-                        'EX',
-                        3600
-                    );
-                } else {
-                    await redis.set(
-                        `job:${job.id}`,
-                        JSON.stringify({ status: 'error', error: result.message }),
-                        'EX',
-                        3600
-                    );
-                }
-                break;
-            }
-
-            case 'scrape:bulk-stock': {
-                await redis.set(
-                    `job:${job.id}`,
-                    JSON.stringify({
-                        status: 'running',
-                        message: 'Memulai scraping seluruh stok teknisi...',
-                    }),
-                    'EX',
-                    3600
-                );
-
-                const result = await bulkScrapeStockTeknisi({
-                    warehouseId: job.warehouseId,
-                    onProgress: async (prog) => {
+        await runWorkerJobWithTimeout({
+            job,
+            redisStore: redis,
+            closeBrowser,
+            run: async () => {
+                switch (job.type) {
+                    case 'scrape:out-lensa': {
                         await redis.set(
                             `job:${job.id}`,
                             JSON.stringify({
                                 status: 'running',
-                                processed: prog.processed,
-                                total: prog.total,
-                                message: `Memproses ${prog.processed}/${prog.total} teknisi (${prog.success} sukses, ${prog.failed} gagal)...`,
+                                message: 'Scraping Out Lensa berjalan...',
                             }),
                             'EX',
                             3600
                         );
-                    },
-                });
+                        const result = await executeOutLensaScraping(job.perpage, 'manual');
+                        if (result.success) {
+                            await redis.set(
+                                `job:${job.id}`,
+                                JSON.stringify({ status: 'success', data: result }),
+                                'EX',
+                                3600
+                            );
+                        } else {
+                            await redis.set(
+                                `job:${job.id}`,
+                                JSON.stringify({ status: 'error', error: result.error }),
+                                'EX',
+                                3600
+                            );
+                        }
+                        break;
+                    }
 
-                const resume = `${result.success} sukses, ${result.failed} gagal dari ${result.total} teknisi (Manual)`;
-                await scraperLogRepository
-                    .insertLog({
-                        scraper_type: 'stock_teknisi',
-                        action: 'manual',
-                        resume_result: resume,
-                    })
-                    .catch((err) => {
-                        actionLogger.warn('[WORKER] Gagal mencatat log scraper_cronjob_log:', err);
-                    });
+                    case 'scrape:wo-lensa': {
+                        await redis.set(
+                            `job:${job.id}`,
+                            JSON.stringify({
+                                status: 'running',
+                                message: 'Scraping WO Lensa berjalan...',
+                            }),
+                            'EX',
+                            3600
+                        );
+                        const result = await executeWOLensaScraping(
+                            job.perpage,
+                            job.fullLoop ?? true,
+                            'manual'
+                        );
+                        if (result.success) {
+                            await redis.set(
+                                `job:${job.id}`,
+                                JSON.stringify({ status: 'success', data: result }),
+                                'EX',
+                                3600
+                            );
+                        } else {
+                            await redis.set(
+                                `job:${job.id}`,
+                                JSON.stringify({ status: 'error', error: result.message }),
+                                'EX',
+                                3600
+                            );
+                        }
+                        break;
+                    }
 
-                await redis.set(
-                    `job:${job.id}`,
-                    JSON.stringify({
-                        status: 'success',
-                        data: result,
-                        message: `Scraper selesai: ${result.total} teknisi diproses (${result.success} berhasil, ${result.failed} gagal)`,
-                    }),
-                    'EX',
-                    3600
-                );
-                break;
-            }
+                    case 'scrape:bulk-stock': {
+                        await redis.set(
+                            `job:${job.id}`,
+                            JSON.stringify({
+                                status: 'running',
+                                message: 'Memulai scraping seluruh stok teknisi...',
+                            }),
+                            'EX',
+                            3600
+                        );
 
-            case 'sync:sheets': {
-                await redis.set(
-                    `job:${job.id}`,
-                    JSON.stringify({ status: 'running', message: 'Sinkronisasi Google Sheets...' }),
-                    'EX',
-                    3600
-                );
-                await runWithRetry(job.context || 'JOB', 3, 'manual');
-                await redis.set(
-                    `job:${job.id}`,
-                    JSON.stringify({ status: 'success', message: 'Sinkronisasi Sheets berhasil' }),
-                    'EX',
-                    3600
-                );
-                break;
-            }
-
-            case 'sync:scmt-nte': {
-                const mode = job.mode ?? 'incremental';
-                const triggeredBy = job.triggeredBy || 'manual';
-                await redis.set(
-                    `job:${job.id}`,
-                    JSON.stringify({
-                        status: 'running',
-                        message: 'Menyiapkan sinkronisasi SCMT NTE...',
-                    }),
-                    'EX',
-                    3600
-                );
-
-                const locked = await withLock(
-                    SCMT_NTE_SYNC_LOCK_KEY,
-                    SCMT_NTE_SYNC_LOCK_TTL_SECONDS,
-                    async () =>
-                        executeScmtNteSync({
-                            mode,
-                            action: 'manual',
-                            triggeredBy,
-                            onProgress: async (message) => {
+                        const result = await bulkScrapeStockTeknisi({
+                            warehouseId: job.warehouseId,
+                            onProgress: async (prog) => {
                                 await redis.set(
                                     `job:${job.id}`,
-                                    JSON.stringify({ status: 'running', message }),
+                                    JSON.stringify({
+                                        status: 'running',
+                                        processed: prog.processed,
+                                        total: prog.total,
+                                        message: `Memproses ${prog.processed}/${prog.total} teknisi (${prog.success} sukses, ${prog.failed} gagal)...`,
+                                    }),
                                     'EX',
                                     3600
                                 );
                             },
-                        })
-                );
+                        });
 
-                if (!locked.acquired) {
-                    await redis.set(
-                        `job:${job.id}`,
-                        JSON.stringify({
-                            status: 'error',
-                            error: 'Sinkronisasi SCMT NTE sedang berjalan oleh proses lain. Silakan tunggu hingga selesai.',
-                        }),
-                        'EX',
-                        3600
-                    );
-                    break;
-                }
+                        const resume = `${result.success} sukses, ${result.failed} gagal dari ${result.total} teknisi (Manual)`;
+                        await scraperLogRepository
+                            .insertLog({
+                                scraper_type: 'stock_teknisi',
+                                action: 'manual',
+                                resume_result: resume,
+                            })
+                            .catch((err) => {
+                                actionLogger.warn(
+                                    '[WORKER] Gagal mencatat log scraper_cronjob_log:',
+                                    err
+                                );
+                            });
 
-                const result = locked.result;
-                if (result.ok) {
-                    await redis.set(
-                        `job:${job.id}`,
-                        JSON.stringify({
-                            status: 'success',
-                            message: `Sync selesai (${result.warehouses} gudang): +${result.insertedSn} SN baru, ${result.updatedSn} diperbarui, ${result.touchedSn} tetap, +${result.newLogItems} log baru.`,
-                            data: {
-                                mode: result.mode,
-                                insertedSn: result.insertedSn,
-                                updatedSn: result.updatedSn,
-                                touchedSn: result.touchedSn,
-                                newLogItems: result.newLogItems,
-                                warehouses: result.warehouses,
-                            },
-                        }),
-                        'EX',
-                        3600
-                    );
-                } else {
-                    await redis.set(
-                        `job:${job.id}`,
-                        JSON.stringify({
-                            status: 'error',
-                            authExpired: result.authExpired,
-                            error: result.errorMessage || 'Sinkronisasi SCMT gagal.',
-                        }),
-                        'EX',
-                        3600
-                    );
+                        await redis.set(
+                            `job:${job.id}`,
+                            JSON.stringify({
+                                status: 'success',
+                                data: result,
+                                message: `Scraper selesai: ${result.total} teknisi diproses (${result.success} berhasil, ${result.failed} gagal)`,
+                            }),
+                            'EX',
+                            3600
+                        );
+                        break;
+                    }
+
+                    case 'sync:sheets': {
+                        await redis.set(
+                            `job:${job.id}`,
+                            JSON.stringify({
+                                status: 'running',
+                                message: 'Sinkronisasi Google Sheets...',
+                            }),
+                            'EX',
+                            3600
+                        );
+                        await runWithRetry(job.context || 'JOB', 3, 'manual');
+                        await redis.set(
+                            `job:${job.id}`,
+                            JSON.stringify({
+                                status: 'success',
+                                message: 'Sinkronisasi Sheets berhasil',
+                            }),
+                            'EX',
+                            3600
+                        );
+                        break;
+                    }
+
+                    case 'sync:scmt-nte': {
+                        const mode = job.mode ?? 'incremental';
+                        const triggeredBy = job.triggeredBy || 'manual';
+                        await redis.set(
+                            `job:${job.id}`,
+                            JSON.stringify({
+                                status: 'running',
+                                message: 'Menyiapkan sinkronisasi SCMT NTE...',
+                            }),
+                            'EX',
+                            3600
+                        );
+
+                        const locked = await withLock(
+                            SCMT_NTE_SYNC_LOCK_KEY,
+                            SCMT_NTE_SYNC_LOCK_TTL_SECONDS,
+                            async () =>
+                                executeScmtNteSync({
+                                    mode,
+                                    action: 'manual',
+                                    triggeredBy,
+                                    onProgress: async (message) => {
+                                        await redis.set(
+                                            `job:${job.id}`,
+                                            JSON.stringify({ status: 'running', message }),
+                                            'EX',
+                                            3600
+                                        );
+                                    },
+                                })
+                        );
+
+                        if (!locked.acquired) {
+                            await redis.set(
+                                `job:${job.id}`,
+                                JSON.stringify({
+                                    status: 'error',
+                                    error: 'Sinkronisasi SCMT NTE sedang berjalan oleh proses lain. Silakan tunggu hingga selesai.',
+                                }),
+                                'EX',
+                                3600
+                            );
+                            break;
+                        }
+
+                        const result = locked.result;
+                        if (result.ok) {
+                            await redis.set(
+                                `job:${job.id}`,
+                                JSON.stringify({
+                                    status: 'success',
+                                    message: `Sync selesai (${result.warehouses} gudang): +${result.insertedSn} SN baru, ${result.updatedSn} diperbarui, ${result.touchedSn} tetap, +${result.newLogItems} log baru.`,
+                                    data: {
+                                        mode: result.mode,
+                                        insertedSn: result.insertedSn,
+                                        updatedSn: result.updatedSn,
+                                        touchedSn: result.touchedSn,
+                                        newLogItems: result.newLogItems,
+                                        warehouses: result.warehouses,
+                                    },
+                                }),
+                                'EX',
+                                3600
+                            );
+                        } else {
+                            await redis.set(
+                                `job:${job.id}`,
+                                JSON.stringify({
+                                    status: 'error',
+                                    authExpired: result.authExpired,
+                                    error: result.errorMessage || 'Sinkronisasi SCMT gagal.',
+                                }),
+                                'EX',
+                                3600
+                            );
+                        }
+                        break;
+                    }
                 }
-                break;
-            }
-        }
-    } catch (err) {
-        actionLogger.error(
-            `[MTMS-WORKER] Job ${job.id} failed:`,
-            err instanceof Error ? err : new Error(String(err))
-        );
-        await redis.set(
-            `job:${job.id}`,
-            JSON.stringify({
-                status: 'error',
-                error: err instanceof Error ? err.message : 'Unknown worker error',
-            }),
-            'EX',
-            3600
-        );
+            },
+        });
     } finally {
-        if (job.type === 'scrape:out-lensa') {
-            await redis.del('lock:out_lensa_scrape');
-        } else if (job.type === 'scrape:wo-lensa') {
-            await redis.del('lock:wo_lensa_scrape');
-        } else if (job.type === 'scrape:bulk-stock') {
-            await redis.del('lock:bulk_stock_scrape');
-        }
-        if (requiresBrowser) {
-            await closeBrowser().catch(() => {});
-        }
         isJobActive = false;
+        activeJobStartedAt = null;
     }
 };
 
@@ -767,15 +814,26 @@ void processQueue();
 const WATCHDOG_INTERVAL_MS = 10 * 60 * 1000;
 const runWatchdog = async () => {
     try {
-        // Jangan lakukan apapun jika sedang ada job aktif atau cron berjalan
         const activeCron = await getCronRunningStatus();
         const health = getLensaBrowserHealth();
         const activeOps = getActiveOperationsCount();
 
-        if (isJobActive || activeCron || activeOps > 0) {
+        const watchdogState = await detectAndRecoverStalledBrowser({
+            isJobActive,
+            activeJobStartedAt,
+            activeCronLabel: activeCron?.label ?? null,
+            health,
+            closeBrowser,
+        });
+
+        if (watchdogState === 'healthy_active') {
             actionLogger.info(
                 `[WATCHDOG] Sistem sedang aktif (job=${isJobActive}, cron=${activeCron?.label || 'none'}, ops=${activeOps}). Watchdog lewati.`
             );
+            return;
+        }
+
+        if (watchdogState === 'recovered_stalled') {
             return;
         }
 

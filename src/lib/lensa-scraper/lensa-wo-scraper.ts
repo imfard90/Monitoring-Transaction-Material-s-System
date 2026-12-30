@@ -12,6 +12,8 @@ import {
     type LensaSafeGoto,
     parseLensaDate,
     setupContext,
+    touchBrowserLeaseActivity,
+    withPromiseTimeout,
 } from './lensa-browser';
 
 import {
@@ -605,7 +607,7 @@ export async function scrapeWOLensaDetails(
                 actionLogger.info(
                     `Attempting fallback to BAPB PDF for WO ${header.pemakaian_id}: ${bapbUrl}`
                 );
-                const pdfResp = await context.request.get(bapbUrl);
+                const pdfResp = await context.request.get(bapbUrl, { timeout: 30000 });
                 if (pdfResp.ok()) {
                     const pdfBuf = await pdfResp.body();
                     if (pdfBuf.length > 4 && pdfBuf.subarray(0, 5).toString('ascii') === '%PDF-') {
@@ -637,7 +639,12 @@ export async function scrapeWOLensaDetails(
 
     try {
         const results = await asyncPool(concurrency, headersToSync, async (header) => {
-            const page = await context.newPage();
+            touchBrowserLeaseActivity();
+            const page = await withPromiseTimeout(
+                context.newPage(),
+                15_000,
+                'context.newPage(woDetail)'
+            );
             try {
                 let materials: Record<string, string>[] = [];
                 const detailUrl = `${LENSA_URL}/teknisi/detail-wo/${header.pemakaian_id}`;
@@ -672,36 +679,40 @@ export async function scrapeWOLensaDetails(
                         ),
                     ]).catch(() => null);
 
-                    const tablesData = await page.$$eval('table', (tables) => {
-                        return tables.map((tableEl) => {
-                            const rows = Array.from(tableEl.querySelectorAll('tr'));
-                            if (rows.length === 0) return { type: 'unknown', data: [] };
-                            const headers = Array.from(rows[0].querySelectorAll('th, td')).map(
-                                (th) => th.textContent?.trim() || ''
-                            );
-                            let type = 'unknown';
-                            if (
-                                headers.includes('ID MATERIAL') ||
-                                headers.includes('NAMA MATERIAL')
-                            ) {
-                                type = 'materials';
-                            }
-                            const data = rows
-                                .slice(1)
-                                .filter((row) => !row.classList.contains('dataTables_empty'))
-                                .map((row) => {
-                                    const cells = Array.from(row.querySelectorAll('td')).map(
-                                        (td) => td.textContent?.trim() || ''
-                                    );
-                                    const obj: Record<string, string> = {};
-                                    headers.forEach((h, i) => {
-                                        if (h) obj[h] = cells[i] || '';
+                    const tablesData = await withPromiseTimeout(
+                        page.$$eval('table', (tables) => {
+                            return tables.map((tableEl) => {
+                                const rows = Array.from(tableEl.querySelectorAll('tr'));
+                                if (rows.length === 0) return { type: 'unknown', data: [] };
+                                const headers = Array.from(rows[0].querySelectorAll('th, td')).map(
+                                    (th) => th.textContent?.trim() || ''
+                                );
+                                let type = 'unknown';
+                                if (
+                                    headers.includes('ID MATERIAL') ||
+                                    headers.includes('NAMA MATERIAL')
+                                ) {
+                                    type = 'materials';
+                                }
+                                const data = rows
+                                    .slice(1)
+                                    .filter((row) => !row.classList.contains('dataTables_empty'))
+                                    .map((row) => {
+                                        const cells = Array.from(row.querySelectorAll('td')).map(
+                                            (td) => td.textContent?.trim() || ''
+                                        );
+                                        const obj: Record<string, string> = {};
+                                        headers.forEach((h, i) => {
+                                            if (h) obj[h] = cells[i] || '';
+                                        });
+                                        return obj;
                                     });
-                                    return obj;
-                                });
-                            return { type, data };
-                        });
-                    });
+                                return { type, data };
+                            });
+                        }),
+                        15_000,
+                        'page.$$eval(woDetail)'
+                    );
 
                     materials = tablesData.find((t) => t.type === 'materials')?.data || [];
                 } catch (_err) {

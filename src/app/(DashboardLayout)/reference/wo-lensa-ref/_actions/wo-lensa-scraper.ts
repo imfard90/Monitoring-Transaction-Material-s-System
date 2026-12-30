@@ -13,6 +13,7 @@ import {
     scrapeSingleWODetailService,
     type WOLensaScrapeOutcome,
 } from '@/lib/services/lensa-wo-service';
+import { withPromiseTimeout } from '@/lib/utils/promise-timeout';
 import { dispatchWorkerJob, isWorkerActive } from '@/lib/workers/worker-client';
 
 export type { ScrapedWODetailMaterial, ScrapedWODetailResult };
@@ -60,6 +61,16 @@ export async function triggerWOScraping(): Promise<
         };
     }
 
+    const LOCK_KEY = 'lock:wo_lensa_scrape';
+    const LOCK_TTL = 1800; // 30 menit
+    const acquired = await redis.set(LOCK_KEY, '1', 'EX', LOCK_TTL, 'NX');
+    if (!acquired) {
+        return {
+            success: false,
+            error: 'Scrape WO Lensa sedang berjalan (manual/cron overlap). Coba lagi nanti.',
+        };
+    }
+
     const jobId = `wo_lensa_scrape_${Date.now()}`;
 
     // If standalone background worker is running, delegate execution to worker
@@ -81,16 +92,21 @@ export async function triggerWOScraping(): Promise<
             createdAt: Date.now(),
         });
         if (!dispatched) {
+            await redis.del(LOCK_KEY).catch(() => {});
             return { success: false, error: 'Gagal mendispatch job ke background worker.' };
         }
         return { success: true, jobId };
     }
 
     // Fallback: in-process background worker
-    await redis.set(`job:${jobId}`, JSON.stringify({ status: 'running' }));
+    await redis.set(`job:${jobId}`, JSON.stringify({ status: 'running' }), 'EX', 3600);
     Promise.resolve().then(async () => {
         try {
-            const result = await internalTriggerWOScraping(undefined, true, 'manual');
+            const result = await withPromiseTimeout(
+                internalTriggerWOScraping(undefined, true, 'manual'),
+                25 * 60 * 1000,
+                `in-process:${jobId}`
+            );
             if (result.success) {
                 await redis.set(
                     `job:${jobId}`,
@@ -116,6 +132,8 @@ export async function triggerWOScraping(): Promise<
                 'EX',
                 3600
             );
+        } finally {
+            await redis.del(LOCK_KEY).catch(() => {});
         }
     });
 
@@ -126,8 +144,13 @@ export async function triggerWOScraping(): Promise<
  * Check WO scraping job status
  */
 export async function checkWOScrapingStatus(jobId: string) {
-    const user = await getSessionUser();
-    if (!user) return { status: 'unauthorized' };
+    let user: Awaited<ReturnType<typeof getSessionUser>> | null = null;
+    try {
+        user = await getSessionUser();
+    } catch {
+        return { status: 'unauthorized' };
+    }
+    if (!user || user.isStaff) return { status: 'unauthorized' };
 
     const data = await redis.get(`job:${jobId}`);
     if (!data) return { status: 'not_found' };

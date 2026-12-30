@@ -8,6 +8,8 @@ import {
     LENSA_URL,
     parseOutLensaDate,
     setupContext,
+    touchBrowserLeaseActivity,
+    withPromiseTimeout,
 } from './lensa-browser';
 import { CUTOFF_DATE } from './lensa-wo-helpers';
 
@@ -240,7 +242,12 @@ export async function scrapeLensaDetails(
 
     try {
         const results = await asyncPool(concurrency, headersToScrape, async (header) => {
-            const page = await context.newPage();
+            touchBrowserLeaseActivity();
+            const page = await withPromiseTimeout(
+                context.newPage(),
+                15_000,
+                'context.newPage(outDetail)'
+            );
             try {
                 const resId = header.reservation_id;
                 const detailUrl = `${LENSA_URL}/reservation/detail/${resId}`;
@@ -268,73 +275,81 @@ export async function scrapeLensaDetails(
                     ),
                 ]).catch(() => null);
 
-                const tablesData = await page.$$eval('table', (tables) => {
-                    return tables.map((tableEl) => {
-                        const rows = Array.from(tableEl.querySelectorAll('tr'));
-                        if (rows.length === 0) return { type: 'unknown', data: [] };
-                        const headers = Array.from(rows[0].querySelectorAll('th, td')).map(
-                            (th) => th.textContent?.trim() || ''
-                        );
-                        let type = 'unknown';
-                        if (headers.includes('ID MATERIAL')) type = 'materials';
-                        const data = rows
-                            .slice(1)
-                            .filter((row) => !row.classList.contains('dataTables_empty'))
-                            .map((row) => {
-                                const cells = Array.from(row.querySelectorAll('td')).map(
-                                    (td) => td.textContent?.trim() || ''
-                                );
-                                const obj: Record<string, string> = {};
-                                headers.forEach((h, i) => {
-                                    if (h) obj[h] = cells[i] || '';
+                const tablesData = await withPromiseTimeout(
+                    page.$$eval('table', (tables) => {
+                        return tables.map((tableEl) => {
+                            const rows = Array.from(tableEl.querySelectorAll('tr'));
+                            if (rows.length === 0) return { type: 'unknown', data: [] };
+                            const headers = Array.from(rows[0].querySelectorAll('th, td')).map(
+                                (th) => th.textContent?.trim() || ''
+                            );
+                            let type = 'unknown';
+                            if (headers.includes('ID MATERIAL')) type = 'materials';
+                            const data = rows
+                                .slice(1)
+                                .filter((row) => !row.classList.contains('dataTables_empty'))
+                                .map((row) => {
+                                    const cells = Array.from(row.querySelectorAll('td')).map(
+                                        (td) => td.textContent?.trim() || ''
+                                    );
+                                    const obj: Record<string, string> = {};
+                                    headers.forEach((h, i) => {
+                                        if (h) obj[h] = cells[i] || '';
+                                    });
+                                    return obj;
                                 });
-                                return obj;
-                            });
-                        return { type, data };
-                    });
-                });
+                            return { type, data };
+                        });
+                    }),
+                    15_000,
+                    'page.$$eval(outDetail)'
+                );
 
                 const materials = tablesData.find((t) => t.type === 'materials')?.data || [];
 
                 // Ekstraksi Mitra: Utamakan pencocokan elemen DOM terstruktur, lalu fallback ke baris teks
-                const parsedMitra = await page.evaluate(() => {
-                    const elements = Array.from(
-                        document.querySelectorAll('.info-row, tr, .row, dl, div')
-                    );
-                    for (const el of elements) {
-                        const text = el.textContent || '';
-                        const match = text.match(/Mitra\s*[:\t]\s*([^\n\r]+)/i);
-                        if (match?.[1]?.trim()) {
-                            const val = match[1].trim();
-                            if (!/^(tanggal|gudang|project|nik|status)/i.test(val)) {
-                                return val;
+                const parsedMitra = await withPromiseTimeout(
+                    page.evaluate(() => {
+                        const elements = Array.from(
+                            document.querySelectorAll('.info-row, tr, .row, dl, div')
+                        );
+                        for (const el of elements) {
+                            const text = el.textContent || '';
+                            const match = text.match(/Mitra\s*[:\t]\s*([^\n\r]+)/i);
+                            if (match?.[1]?.trim()) {
+                                const val = match[1].trim();
+                                if (!/^(tanggal|gudang|project|nik|status)/i.test(val)) {
+                                    return val;
+                                }
                             }
                         }
-                    }
-                    const fullText = document.body.innerText || '';
-                    const lines = fullText
-                        .split('\n')
-                        .map((l: string) => l.trim())
-                        .filter((l: string) => l.length > 0);
-                    const idx = lines.findIndex((l: string) => l.toLowerCase() === 'mitra');
-                    if (idx !== -1 && idx + 1 < lines.length) {
-                        const nextLine = lines[idx + 1];
-                        const knownLabels = [
-                            'Tanggal Target Penerimaan',
-                            'Gudang',
-                            'Project ID',
-                            'Mitra',
-                            'NIK Pemakai',
-                            'Status Reservasi',
-                            'Position',
-                            'Detail Material',
-                        ];
-                        if (knownLabels.some((k) => k.toLowerCase() === nextLine.toLowerCase()))
-                            return null;
-                        return nextLine;
-                    }
-                    return null;
-                });
+                        const fullText = document.body.innerText || '';
+                        const lines = fullText
+                            .split('\n')
+                            .map((l: string) => l.trim())
+                            .filter((l: string) => l.length > 0);
+                        const idx = lines.findIndex((l: string) => l.toLowerCase() === 'mitra');
+                        if (idx !== -1 && idx + 1 < lines.length) {
+                            const nextLine = lines[idx + 1];
+                            const knownLabels = [
+                                'Tanggal Target Penerimaan',
+                                'Gudang',
+                                'Project ID',
+                                'Mitra',
+                                'NIK Pemakai',
+                                'Status Reservasi',
+                                'Position',
+                                'Detail Material',
+                            ];
+                            if (knownLabels.some((k) => k.toLowerCase() === nextLine.toLowerCase()))
+                                return null;
+                            return nextLine;
+                        }
+                        return null;
+                    }),
+                    15_000,
+                    'page.evaluate(outMitra)'
+                );
 
                 return {
                     header_id: header.id,
@@ -418,86 +433,94 @@ export async function scrapeReservation(
             ),
         ]).catch(() => null);
 
-        const tablesData = await page.$$eval('table', (tables) => {
-            return tables.map((tableEl) => {
-                const rows = Array.from(tableEl.querySelectorAll('tr'));
-                if (rows.length === 0) return { type: 'unknown', data: [] };
-                const headers = Array.from(rows[0].querySelectorAll('th, td')).map(
-                    (th) => th.textContent?.trim() || ''
-                );
-                let type = 'unknown';
-                if (headers.includes('ID MATERIAL')) type = 'materials';
-                const data = rows
-                    .slice(1)
-                    .filter((row) => !row.classList.contains('dataTables_empty'))
-                    .map((row) => {
-                        const cells = Array.from(row.querySelectorAll('td')).map(
-                            (td) => td.textContent?.trim() || ''
-                        );
-                        const obj: Record<string, string> = {};
-                        headers.forEach((header, i) => {
-                            if (header) obj[header] = cells[i] || '';
+        const tablesData = await withPromiseTimeout(
+            page.$$eval('table', (tables) => {
+                return tables.map((tableEl) => {
+                    const rows = Array.from(tableEl.querySelectorAll('tr'));
+                    if (rows.length === 0) return { type: 'unknown', data: [] };
+                    const headers = Array.from(rows[0].querySelectorAll('th, td')).map(
+                        (th) => th.textContent?.trim() || ''
+                    );
+                    let type = 'unknown';
+                    if (headers.includes('ID MATERIAL')) type = 'materials';
+                    const data = rows
+                        .slice(1)
+                        .filter((row) => !row.classList.contains('dataTables_empty'))
+                        .map((row) => {
+                            const cells = Array.from(row.querySelectorAll('td')).map(
+                                (td) => td.textContent?.trim() || ''
+                            );
+                            const obj: Record<string, string> = {};
+                            headers.forEach((h, i) => {
+                                if (h) obj[h] = cells[i] || '';
+                            });
+                            return obj;
                         });
-                        return obj;
-                    });
-                return { type, data };
-            });
-        });
+                    return { type, data };
+                });
+            }),
+            15_000,
+            'page.$$eval(outReservation)'
+        );
 
         const materials = tablesData.find((t) => t.type === 'materials')?.data || [];
 
-        const metaInfo = await page.evaluate(() => {
-            const extractLabel = (targetLabel: string) => {
-                const elements = Array.from(
-                    document.querySelectorAll('.info-row, tr, .row, dl, div')
-                );
-                for (const el of elements) {
-                    const text = el.textContent || '';
-                    const match = text.match(
-                        new RegExp(`${targetLabel}\\s*[:\t]\\s*([^\\n\\r]+)`, 'i')
+        const metaInfo = await withPromiseTimeout(
+            page.evaluate(() => {
+                const extractLabel = (targetLabel: string) => {
+                    const elements = Array.from(
+                        document.querySelectorAll('.info-row, tr, .row, dl, div')
                     );
-                    if (match?.[1]?.trim()) {
-                        const val = match[1].trim();
-                        if (
-                            !/^(tanggal|gudang|project|nik|status)/i.test(val) ||
-                            targetLabel.toLowerCase() === 'nik pemakai'
-                        ) {
-                            return val;
+                    for (const el of elements) {
+                        const text = el.textContent || '';
+                        const match = text.match(
+                            new RegExp(`${targetLabel}\\s*[:\t]\\s*([^\\n\\r]+)`, 'i')
+                        );
+                        if (match?.[1]?.trim()) {
+                            const val = match[1].trim();
+                            if (
+                                !/^(tanggal|gudang|project|nik|status)/i.test(val) ||
+                                targetLabel.toLowerCase() === 'nik pemakai'
+                            ) {
+                                return val;
+                            }
                         }
                     }
-                }
-                const fullText = document.body.innerText || '';
-                const lines = fullText
-                    .split('\n')
-                    .map((l: string) => l.trim())
-                    .filter((l: string) => l.length > 0);
-                const idx = lines.findIndex(
-                    (l: string) => l.toLowerCase() === targetLabel.toLowerCase()
-                );
-                if (idx !== -1 && idx + 1 < lines.length) {
-                    const nextLine = lines[idx + 1];
-                    const knownLabels = [
-                        'Tanggal Target Penerimaan',
-                        'Gudang',
-                        'Project ID',
-                        'Mitra',
-                        'NIK Pemakai',
-                        'Status Reservasi',
-                        'Position',
-                        'Detail Material',
-                    ];
-                    if (knownLabels.some((k) => k.toLowerCase() === nextLine.toLowerCase()))
-                        return null;
-                    return nextLine;
-                }
-                return null;
-            };
+                    const fullText = document.body.innerText || '';
+                    const lines = fullText
+                        .split('\n')
+                        .map((l: string) => l.trim())
+                        .filter((l: string) => l.length > 0);
+                    const idx = lines.findIndex(
+                        (l: string) => l.toLowerCase() === targetLabel.toLowerCase()
+                    );
+                    if (idx !== -1 && idx + 1 < lines.length) {
+                        const nextLine = lines[idx + 1];
+                        const knownLabels = [
+                            'Tanggal Target Penerimaan',
+                            'Gudang',
+                            'Project ID',
+                            'Mitra',
+                            'NIK Pemakai',
+                            'Status Reservasi',
+                            'Position',
+                            'Detail Material',
+                        ];
+                        if (knownLabels.some((k) => k.toLowerCase() === nextLine.toLowerCase()))
+                            return null;
+                        return nextLine;
+                    }
+                    return null;
+                };
 
-            return {
-                nikPemakai: extractLabel('NIK Pemakai'),
-                mitra: extractLabel('Mitra'),
-            };
-        });
+                return {
+                    nikPemakai: extractLabel('NIK Pemakai'),
+                    mitra: extractLabel('Mitra'),
+                };
+            }),
+            15_000,
+            'page.evaluate(outReservationMeta)'
+        );
 
         return {
             listData,

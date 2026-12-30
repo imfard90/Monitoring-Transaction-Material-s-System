@@ -17,6 +17,7 @@ import {
     type ScrapedOutLensaDetailResult,
     scrapeSingleOutLensaDetailService,
 } from '@/lib/services/lensa-out-service';
+import { withPromiseTimeout } from '@/lib/utils/promise-timeout';
 import { findMatchingMasterWarehouse } from '@/lib/warehouse-helper';
 import { dispatchWorkerJob, isWorkerActive } from '@/lib/workers/worker-client';
 
@@ -105,10 +106,14 @@ export async function triggerScraping(): Promise<
     }
 
     // Fallback: in-process background worker
-    await redis.set(`job:${jobId}`, JSON.stringify({ status: 'running' }));
+    await redis.set(`job:${jobId}`, JSON.stringify({ status: 'running' }), 'EX', 3600);
     Promise.resolve().then(async () => {
         try {
-            const result = await internalTriggerScraping(20, 'manual');
+            const result = await withPromiseTimeout(
+                internalTriggerScraping(20, 'manual'),
+                20 * 60 * 1000,
+                `in-process:${jobId}`
+            );
             if (result.success) {
                 await redis.set(
                     `job:${jobId}`,
@@ -135,7 +140,7 @@ export async function triggerScraping(): Promise<
                 3600
             );
         } finally {
-            await redis.del(LOCK_KEY);
+            await redis.del(LOCK_KEY).catch(() => {});
         }
     });
 

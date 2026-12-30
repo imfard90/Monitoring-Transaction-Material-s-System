@@ -1,0 +1,129 @@
+import { actionLogger } from '@/lib/logger';
+import { withPromiseTimeout } from '@/lib/utils/promise-timeout';
+import type { WorkerJob } from '@/lib/workers/worker-client';
+
+export const JOB_TIMEOUT_MS_BY_TYPE: Record<WorkerJob['type'], number> = {
+    'scrape:out-lensa': 20 * 60 * 1000,
+    'scrape:wo-lensa': 25 * 60 * 1000,
+    'scrape:bulk-stock': 25 * 60 * 1000,
+    'sync:sheets': 10 * 60 * 1000,
+    'sync:scmt-nte': 15 * 60 * 1000,
+};
+
+export const JOB_LOCK_KEY_BY_TYPE: Partial<Record<WorkerJob['type'], string>> = {
+    'scrape:out-lensa': 'lock:out_lensa_scrape',
+    'scrape:wo-lensa': 'lock:wo_lensa_scrape',
+    'scrape:bulk-stock': 'lock:bulk_stock_scrape',
+};
+
+export const WORKER_STALL_TIMEOUT_MS = 10 * 60 * 1000;
+export const WORKER_MAX_ACTIVE_JOB_MS = 30 * 60 * 1000;
+
+export interface RedisJobStore {
+    set(key: string, value: string, secondsToken: 'EX', seconds: number): Promise<unknown>;
+    del(key: string): Promise<unknown>;
+}
+
+export interface BrowserHealthSnapshotForWatchdog {
+    connected: boolean;
+    pid: number | null;
+    contexts: number;
+    activeOperations: number;
+    oldestActiveLeaseAt: number | null;
+    lastLeaseActivityAt: number | null;
+}
+
+export function isBrowserDependentJob(jobType: WorkerJob['type']): boolean {
+    return jobType !== 'sync:scmt-nte' && jobType !== 'sync:sheets';
+}
+
+export async function runWorkerJobWithTimeout(params: {
+    job: WorkerJob;
+    run: () => Promise<void>;
+    redisStore: RedisJobStore;
+    closeBrowser: (force?: boolean) => Promise<void>;
+    timeoutMs?: number;
+}): Promise<{ timedOut: boolean; error?: string }> {
+    const { job, run, redisStore, closeBrowser } = params;
+    const timeoutMs = params.timeoutMs ?? JOB_TIMEOUT_MS_BY_TYPE[job.type];
+    const requiresBrowser = isBrowserDependentJob(job.type);
+    const lockKey = JOB_LOCK_KEY_BY_TYPE[job.type];
+
+    try {
+        await withPromiseTimeout(run(), timeoutMs, `worker-job:${job.type}(${job.id})`);
+        return { timedOut: false };
+    } catch (err) {
+        const message = err instanceof Error ? err.message : 'Unknown worker error';
+        const timedOut = message.startsWith(`Timeout (${timeoutMs}ms)`);
+
+        actionLogger.error(
+            `[MTMS-WORKER] Job ${job.id} (${job.type}) ${timedOut ? 'timed out' : 'failed'}:`,
+            err instanceof Error ? err : new Error(message)
+        );
+
+        await redisStore
+            .set(
+                `job:${job.id}`,
+                JSON.stringify({
+                    status: 'error',
+                    error: timedOut
+                        ? `Job ${job.type} melebihi batas waktu (${Math.round(timeoutMs / 60000)} menit) dan dihentikan otomatis agar antrean tetap berjalan.`
+                        : message,
+                }),
+                'EX',
+                3600
+            )
+            .catch(() => {});
+
+        if (timedOut && requiresBrowser) {
+            await closeBrowser(true).catch(() => {});
+        }
+
+        return { timedOut, error: message };
+    } finally {
+        if (lockKey) {
+            await redisStore.del(lockKey).catch(() => {});
+        }
+        if (requiresBrowser) {
+            await closeBrowser(false).catch(() => {});
+        }
+    }
+}
+
+export async function detectAndRecoverStalledBrowser(params: {
+    isJobActive: boolean;
+    activeJobStartedAt: number | null;
+    activeCronLabel: string | null;
+    health: BrowserHealthSnapshotForWatchdog;
+    closeBrowser: (force?: boolean) => Promise<void>;
+    now?: number;
+    stallTimeoutMs?: number;
+    maxJobMs?: number;
+}): Promise<'healthy_active' | 'recovered_stalled' | 'idle'> {
+    const now = params.now ?? Date.now();
+    const stallTimeoutMs = params.stallTimeoutMs ?? WORKER_STALL_TIMEOUT_MS;
+    const maxJobMs = params.maxJobMs ?? WORKER_MAX_ACTIVE_JOB_MS;
+    const { isJobActive, activeJobStartedAt, activeCronLabel, health, closeBrowser } = params;
+
+    if (!isJobActive && !activeCronLabel && health.activeOperations === 0) {
+        return 'idle';
+    }
+
+    const leaseAnchor = health.lastLeaseActivityAt ?? health.oldestActiveLeaseAt;
+    const leaseElapsed = leaseAnchor ? now - leaseAnchor : 0;
+    const jobElapsed = activeJobStartedAt ? now - activeJobStartedAt : 0;
+
+    const browserStalled =
+        health.activeOperations > 0 && leaseAnchor !== null && leaseElapsed >= stallTimeoutMs;
+    const jobHardStalled = activeJobStartedAt !== null && jobElapsed >= maxJobMs;
+
+    if (browserStalled || jobHardStalled) {
+        actionLogger.warn(
+            `[WATCHDOG] Terdeteksi proses scraping hang (ops=${health.activeOperations}, leaseIdleMs=${leaseElapsed}, jobElapsedMs=${jobElapsed}, cron=${activeCronLabel || 'none'}). Menutup paksa Chromium (pid=${health.pid ?? 'unknown'})...`
+        );
+        await closeBrowser(true).catch(() => {});
+        return 'recovered_stalled';
+    }
+
+    return 'healthy_active';
+}

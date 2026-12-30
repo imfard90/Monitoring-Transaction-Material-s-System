@@ -1,6 +1,7 @@
 import { parse } from 'date-fns';
 import { type Browser, type BrowserServer, chromium, type Page } from 'playwright';
 import { actionLogger } from '@/lib/logger';
+import { withPromiseTimeout } from '@/lib/utils/promise-timeout';
 import {
     WORKER_BROWSER_KEY,
     WORKER_BROWSER_TTL_SECONDS,
@@ -29,7 +30,21 @@ let launchPromise: Promise<Browser> | null = null;
 
 // Active operations / leases counter to prevent closing browser during running processes
 let activeOperationsCount = 0;
+let oldestActiveLeaseAt: number | null = null;
+let lastLeaseActivityAt = 0;
 let idleCloseTimer: NodeJS.Timeout | null = null;
+
+const PLAYWRIGHT_PROTOCOL_TIMEOUT_MS = 15_000;
+const PLAYWRIGHT_LAUNCH_TIMEOUT_MS = 30_000;
+const PLAYWRIGHT_CLOSE_TIMEOUT_MS = 8_000;
+const PLAYWRIGHT_EVAL_TIMEOUT_MS = 10_000;
+const LENSA_LOGIN_TOTAL_TIMEOUT_MS = 90_000;
+
+export { withPromiseTimeout };
+
+export function touchBrowserLeaseActivity(): void {
+    lastLeaseActivityAt = Date.now();
+}
 
 // Idle timeout before automatically closing Chromium after all tasks finish (2 minutes)
 const BROWSER_IDLE_TIMEOUT_MS = 2 * 60 * 1000;
@@ -93,7 +108,12 @@ export async function killProcessTree(rootPid: number): Promise<void> {
  * Tracks an active scraping operation lease. Cancels any scheduled idle shutdown.
  */
 export function acquireBrowserLease(): void {
+    const now = Date.now();
     activeOperationsCount++;
+    if (oldestActiveLeaseAt === null) {
+        oldestActiveLeaseAt = now;
+    }
+    lastLeaseActivityAt = now;
     if (idleCloseTimer) {
         clearTimeout(idleCloseTimer);
         idleCloseTimer = null;
@@ -107,8 +127,12 @@ export function acquireBrowserLease(): void {
  */
 export function releaseBrowserLease(): void {
     activeOperationsCount = Math.max(0, activeOperationsCount - 1);
-    if (activeOperationsCount === 0 && globalBrowser?.isConnected()) {
-        scheduleIdleClose();
+    lastLeaseActivityAt = Date.now();
+    if (activeOperationsCount === 0) {
+        oldestActiveLeaseAt = null;
+        if (globalBrowser?.isConnected()) {
+            scheduleIdleClose();
+        }
     }
 }
 
@@ -183,13 +207,21 @@ export async function closeBrowser(force = false) {
 
     const pid = globalServer?.process()?.pid ?? null;
     if (globalBrowser) {
-        await globalBrowser.close().catch(() => {});
+        await withPromiseTimeout(
+            globalBrowser.close(),
+            PLAYWRIGHT_CLOSE_TIMEOUT_MS,
+            'browser.close'
+        ).catch(() => {});
         globalBrowser = null;
     }
     if (globalServer) {
         // `server.kill()` terminates the Chromium process tree, including any
         // renderer/zygote children that outlived their context.
-        await globalServer.kill().catch(() => {});
+        await withPromiseTimeout(
+            globalServer.kill(),
+            PLAYWRIGHT_CLOSE_TIMEOUT_MS,
+            'server.kill'
+        ).catch(() => {});
         globalServer = null;
     }
 
@@ -198,9 +230,14 @@ export async function closeBrowser(force = false) {
         await killProcessTree(pid);
     }
 
+    if (force) {
+        activeOperationsCount = 0;
+        oldestActiveLeaseAt = null;
+    }
+    lastLeaseActivityAt = Date.now();
     browserLastLaunched = 0;
     await redis.del(WORKER_BROWSER_KEY).catch(() => {});
-    actionLogger.info(`[BROWSER] Browser ditutup (pid=${pid ?? 'unknown'}).`);
+    actionLogger.info(`[BROWSER] Browser ditutup (pid=${pid ?? 'unknown'}, force=${force}).`);
 }
 
 export async function getBrowserInstance(): Promise<Browser> {
@@ -243,17 +280,29 @@ export async function getBrowserInstance(): Promise<Browser> {
             // shutdown — without it we would need a broad `pkill`, which would also
             // kill Chromium instances owned by other services on the same host.
             try {
-                globalServer = await chromium.launchServer({
-                    headless: true,
-                    args: chromiumLaunchArgs,
-                });
-                globalBrowser = await chromium.connect(globalServer.wsEndpoint());
+                globalServer = await withPromiseTimeout(
+                    chromium.launchServer({
+                        headless: true,
+                        args: chromiumLaunchArgs,
+                    }),
+                    PLAYWRIGHT_LAUNCH_TIMEOUT_MS,
+                    'chromium.launchServer'
+                );
+                globalBrowser = await withPromiseTimeout(
+                    chromium.connect(globalServer.wsEndpoint()),
+                    PLAYWRIGHT_PROTOCOL_TIMEOUT_MS,
+                    'chromium.connect'
+                );
             } catch (serverErr) {
                 const failedServer = globalServer;
                 const failedPid = failedServer?.process()?.pid ?? null;
                 globalServer = null;
                 if (failedServer) {
-                    await failedServer.kill().catch(() => {});
+                    await withPromiseTimeout(
+                        failedServer.kill(),
+                        PLAYWRIGHT_CLOSE_TIMEOUT_MS,
+                        'failedServer.kill'
+                    ).catch(() => {});
                 }
                 if (typeof failedPid === 'number' && failedPid > 0) {
                     await killProcessTree(failedPid);
@@ -265,10 +314,14 @@ export async function getBrowserInstance(): Promise<Browser> {
                         error: serverErr instanceof Error ? serverErr.message : String(serverErr),
                     }
                 );
-                globalBrowser = await chromium.launch({
-                    headless: true,
-                    args: chromiumLaunchArgs,
-                });
+                globalBrowser = await withPromiseTimeout(
+                    chromium.launch({
+                        headless: true,
+                        args: chromiumLaunchArgs,
+                    }),
+                    PLAYWRIGHT_LAUNCH_TIMEOUT_MS,
+                    'chromium.launch'
+                );
             }
 
             browserLastLaunched = Date.now();
@@ -326,6 +379,8 @@ export function getLensaBrowserHealth() {
         pid: globalServer?.process()?.pid ?? null,
         contexts: globalBrowser?.contexts().length ?? 0,
         activeOperations: activeOperationsCount,
+        oldestActiveLeaseAt,
+        lastLeaseActivityAt: lastLeaseActivityAt || null,
         stale:
             browserLastLaunched > 0 ? Date.now() - browserLastLaunched > BROWSER_MAX_AGE_MS : true,
     };
@@ -394,9 +449,8 @@ export async function getCachedLensaCookies(username: string): Promise<LensaCook
         if (!raw) return null;
         const parsed = JSON.parse(raw) as unknown;
         if (!Array.isArray(parsed) || parsed.length === 0) return null;
-        return parsed.filter(
-            (c): c is LensaCookieEntry =>
-                Boolean(c && typeof c === 'object' && 'name' in c && 'value' in c)
+        return parsed.filter((c): c is LensaCookieEntry =>
+            Boolean(c && typeof c === 'object' && 'name' in c && 'value' in c)
         );
     } catch {
         return null;
@@ -447,39 +501,43 @@ export function mergeRefreshedLensaCookies(
 
 async function extractLoginPageErrorText(page: Page): Promise<string> {
     try {
-        return await page.evaluate(() => {
-            const selectors = [
-                '.swal2-html-container',
-                '#swal2-html-container',
-                '.alert-danger',
-                '.alert',
-                '.invalid-feedback',
-                '[role="alert"]',
-                '.text-danger',
-            ];
-            const chunks: string[] = [];
-            for (const sel of selectors) {
-                for (const el of Array.from(document.querySelectorAll(sel))) {
-                    const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
-                    if (text && !chunks.includes(text)) {
-                        chunks.push(text);
+        return await withPromiseTimeout(
+            page.evaluate(() => {
+                const selectors = [
+                    '.swal2-html-container',
+                    '#swal2-html-container',
+                    '.alert-danger',
+                    '.alert',
+                    '.invalid-feedback',
+                    '[role="alert"]',
+                    '.text-danger',
+                ];
+                const chunks: string[] = [];
+                for (const sel of selectors) {
+                    for (const el of Array.from(document.querySelectorAll(sel))) {
+                        const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+                        if (text && !chunks.includes(text)) {
+                            chunks.push(text);
+                        }
                     }
                 }
-            }
-            if (chunks.length > 0) {
-                return chunks.join(' | ').slice(0, 260);
-            }
-            const lines = (document.body?.innerText || '')
-                .split('\n')
-                .map((l) => l.trim())
-                .filter(Boolean);
-            const matched = lines.find((line) =>
-                /terkunci|locked|salah|invalid|tidak\s*(?:cocok|sesuai|benar|valid)|gagal|update di sso/i.test(
-                    line
-                )
-            );
-            return matched ? matched.slice(0, 260) : '';
-        });
+                if (chunks.length > 0) {
+                    return chunks.join(' | ').slice(0, 260);
+                }
+                const lines = (document.body?.innerText || '')
+                    .split('\n')
+                    .map((l) => l.trim())
+                    .filter(Boolean);
+                const matched = lines.find((line) =>
+                    /terkunci|locked|salah|invalid|tidak\s*(?:cocok|sesuai|benar|valid)|gagal|update di sso/i.test(
+                        line
+                    )
+                );
+                return matched ? matched.slice(0, 260) : '';
+            }),
+            PLAYWRIGHT_EVAL_TIMEOUT_MS,
+            'page.evaluate(loginErrorText)'
+        );
     } catch {
         return '';
     }
@@ -508,7 +566,11 @@ async function loginLensaViaContext(
     }
 
     if (!page.url().toLowerCase().includes('login')) {
-        const freshCookies = (await context.cookies()) as LensaCookieEntry[];
+        const freshCookies = (await withPromiseTimeout(
+            context.cookies(),
+            PLAYWRIGHT_EVAL_TIMEOUT_MS,
+            'context.cookies'
+        )) as LensaCookieEntry[];
         await saveCachedLensaCookies(cleanUser, freshCookies);
         return freshCookies;
     }
@@ -585,7 +647,11 @@ async function loginLensaViaContext(
     }
 
     await recordLensaAuthSuccess(cleanUser, password);
-    const freshCookies = (await context.cookies()) as LensaCookieEntry[];
+    const freshCookies = (await withPromiseTimeout(
+        context.cookies(),
+        PLAYWRIGHT_EVAL_TIMEOUT_MS,
+        'context.cookies'
+    )) as LensaCookieEntry[];
     await saveCachedLensaCookies(cleanUser, freshCookies);
     return freshCookies;
 }
@@ -611,13 +677,13 @@ export async function ensureLensaSessionCookies(
 
     await assertCanAttemptLensaLogin(cleanUser, password);
 
-    if (!options?.forceRefresh) {
+    if (options?.forceRefresh) {
+        await clearCachedLensaCookies(cleanUser);
+    } else {
         const cached = await getCachedLensaCookies(cleanUser);
         if (cached && cached.length > 0) {
             return cached;
         }
-    } else {
-        await clearCachedLensaCookies(cleanUser);
     }
 
     const myDigest = computeLensaCredentialDigest(cleanUser, password);
@@ -646,12 +712,28 @@ export async function ensureLensaSessionCookies(
         let context: Awaited<ReturnType<Browser['newContext']>> | null = null;
         try {
             const browser = await getBrowserInstance();
-            context = await browser.newContext();
-            const page = await context.newPage();
-            await loginLensaViaContext(page, context, sessionKey, cleanUser, password);
+            context = await withPromiseTimeout(
+                browser.newContext(),
+                PLAYWRIGHT_PROTOCOL_TIMEOUT_MS,
+                'browser.newContext(login)'
+            );
+            const page = await withPromiseTimeout(
+                context.newPage(),
+                PLAYWRIGHT_PROTOCOL_TIMEOUT_MS,
+                'context.newPage(login)'
+            );
+            await withPromiseTimeout(
+                loginLensaViaContext(page, context, sessionKey, cleanUser, password),
+                LENSA_LOGIN_TOTAL_TIMEOUT_MS,
+                `loginLensaViaContext(${cleanUser})`
+            );
         } finally {
             if (context) {
-                await context.close().catch(() => {});
+                await withPromiseTimeout(
+                    context.close(),
+                    PLAYWRIGHT_CLOSE_TIMEOUT_MS,
+                    'context.close(login)'
+                ).catch(() => {});
             }
             releaseBrowserLease();
             loginLocks.delete(cleanUser);
@@ -683,13 +765,21 @@ export async function setupContext(username: string, password: string) {
 
     try {
         const browser = await getBrowserInstance();
-        const context = await browser.newContext();
+        const context = await withPromiseTimeout(
+            browser.newContext(),
+            PLAYWRIGHT_PROTOCOL_TIMEOUT_MS,
+            'browser.newContext(setup)'
+        );
 
-        // Hook context.close to automatically release the operation lease
+        // Hook context.close with hard timeout so frozen renderers never deadlock lease release
         const originalClose = context.close.bind(context);
         context.close = async () => {
             try {
-                await originalClose();
+                await withPromiseTimeout(
+                    originalClose(),
+                    PLAYWRIGHT_CLOSE_TIMEOUT_MS,
+                    'context.close(setup)'
+                ).catch(() => {});
             } finally {
                 releaseOnce();
             }
@@ -701,14 +791,22 @@ export async function setupContext(username: string, password: string) {
 
         if (cachedCookies && cachedCookies.length > 0) {
             try {
-                await context.addCookies(cachedCookies);
+                await withPromiseTimeout(
+                    context.addCookies(cachedCookies),
+                    PLAYWRIGHT_EVAL_TIMEOUT_MS,
+                    'context.addCookies'
+                );
                 isAuthenticated = true;
             } catch (_parseErr) {
                 isAuthenticated = false;
             }
         }
 
-        const page = await context.newPage();
+        const page = await withPromiseTimeout(
+            context.newPage(),
+            PLAYWRIGHT_PROTOCOL_TIMEOUT_MS,
+            'context.newPage(setup)'
+        );
 
         const safeGoto = async (url: string, retries = 2) => {
             for (let i = 0; i <= retries; i++) {
@@ -764,10 +862,18 @@ export async function setupContext(username: string, password: string) {
                 }
 
                 try {
-                    await loginLensaViaContext(activePage, context, sessionKey, cleanUser, password);
+                    await withPromiseTimeout(
+                        loginLensaViaContext(activePage, context, sessionKey, cleanUser, password),
+                        LENSA_LOGIN_TOTAL_TIMEOUT_MS,
+                        `performLogin(${cleanUser})`
+                    );
                 } finally {
                     if (shouldCloseActivePage) {
-                        await activePage.close().catch(() => {});
+                        await withPromiseTimeout(
+                            activePage.close(),
+                            PLAYWRIGHT_CLOSE_TIMEOUT_MS,
+                            'activePage.close'
+                        ).catch(() => {});
                     }
                     loginLocks.delete(cleanUser);
                 }
@@ -829,6 +935,7 @@ export async function fetchPageJSON(
 ): Promise<LensaResponse> {
     let sessionRefreshed = false;
     for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
+        touchBrowserLeaseActivity();
         try {
             // 1. Eksekusi cepat melalui context.request (APIRequestContext)
             // Memanfaatkan session cookies yang sudah tersimpan tanpa overhead parsing DOM & CSS
@@ -906,8 +1013,12 @@ export async function fetchPageJSON(
                         await safeGoto(url);
                     }
 
-                    const body = await page.evaluate(
-                        () => document.body.innerText || document.body.textContent || ''
+                    const body = await withPromiseTimeout(
+                        page.evaluate(
+                            () => document.body.innerText || document.body.textContent || ''
+                        ),
+                        PLAYWRIGHT_EVAL_TIMEOUT_MS,
+                        'page.evaluate(fetchPageJSON)'
                     );
                     const parsed = JSON.parse(body || '{}') as LensaResponse;
                     return parsed;

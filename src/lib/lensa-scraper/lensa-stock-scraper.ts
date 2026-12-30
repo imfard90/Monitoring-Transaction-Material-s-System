@@ -1,7 +1,12 @@
 import type { Page } from 'playwright';
 import { actionLogger } from '@/lib/logger';
 import { redis } from '../redis';
-import { LENSA_URL, setupContext } from './lensa-browser';
+import {
+    LENSA_URL,
+    setupContext,
+    touchBrowserLeaseActivity,
+    withPromiseTimeout,
+} from './lensa-browser';
 
 export interface StockTeknisiLensa {
     nik_teknisi: string;
@@ -25,6 +30,7 @@ export async function scrapeStockTeknisiOnPage(
     page: Page,
     nik: string
 ): Promise<StockTeknisiLensa> {
+    touchBrowserLeaseActivity();
     const stockUrl = `${LENSA_URL}/teknisi/detail-stok/${nik}`;
     await page.goto(stockUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
 
@@ -41,13 +47,17 @@ export async function scrapeStockTeknisiOnPage(
     ]).catch(() => null);
 
     // Parse NIK - NAMA Teknisi dari .info-row
-    const infoRows = await page.$$eval('.info-row', (rows) => {
-        return rows.map((row) => {
-            const label = row.querySelector('.label')?.textContent?.trim() || '';
-            const value = row.querySelector('.value')?.textContent?.trim() || '';
-            return { label, value };
-        });
-    });
+    const infoRows = await withPromiseTimeout(
+        page.$$eval('.info-row', (rows) => {
+            return rows.map((row) => {
+                const label = row.querySelector('.label')?.textContent?.trim() || '';
+                const value = row.querySelector('.value')?.textContent?.trim() || '';
+                return { label, value };
+            });
+        }),
+        15_000,
+        'page.$$eval(stockInfo)'
+    );
 
     const nikNamaRow = infoRows.find(
         (r) => /nik.*nama.*teknisi/i.test(r.label) || r.label.toUpperCase().includes('NIK')
@@ -63,7 +73,11 @@ export async function scrapeStockTeknisiOnPage(
         namaParsed = nameParts.join(' - ').trim();
     } else {
         // Fallback jika class .info-row tidak dipakai: scan pola teks pada halaman
-        const pageText = await page.evaluate(() => document.body.innerText || '');
+        const pageText = await withPromiseTimeout(
+            page.evaluate(() => document.body.innerText || ''),
+            15_000,
+            'page.evaluate(stockText)'
+        );
         const match = pageText.match(
             /(?:NIK\s*(?:-\s*NAMA)?\s*Teknisi|Teknisi)\s*[:\t]\s*(\d+)\s*[-–]\s*([^\n\r]+)/i
         );
@@ -87,34 +101,38 @@ export async function scrapeStockTeknisiOnPage(
     ]).catch(() => null);
 
     // Parse table stock dari <table>
-    const materials = await page.$$eval('table tbody tr', (rows) => {
-        return rows
-            .filter((row) => !row.classList.contains('dataTables_empty'))
-            .map((row) => {
-                const cells = Array.from(row.querySelectorAll('td')).map(
-                    (td) => td.textContent?.trim() || ''
-                );
-                if (cells.length < 8) return null;
-                return {
-                    id_material: cells[1],
-                    nama_material: cells[2],
-                    satuan: cells[3],
-                    qty_reservasi: cells[4],
-                    qty_return: cells[5],
-                    qty_pemakaian: cells[6],
-                    stock_teknisi: cells[7],
-                };
-            })
-            .filter((r) => r !== null) as Array<{
-            id_material: string;
-            nama_material: string;
-            satuan: string;
-            qty_reservasi: string;
-            qty_return: string;
-            qty_pemakaian: string;
-            stock_teknisi: string;
-        }>;
-    });
+    const materials = await withPromiseTimeout(
+        page.$$eval('table tbody tr', (rows) => {
+            return rows
+                .filter((row) => !row.classList.contains('dataTables_empty'))
+                .map((row) => {
+                    const cells = Array.from(row.querySelectorAll('td')).map(
+                        (td) => td.textContent?.trim() || ''
+                    );
+                    if (cells.length < 8) return null;
+                    return {
+                        id_material: cells[1],
+                        nama_material: cells[2],
+                        satuan: cells[3],
+                        qty_reservasi: cells[4],
+                        qty_return: cells[5],
+                        qty_pemakaian: cells[6],
+                        stock_teknisi: cells[7],
+                    };
+                })
+                .filter((r) => r !== null) as Array<{
+                id_material: string;
+                nama_material: string;
+                satuan: string;
+                qty_reservasi: string;
+                qty_return: string;
+                qty_pemakaian: string;
+                stock_teknisi: string;
+            }>;
+        }),
+        15_000,
+        'page.$$eval(stockTable)'
+    );
 
     return {
         nik_teknisi: nikParsed || nik,

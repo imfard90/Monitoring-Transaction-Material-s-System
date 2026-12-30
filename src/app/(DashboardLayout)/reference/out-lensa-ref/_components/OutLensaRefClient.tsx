@@ -4,7 +4,7 @@ import { format } from 'date-fns';
 import { CheckCircle2, Eye, FileSearch, Play } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { DataTable } from '@/app/components/shared/DataTable';
 import { DataTablePagination } from '@/app/components/shared/DataTablePagination';
@@ -27,6 +27,7 @@ import { SearchField } from '@/components/ui/search-field';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useUrlFilterState } from '@/hooks/use-url-filter-state';
 import { createColumnHelper, getCoreRowModel, getSortedRowModel, useReactTable } from '@/lib/table';
+import { pollScraperJob } from '@/lib/utils/poll-scraper-job';
 import { toCanonicalWarehouseName } from '@/lib/warehouse-helper';
 import {
     checkScrapingStatus,
@@ -163,36 +164,25 @@ export default function OutLensaRefClient({
         onReset: handleResetAll,
     });
 
+    const pollAbortRef = useRef<AbortController | null>(null);
+
+    useEffect(() => {
+        return () => {
+            pollAbortRef.current?.abort();
+        };
+    }, []);
+
     const handleRunScraping = () => {
+        pollAbortRef.current?.abort();
+        const controller = new AbortController();
+        pollAbortRef.current = controller;
+
         setIsStarting(true);
-        const pollPromise = new Promise((resolve, reject) => {
-            (async () => {
-                try {
-                    const res = await triggerScraping();
-                    setIsStarting(false);
-
-                    if (!res.success)
-                        return reject(new Error(res.error || 'Gagal memulai scraping.'));
-
-                    const interval = setInterval(async () => {
-                        try {
-                            const status = await checkScrapingStatus(res.jobId);
-                            if (status.status === 'success') {
-                                clearInterval(interval);
-                                resolve(status.data);
-                            } else if (status.status === 'error') {
-                                clearInterval(interval);
-                                reject(new Error(status.error));
-                            }
-                        } catch (_err) {
-                            // ignore network errors, keep polling
-                        }
-                    }, 3000);
-                } catch (err) {
-                    setIsStarting(false);
-                    reject(err);
-                }
-            })();
+        const pollPromise = pollScraperJob<{ newCount?: number }>({
+            trigger: triggerScraping,
+            checkStatus: checkScrapingStatus,
+            onStartDone: () => setIsStarting(false),
+            signal: controller.signal,
         });
 
         toast.promise(pollPromise, {

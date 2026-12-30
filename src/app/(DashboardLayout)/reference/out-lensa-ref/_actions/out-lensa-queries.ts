@@ -458,8 +458,13 @@ export async function getOutLensaFilterOptions() {
 }
 
 export async function checkScrapingStatus(jobId: string) {
-    const user = await getSessionUser();
-    if (!user) return { status: 'unauthorized' };
+    let user: Awaited<ReturnType<typeof getSessionUser>> | null = null;
+    try {
+        user = await getSessionUser();
+    } catch {
+        return { status: 'unauthorized' };
+    }
+    if (!user || user.isStaff) return { status: 'unauthorized' };
 
     const data = await redis.get(`job:${jobId}`);
     if (!data) return { status: 'not_found' };
