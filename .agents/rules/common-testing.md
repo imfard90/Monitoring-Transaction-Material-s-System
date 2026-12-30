@@ -1,3 +1,8 @@
+---
+trigger: always_on
+description: "Testing requirements: 80% minimum coverage, unit/integration/E2E layers, and TDD RED-GREEN-REFACTOR discipline."
+---
+
 # Testing Requirements
 
 ## Minimum Test Coverage: 80%

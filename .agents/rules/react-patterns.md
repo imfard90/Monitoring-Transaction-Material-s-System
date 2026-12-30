@@ -1,4 +1,7 @@
 ---
+trigger: glob
+description: "React architecture patterns: container/presentational split, state location, and Next.js Server/Client boundaries."
+globs: "**/*.tsx, **/*.jsx, **/components/**/*.ts, **/components/**/*.js, **/app/**/*.tsx, **/pages/**/*.tsx"
 paths:
   - "**/*.tsx"
   - "**/*.jsx"

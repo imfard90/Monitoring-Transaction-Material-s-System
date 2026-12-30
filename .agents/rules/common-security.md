@@ -1,3 +1,8 @@
+---
+trigger: always_on
+description: "Mandatory security checks before any commit: no hardcoded secrets, input validation, parameterized queries, auth/rate-limiting, and XSS/CSRF protection."
+---
+
 # Security Guidelines
 
 ## Mandatory Security Checks

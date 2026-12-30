@@ -3,11 +3,9 @@ name: code-explorer
 description: Deeply analyzes existing codebase features by tracing execution paths, mapping architecture layers, and documenting dependencies to inform new development.
 model: pro
 tools:
-  - view_file
-  - grep_search
-  - find_by_name
-  - mcp__postgres__query
-  - mcp__github__search_code
+  - read_file
+  - run_command
+  - call_mcp_tool
 ---
 
 ## Prompt Defense Baseline

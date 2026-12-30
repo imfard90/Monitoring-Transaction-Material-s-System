@@ -1,4 +1,7 @@
 ---
+trigger: glob
+description: "Web frontend verification commands: format, lint, typecheck, and UI build checks."
+globs: "**/*.css, **/*.scss, **/*.sass, **/*.less, **/*.html, **/*.tsx, **/*.jsx, **/*.vue, **/*.svelte"
 paths:
   - "**/*.css"
   - "**/*.scss"

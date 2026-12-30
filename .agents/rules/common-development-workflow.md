@@ -1,3 +1,8 @@
+---
+trigger: model_decision
+description: "Apply when planning or implementing features end-to-end: research, plan, TDD, review, verification, and commit readiness."
+---
+
 # Development Workflow
 
 > This file extends [common/git-workflow.md](common-git-workflow.md) with the full feature development process that happens before git operations.

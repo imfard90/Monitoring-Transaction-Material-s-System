@@ -1,3 +1,8 @@
+---
+trigger: model_decision
+description: "Apply when reviewing code, diffs, or pull requests: quality checklist, severity grading, and security review triggers."
+---
+
 # Code Review Standards
 
 ## Purpose

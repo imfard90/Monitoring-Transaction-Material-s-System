@@ -1,4 +1,7 @@
 ---
+trigger: glob
+description: "Web UI coding style: CSS custom properties, layout discipline, and GPU-composited animations."
+globs: "**/*.css, **/*.scss, **/*.sass, **/*.less, **/*.html, **/*.tsx, **/*.jsx, **/*.vue, **/*.svelte"
 paths:
   - "**/*.css"
   - "**/*.scss"

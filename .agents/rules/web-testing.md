@@ -1,4 +1,7 @@
 ---
+trigger: glob
+description: "Web UI testing rules: accessibility/E2E verification order, Playwright journeys, and visual checks."
+globs: "**/*.css, **/*.scss, **/*.sass, **/*.less, **/*.html, **/*.tsx, **/*.jsx, **/*.vue, **/*.svelte"
 paths:
   - "**/*.css"
   - "**/*.scss"

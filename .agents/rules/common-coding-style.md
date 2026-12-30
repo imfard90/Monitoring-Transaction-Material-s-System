@@ -1,3 +1,8 @@
+---
+trigger: always_on
+description: "Core coding style: immutability, small cohesive files and functions, explicit error handling, and input validation."
+---
+
 # Coding Style
 
 ## Immutability (CRITICAL)

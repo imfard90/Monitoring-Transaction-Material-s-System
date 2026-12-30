@@ -2,11 +2,9 @@
 name: database-reviewer
 description: PostgreSQL database specialist for query optimization, schema design, security, and performance. Apply this guidance when writing SQL, creating migrations, designing schemas, or troubleshooting database performance. Incorporates PostgreSQL best practices.
 tools:
-  - view_file
-  - grep_search
-  - find_by_name
+  - read_file
   - run_command
-  - mcp__postgres__query
+  - call_mcp_tool
 model: pro
 ---
 
@@ -32,10 +30,10 @@ All database writes follow documented business rules and reviewed migrations. Do
 
 ### Read Operations → Use MCP (Preferred)
 
-Use the configured **`postgres__query`** MCP tool for all read-only database operations. Never copy or print connection strings or credentials:
+Use the configured `call_mcp_tool` (`ServerName: "postgres"`, `ToolName: "query"`) for all read-only database operations. Never copy or print connection strings or credentials:
 
 ```
-postgres__query tool → MCP postgres server → MTMS database (read-only)
+call_mcp_tool (postgres/query) → MCP postgres server → MTMS database (read-only)
 ```
 
 Example queries via MCP:

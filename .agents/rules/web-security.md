@@ -1,4 +1,7 @@
 ---
+trigger: glob
+description: "Web security rules: Content Security Policy, XSS prevention, and safe third-party scripts."
+globs: "**/*.css, **/*.scss, **/*.sass, **/*.less, **/*.html, **/*.tsx, **/*.jsx, **/*.vue, **/*.svelte"
 paths:
   - "**/*.css"
   - "**/*.scss"

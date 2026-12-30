@@ -1,4 +1,7 @@
 ---
+trigger: glob
+description: "React component coding style, file extensions, naming, and composition conventions."
+globs: "**/*.tsx, **/*.jsx, **/components/**/*.ts, **/components/**/*.js, **/hooks/**/*.ts, **/hooks/**/*.js"
 paths:
   - "**/*.tsx"
   - "**/*.jsx"

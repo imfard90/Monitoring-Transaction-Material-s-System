@@ -1,4 +1,7 @@
 ---
+trigger: glob
+description: "Web design quality standards: anti-template craftsmanship, typography, color contrast, and visual hierarchy."
+globs: "**/*.css, **/*.scss, **/*.sass, **/*.less, **/*.html, **/*.tsx, **/*.jsx, **/*.vue, **/*.svelte"
 paths:
   - "**/*.css"
   - "**/*.scss"

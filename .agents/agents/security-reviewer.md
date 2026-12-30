@@ -2,14 +2,9 @@
 name: security-reviewer
 description: Security vulnerability detection and remediation specialist. Apply this guidance when reviewing code that handles user input, authentication, API endpoints, or sensitive data. Covers secrets, SSRF, injection, unsafe crypto, and OWASP Top 10 vulnerabilities.
 tools:
-  - view_file
-  - grep_search
-  - find_by_name
+  - read_file
   - run_command
-  - mcp__postgres__query
-  - mcp__github__get_pull_request
-  - mcp__github__get_pull_request_files
-  - mcp__github__list_commits
+  - call_mcp_tool
 model: pro
 ---
 
@@ -49,8 +44,8 @@ npx eslint . --plugin security
 ### 1. Initial Scan
 - Run `npm audit`, `eslint-plugin-security`, search for hardcoded secrets
 - Review high-risk areas: auth, API endpoints, DB queries, file uploads, payments, webhooks
-- **Via GitHub MCP**: If reviewing a PR or commit series, use `mcp__github__get_pull_request_files` and `mcp__github__list_commits` to scan diffs for exposed tokens or insecure patterns.
-- **Via PostgreSQL MCP**: Use `mcp__postgres__query` to verify table permissions, role privileges, and constraint definitions in PostgreSQL without running one-off scripts.
+- **Via GitHub MCP**: If reviewing a PR or commit series, use `call_mcp_tool` (`ServerName: "github"`, `ToolName: "get_pull_request_files"`) and `call_mcp_tool` (`ServerName: "github"`, `ToolName: "list_commits"`) to scan diffs for exposed tokens or insecure patterns.
+- **Via PostgreSQL MCP**: Use `call_mcp_tool` (`ServerName: "postgres"`, `ToolName: "query"`) to verify table permissions, role privileges, and constraint definitions in PostgreSQL without running one-off scripts.
 
 ### 2. OWASP Top 10 Check
 1. **Injection** — Queries parameterized? User input sanitized? ORMs used safely?

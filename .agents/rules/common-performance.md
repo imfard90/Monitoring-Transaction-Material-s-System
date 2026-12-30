@@ -1,3 +1,8 @@
+---
+trigger: model_decision
+description: "Apply when optimizing performance, diagnosing slow builds or queries, managing context window, or tuning SSR and worker concurrency."
+---
+
 # Performance Optimization
 
 ## Model Selection Strategy

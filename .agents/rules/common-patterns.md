@@ -1,3 +1,8 @@
+---
+trigger: always_on
+description: "Common architectural patterns: standard API response envelopes and repository data-access abstraction."
+---
+
 # Common Patterns
 
 ## Skeleton Projects

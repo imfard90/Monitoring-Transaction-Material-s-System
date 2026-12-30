@@ -1,4 +1,7 @@
 ---
+trigger: glob
+description: "TypeScript/JavaScript coding style: strict types, immutability, async error handling, and clean imports."
+globs: "**/*.ts, **/*.tsx, **/*.js, **/*.jsx"
 paths:
   - "**/*.ts"
   - "**/*.tsx"

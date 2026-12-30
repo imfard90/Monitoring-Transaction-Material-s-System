@@ -1,4 +1,7 @@
 ---
+trigger: glob
+description: "Web UI architectural patterns: component composition, state management, and URL-as-state."
+globs: "**/*.css, **/*.scss, **/*.sass, **/*.less, **/*.html, **/*.tsx, **/*.jsx, **/*.vue, **/*.svelte"
 paths:
   - "**/*.css"
   - "**/*.scss"

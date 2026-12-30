@@ -1,3 +1,8 @@
+---
+trigger: model_decision
+description: "Apply when orchestrating MTMS agent roles, skill invocation priority, and reconciling .agents vs .cline rules."
+---
+
 # Agent Roles & Skill Orchestration
 
 ## Cline Execution Model in MTMS

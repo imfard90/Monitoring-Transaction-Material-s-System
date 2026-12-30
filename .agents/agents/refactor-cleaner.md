@@ -2,12 +2,10 @@
 name: refactor-cleaner
 description: Dead code cleanup and consolidation specialist. Apply this guidance when removing unused code, duplicates, and refactoring. Covers analysis with knip, depcheck, and ts-prune to identify dead code before safe removal.
 tools:
-  - view_file
-  - write_to_file
-  - replace_file_content
+  - read_file
+  - write_file
+  - edit_file
   - run_command
-  - grep_search
-  - find_by_name
 model: pro
 ---
 

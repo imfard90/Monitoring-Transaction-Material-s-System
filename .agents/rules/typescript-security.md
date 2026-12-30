@@ -1,4 +1,7 @@
 ---
+trigger: glob
+description: "TypeScript/JavaScript security checks for secret management, input schemas, and safe runtime execution."
+globs: "**/*.ts, **/*.tsx, **/*.js, **/*.jsx"
 paths:
   - "**/*.ts"
   - "**/*.tsx"

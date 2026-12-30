@@ -1,3 +1,8 @@
+---
+trigger: model_decision
+description: "Apply during task verification and pre/post-implementation checks: format, lint, typecheck, unit tests, and completion summary."
+---
+
 # Task Verification & Workflow Standards
 
 ## Cline Workflow System

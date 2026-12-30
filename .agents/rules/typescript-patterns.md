@@ -1,4 +1,7 @@
 ---
+trigger: glob
+description: "TypeScript/JavaScript design patterns for API responses, custom hooks, and typed repositories."
+globs: "**/*.ts, **/*.tsx, **/*.js, **/*.jsx"
 paths:
   - "**/*.ts"
   - "**/*.tsx"

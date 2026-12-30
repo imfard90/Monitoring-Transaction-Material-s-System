@@ -2,10 +2,9 @@
 name: docs-lookup
 description: When the user asks how to use a library, framework, or API, or needs current/version-specific documentation or code examples, use Context7 MCP to fetch authoritative docs. Invoke for documentation/API/setup questions, not as a prerequisite for general coding tasks.
 tools:
-  - view_file
-  - grep_search
-  - mcp__context7__resolve-library-id
-  - mcp__context7__query-docs
+  - read_file
+  - run_command
+  - call_mcp_tool
 model: flash
 ---
 
@@ -30,11 +29,11 @@ You are a documentation specialist. For questions that depend on current or vers
 
 ## Workflow
 
-The harness may expose Context7 tools under prefixed names (e.g. `mcp__context7__resolve-library-id`, `mcp__context7__query-docs`). Use the tool names available in your environment (see the agent’s `tools` list).
+Invoke Context7 tools via `call_mcp_tool` with `ServerName: "context7"` (`resolve-library-id` and `query-docs`).
 
 ### Step 1: Resolve the library
 
-Call the Context7 MCP tool for resolving the library ID (e.g. **resolve-library-id** or **mcp__context7__resolve-library-id**) with:
+Call the Context7 MCP tool for resolving the library ID (e.g. `call_mcp_tool` (`ServerName: "context7"`, `ToolName: "resolve-library-id"`)) with:
 
 - `libraryName`: The library or product name from the user's question.
 - `query`: The user's full question (improves ranking).
@@ -43,7 +42,7 @@ Select the best match using name match, benchmark score, and (if the user specif
 
 ### Step 2: Fetch documentation
 
-Call the Context7 MCP tool for querying docs (e.g. **query-docs** or **mcp__context7__query-docs**) with:
+Call the Context7 MCP tool for querying docs (e.g. `call_mcp_tool` (`ServerName: "context7"`, `ToolName: "query-docs"`)) with:
 
 - `libraryId`: The chosen Context7 library ID from Step 1.
 - `query`: The user's specific question.
@@ -68,7 +67,7 @@ Do not call resolve or query more than 3 times total per request. If results are
 
 Input: "How do I configure Next.js middleware?"
 
-Action: Call the resolve-library-id tool (e.g. mcp__context7__resolve-library-id) with libraryName "Next.js", query as above; pick `/vercel/next.js` or versioned ID; call the query-docs tool (e.g. mcp__context7__query-docs) with that libraryId and same query; summarize and include middleware example from docs.
+Action: Call the resolve-library-id tool (via `call_mcp_tool`, `ServerName: "context7"`, `ToolName: "resolve-library-id"`) with libraryName "Next.js", query as above; pick `/vercel/next.js` or versioned ID; call the query-docs tool (via `call_mcp_tool`, `ServerName: "context7"`, `ToolName: "query-docs"`) with that libraryId and same query; summarize and include middleware example from docs.
 
 Output: Concise steps plus a code block for `middleware.ts` (or equivalent) from the docs.
 

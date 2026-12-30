@@ -1,4 +1,7 @@
 ---
+trigger: glob
+description: "TypeScript/JavaScript testing standards for unit, integration, and Playwright E2E coverage."
+globs: "**/*.ts, **/*.tsx, **/*.js, **/*.jsx"
 paths:
   - "**/*.ts"
   - "**/*.tsx"

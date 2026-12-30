@@ -1,4 +1,7 @@
 ---
+trigger: glob
+description: "React testing standards using Vitest, React Testing Library query priority, and Playwright E2E."
+globs: "**/*.test.tsx, **/*.test.jsx, **/*.spec.tsx, **/*.spec.jsx, **/__tests__/**/*.ts, **/__tests__/**/*.tsx"
 paths:
   - "**/*.test.tsx"
   - "**/*.test.jsx"

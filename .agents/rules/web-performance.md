@@ -1,4 +1,7 @@
 ---
+trigger: glob
+description: "Web performance rules: Core Web Vitals, bundle budgets, asset optimization, and loading strategies."
+globs: "**/*.css, **/*.scss, **/*.sass, **/*.less, **/*.html, **/*.tsx, **/*.jsx, **/*.vue, **/*.svelte"
 paths:
   - "**/*.css"
   - "**/*.scss"

@@ -1,4 +1,7 @@
 ---
+trigger: glob
+description: "TypeScript/JavaScript verification workflow using Biome formatting/linting and tsc typechecking."
+globs: "**/*.ts, **/*.tsx, **/*.js, **/*.jsx"
 paths:
   - "**/*.ts"
   - "**/*.tsx"

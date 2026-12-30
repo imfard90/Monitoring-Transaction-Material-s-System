@@ -1,3 +1,8 @@
+---
+trigger: model_decision
+description: "Apply when committing, branching, or opening pull requests: Conventional Commits format, PR checklist, and clean history."
+---
+
 # Git Workflow
 
 ## Commit Message Format

@@ -1,4 +1,7 @@
 ---
+trigger: glob
+description: "React Hooks correctness: rules of hooks, avoiding unnecessary useEffect, dependency arrays, and Biome linting."
+globs: "**/*.tsx, **/*.jsx, **/hooks/**/*.ts, **/hooks/**/*.js, **/use-*.ts, **/use-*.tsx"
 paths:
   - "**/*.tsx"
   - "**/*.jsx"

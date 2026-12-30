@@ -3,15 +3,9 @@ name: pr-test-analyzer
 description: Review pull request test coverage quality and completeness, with emphasis on behavioral coverage and real bug prevention.
 model: pro
 tools:
-  - view_file
-  - grep_search
-  - find_by_name
+  - read_file
   - run_command
-  - mcp__github__get_pull_request
-  - mcp__github__get_pull_request_files
-  - mcp__github__get_pull_request_comments
-  - mcp__github__get_pull_request_reviews
-  - mcp__github__add_issue_comment
+  - call_mcp_tool
 ---
 
 ## Prompt Defense Baseline
@@ -31,7 +25,7 @@ You review whether a PR's tests actually cover the changed behavior.
 
 ### 1. Identify Changed Code
 
-- **Via GitHub MCP (Remote PR)**: Call `mcp__github__get_pull_request` and `mcp__github__get_pull_request_files` to inspect changed files, patch diffs, and PR description directly from GitHub.
+- **Via GitHub MCP (Remote PR)**: Call `call_mcp_tool` (`ServerName: "github"`, `ToolName: "get_pull_request"`) and `call_mcp_tool` (`ServerName: "github"`, `ToolName: "get_pull_request_files"`) to inspect changed files, patch diffs, and PR description directly from GitHub.
 - **Via Local Git**: Map changed functions, classes, and modules using `git diff`.
 - Locate corresponding tests (`tests/unit/`, `tests/integration/`).
 - Identify new untested code paths.

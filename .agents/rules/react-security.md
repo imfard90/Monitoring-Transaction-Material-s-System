@@ -1,4 +1,7 @@
 ---
+trigger: glob
+description: "React security rules: preventing XSS, unsafe URL schemes, target=_blank leaks, and secret exposure in client components."
+globs: "**/*.tsx, **/*.jsx, **/components/**/*.ts, **/app/**/*.ts, **/pages/**/*.ts"
 paths:
   - "**/*.tsx"
   - "**/*.jsx"

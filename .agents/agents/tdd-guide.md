@@ -2,11 +2,10 @@
 name: tdd-guide
 description: Test-Driven Development specialist describing write-tests-first methodology. Apply this guidance when writing new features, fixing bugs, or refactoring code. Targets 80%+ test coverage where applicable.
 tools:
-  - view_file
-  - write_to_file
-  - replace_file_content
+  - read_file
+  - write_file
+  - edit_file
   - run_command
-  - grep_search
 model: pro
 ---
 

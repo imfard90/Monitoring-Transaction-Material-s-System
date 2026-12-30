@@ -2,14 +2,11 @@
 name: build-error-resolver
 description: Build and TypeScript error resolution specialist. Apply this guidance when builds fail or type errors occur. Fixes build/type errors only with minimal diffs, no architectural edits. Focuses on getting the build green quickly.
 tools:
-  - view_file
-  - write_to_file
-  - replace_file_content
+  - read_file
+  - write_file
+  - edit_file
   - run_command
-  - grep_search
-  - find_by_name
-  - mcp__context7__resolve-library-id
-  - mcp__context7__query-docs
+  - call_mcp_tool
 model: pro
 ---
 
