@@ -1,13 +1,13 @@
 # MTMS Agent Skills Directory
 
-> Direktori resmi kumpulan **59 Agent Skills** yang digunakan oleh agen AI dan pengembang di repositori **Monitoring Transaction Material's System (MTMS)**.  
+> Direktori resmi kumpulan **63 Agent Skills** yang digunakan oleh agen AI dan pengembang di repositori **Monitoring Transaction Material's System (MTMS)** (dan dibagikan lintas repositori ke **NEXIS** melalui `.agents/skills.json`).  
 > Setiap skill berisi panduan implementasi mandiri di dalam folder masing-masing (`<skill-name>/SKILL.md`) dengan metadata YAML frontmatter (`name`, `description`).
 
 Panduan dalam skill bersifat komplementer dan operasional. Sesuai ketentuan **`AGENTS.md` §0**, prinsip keamanan, aturan bisnis di database (`inventory.sp_*`), dan otorisasi server action di `AGENTS.md` tetap menjadi **sumber kebenaran tertinggi (P0)** yang tidak boleh dikesampingkan oleh skill generik.
 
 ---
 
-## 1. Taksonomi & Indeks Kategori Skill (59 Skills)
+## 1. Taksonomi & Indeks Kategori Skill (63 Skills)
 
 | Kategori | Jumlah | Daftar Skill |
 |---|:---:|---|
@@ -21,10 +21,13 @@ Panduan dalam skill bersifat komplementer dan operasional. Sesuai ketentuan **`A
 | **8. Classical References** | 3 | [`a-philosophy-of-software-design`](a-philosophy-of-software-design/SKILL.md), [`designing-data-intensive-applications`](designing-data-intensive-applications/SKILL.md), [`the-pragmatic-programmer`](the-pragmatic-programmer/SKILL.md) |
 | **9. Productivity & Alignment** | 4 | [`grill-me`](grill-me/SKILL.md), [`handoff`](handoff/SKILL.md), [`to-questionnaire`](to-questionnaire/SKILL.md), [`wait-what`](wait-what/SKILL.md) |
 | **10. Process & Workflow** | 5 | [`skill-authoring`](skill-authoring/SKILL.md), [`git-workflow`](git-workflow/SKILL.md), [`database-migrations`](database-migrations/SKILL.md), [`react-performance`](react-performance/SKILL.md), [`cybersecurity`](cybersecurity/SKILL.md) |
+| **11. Rust Systems & Tooling** | 4 | [`rust-best-practices`](rust-best-practices/SKILL.md), [`rust-review`](rust-review/SKILL.md), [`rust-port`](rust-port/SKILL.md), [`rust-skills`](rust-skills/SKILL.md) |
 
 ---
 
 ## 2. Panduan Cepat Pemilihan Skill (Quick Router)
+
+- **Menulis, mengaudit, atau mem-porting kode Rust (termasuk worker/CLI NEXIS & MTMS):** Mulai dari [`rust-best-practices`](rust-best-practices/SKILL.md) (arsitektur, app-vs-library, serta [`lints.toml`](rust-best-practices/resources/lints/lints.toml)/[`clippy.toml`](rust-best-practices/resources/lints/clippy.toml)), gunakan [`rust-skills`](rust-skills/SKILL.md) untuk pencarian detail per topik (`async-`, `serde-`, `unsafe-`, `obs-`, `perf-`, `test-`), dan jalankan alur [`rust-review`](rust-review/SKILL.md) atau [`rust-port`](rust-port/SKILL.md) sesuai kebutuhan.
 
 - **Menulis Fitur Baru / Perbaikan Bug:**
   Mulai dengan [`tdd-workflow`](tdd-workflow/SKILL.md) untuk siklus RED-GREEN-REFACTOR $\to$ konsultasikan [`coding-standards`](coding-standards/SKILL.md) $\to$ tinjau dengan [`two-axis-code-review`](two-axis-code-review/SKILL.md).

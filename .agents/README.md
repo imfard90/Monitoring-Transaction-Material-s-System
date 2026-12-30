@@ -23,7 +23,7 @@ Sistem agen MTMS dibangun di atas 4 lapisan yang saling melengkapi:
 │     dan matriks tingkat keparahan (Severity Levels).                   │
 ├────────────────────────────────────────────────────────────────────────┤
 │  2. SKILLS (.agents/skills/**/SKILL.md)                                │
-│     Koleksi 59 panduan "How-To", metodologi praktis, dan pola desain   │
+│     Koleksi 63 panduan "How-To", metodologi praktis, dan pola desain   │
 │     untuk menyelesaikan tugas-tugas spesifik.                           │
 ├────────────────────────────────────────────────────────────────────────┤
 │  3. AGENTS (.agents/agents/*.md)                                       │
@@ -43,7 +43,7 @@ Sistem agen MTMS dibangun di atas 4 lapisan yang saling melengkapi:
 | Direktori / File | Isi & Fungsi | Tautan Dokumentasi |
 |---|---|:---:|
 | **[`AGENTS.md`](../AGENTS.md)** | **Aturan wajib repositori MTMS**: Otorisasi Server Action (§1.1), Business Rules di Database (§1.2), Akses via Repository (§1.3), Google Sheets API (§1.5), External REST API Key (§1.6), Local Icon Bundle (§1.8). | [Baca `AGENTS.md`](../AGENTS.md) |
-| **`skills/`** | **59 Panduan Metodologi Teknis**: Mencakup UI/UX (`ui-ux-pro-max`), TanStack Table v9 (`table-state`), database (`postgres-patterns`), pengujian (`tdd-workflow`), hingga domain MTMS (`better-auth`, `google-sheets`). | [Baca `skills/README.md`](skills/README.md) |
+| **`skills/`** | **63 Panduan Metodologi Teknis**: Mencakup UI/UX (`ui-ux-pro-max`), TanStack Table v9 (`table-state`), Rust (`rust-best-practices`, `rust-skills`), database (`postgres-patterns`), pengujian (`tdd-workflow`), hingga domain MTMS (`better-auth`, `google-sheets`). | [Baca `skills/README.md`](skills/README.md) |
 | **`agents/`** | **29 Persona Spesialis**: Arsitek sistem, peninjau kode (TypeScript, React, Database, Security), perbaikan build error, hingga penguji E2E. | [Baca `agents/README.md`](agents/README.md) |
 | **`rules/`** | **Aturan Rekayasa Bersama**: Standar umum clean code, penanganan error, pelacakan sesi, dan kebijakan evaluasi kode. | [Lihat Direktori `rules/`](rules/) |
 | **`workflows/`** | **Prosedur Eksekusi**: Alur kerja langkah-demi-langkah untuk tugas rutin seperti audit, review, pembuatan fitur, dan rilis. | [Lihat Direktori `workflows/`](workflows/) |
