@@ -56,7 +56,7 @@ If build fails:
 
 ## MTMS SSR, Query & Worker Performance Standards
 
-- Deduplicate SSR session checks per render with `React.cache()` (`getSessionUser`).
-- Run independent `count` / `rows` / `filterOptions` DB queries concurrently via `Promise.all`.
-- Parse URL pagination via `parsePaginationParams` (`Number.isFinite`) and push filters + Top-N `ORDER BY ... LIMIT` into `UNION ALL` branches (`hasil-rekon`) instead of full CTE window scans.
-- Use HTTP/HTTPS Keep-Alive pooling in high-volume sync scripts (`scripts/sync-scmt-nte.py`) and live `checkWinSyncBridgeHealth().online` for Windows Sync Hub failback pool sizing.
+- **SSR Session Deduplication**: Wrap per-request session lookup (`getSessionUser` in `src/lib/auth-server.ts`) with `React.cache()` so Layout, Page, and parallel actions share one auth check per render.
+- **Parallel Independent Queries**: Batch independent DB read queries (`count`, `rows`, `filterOptions`, `lastLog`) using `Promise.all`.
+- **Safe URL Pagination & Top-N Pushdown**: Always parse `page`/`pageSize` with `parsePaginationParams` (`Number.isFinite`). For `UNION ALL` pagination across large tables (`hasil-rekon`), push filters and `ORDER BY ... LIMIT (offset + pageSize)` into every branch before outer sorting.
+- **Keep-Alive & Live Bridge Health**: High-volume external sync workers (e.g., `scripts/sync-scmt-nte.py`) must reuse persistent HTTP/HTTPS keep-alive connections (`http.client.HTTPSConnection`), and Lensa/K-PRO workers must determine concurrency (`warehousePoolSize`) from live `checkWinSyncBridgeHealth().online` rather than static env presence.

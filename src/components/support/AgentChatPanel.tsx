@@ -278,9 +278,9 @@ export function AgentChatPanel({ onBack }: AgentChatPanelProps) {
                             <Bot className="size-3.5" />
                         </span>
                         <div className="rounded-2xl rounded-bl-xs bg-muted/70 border border-border/60 px-3.5 py-2.5 text-xs text-muted-foreground flex items-center gap-1.5">
-                            <span className="size-1.5 rounded-full bg-primary animate-bounce [animation-delay:-0.3s]" />
-                            <span className="size-1.5 rounded-full bg-primary animate-bounce [animation-delay:-0.15s]" />
-                            <span className="size-1.5 rounded-full bg-primary animate-bounce" />
+                            <span className="size-1.5 rounded-full bg-primary animate-pulse [animation-delay:-0.3s] motion-reduce:animate-none" />
+                            <span className="size-1.5 rounded-full bg-primary animate-pulse [animation-delay:-0.15s] motion-reduce:animate-none" />
+                            <span className="size-1.5 rounded-full bg-primary animate-pulse motion-reduce:animate-none" />
                             <span className="text-[10px] ml-1.5 font-medium text-foreground/80">
                                 MTMS Agent sedang berpikir...
                             </span>

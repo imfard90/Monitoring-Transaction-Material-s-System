@@ -82,7 +82,7 @@ const AuthLayout: React.FC<AuthLayoutProps> = ({ children, formPosition = 'right
                                 <span className="text-2xl font-black text-foreground tracking-widest">
                                     MTMS
                                 </span>
-                                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-primary/10 text-primary border border-primary/20">
+                                <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded-md bg-primary/10 text-primary border border-primary/20">
                                     Enterprise
                                 </span>
                             </div>

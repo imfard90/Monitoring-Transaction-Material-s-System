@@ -136,6 +136,8 @@ class TestNativeDesktopStackFreshness(unittest.TestCase):
         cases = {
             "Three.js current OrbitControls addon import": "three/addons/",
             "Three.js current renderer color space": "outputcolorspace",
+            "Three.js frame-rate independent delta time": "three.timer",
+            "Three.js raycaster mouse normalized device coordinates": "getboundingclientrect",
         }
         for query, expected in cases.items():
             with self.subTest(query=query):
@@ -158,6 +160,9 @@ class TestNativeDesktopStackFreshness(unittest.TestCase):
             "threejs": (
                 "r128", "three.orbitcontrols", "outputencoding",
                 "three.srgbencoding", "examples/js/controls",
+                "three.clock", "clock.getdelta", "clock.getelapsedtime",
+                "pcfsoftshadowmap", "three/examples/jsm/",
+                "clientx / canvas.clientwidth", "clienty / canvas.clientheight",
             ),
         }
         for stack, tokens in forbidden.items():

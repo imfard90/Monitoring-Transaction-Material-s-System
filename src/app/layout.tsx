@@ -37,7 +37,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                 <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
                 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
                 <link rel="manifest" href="/manifest.json" />
-                <meta name="theme-color" content="#5d87ff" />
+                <meta name="theme-color" content="#1e40af" media="(prefers-color-scheme: light)" />
+                <meta name="theme-color" content="#020617" media="(prefers-color-scheme: dark)" />
             </head>
             <body className={`${plusJakarta.className} antialiased`}>
                 <Providers>

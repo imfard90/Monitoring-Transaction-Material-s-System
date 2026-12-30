@@ -127,6 +127,7 @@ temp/
 # Keep committed skills, agents, rules, and workflows for team collaboration
 .agents/*
 !.agents/README.md
+!.agents/hooks.json
 !.agents/skills/
 !.agents/agents/
 !.agents/rules/

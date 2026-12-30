@@ -35,6 +35,13 @@ Always verify changes using project-local commands:
 - **Unit Tests**: `pnpm test:unit` (Vitest)
 - **Integration Tests**: `pnpm test:integration` (requires `DATABASE_URL`)
 - **Database Migrations**: `pnpm migrate` (runs `run-migration.ts`)
+- **UI Quality Detector**: `npx impeccable detect src/` (Impeccable anti-pattern & a11y scan)
+
+## 3. Agent Governance Split (UI UX Pro Max · Impeccable · Ponytail)
+
+- **Design System, Color & Typography**: `ui-ux-pro-max` (`design-system/mtms/MASTER.md`).
+- **UI/UX Review & Polishing**: `impeccable` (`critique`, `audit`, `polish`, `npx impeccable detect src/`).
+- **Code Efficiency, Dependency Reduction & Anti-Overengineering**: `ponytail` (`.agents/rules/ponytail.md` — smallest complete change, zero speculative abstractions, never cuts P0 auth/SP/Zod/CSP).
 
 ## 3. Workflows (Slash Commands)
 

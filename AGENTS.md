@@ -95,6 +95,27 @@
 - **Lock-Safe Materialized View Refresh:** Pemanggilan `REFRESH MATERIALIZED VIEW CONCURRENTLY` pasca-sinkronisasi worker yang berpotensi bentrok dengan scheduler (`pg_cron`) **wajib** dilindungi transaction advisory lock (`pg_try_advisory_xact_lock(...)`). Jika lock sedang dipegang sesi lain, refresh dilewati dengan aman (`refreshed = false`) tanpa melempar error konkurensi.
 - **Retensi Log & Pembersihan Data Otomatis:** Log pemrosesan job dan data staging yang telah berstatus `'PROCESSED'` dibersihkan otomatis dengan retensi terdefinisi (misal: 90 hari = 60 hari garansi transaksi + 30 hari buffer) di dalam SP atau jadwal cron. Data `'FAILED'` tidak dihapus otomatis agar dapat diaudit.
 
+### 1.10 Tata Kelola Toolchain Agen: UI UX Pro Max, Impeccable & Ponytail (P1)
+
+Setiap agen di repositori ini wajib mematuhi pembagian tanggung jawab berikut agar tidak terjadi tumpang tindih antar-skill:
+
+| Domain Tugas | Otoritas Utama | Implementasi & Alat |
+|---|---|---|
+| **Design System** | `ui-ux-pro-max` | `design-system/mtms/MASTER.md` (+ `pages/*.md`), `.agents/skills/ui-ux-pro-max/scripts/search.py` |
+| **Warna & Typography** | `ui-ux-pro-max` | Token Tailwind v4 di `src/app/css/globals.css`, font `next/font/google` (`Plus_Jakarta_Sans`), kontras WCAG AA |
+| **UI/UX Review** | `impeccable` | `.agent/skills/impeccable` (`critique`, `audit`), CLI `npx impeccable detect src/` |
+| **UI Polishing** | `impeccable` | `polish`, `typeset`, `colorize`, `layout`, `clarify`, `harden` (menghormati token `ui-ux-pro-max`) |
+| **Code Efficiency** | `ponytail` | `.agents/rules/ponytail.md` & skill `ponytail` — *smallest complete change*, reuse helper/primitif |
+| **Mengurangi Dependency** | `ponytail` | Dilarang menambah dependency untuk hal yang bisa diselesaikan platform/CSS/stdlib atau paket terpasang |
+| **Anti-Overengineering** | `ponytail` | Dilarang wrapper/abstraksi spekulatif ("for later"), opsi tak diminta, atau duplikasi komponen |
+
+**Batas Mutlak Ponytail di MTMS:** Prinsip minimalisme Ponytail **dilarang keras** memotong atau melemahkan:
+1. Otorisasi sesi (`getSessionUser` / `getSessionNik` + scoping gudang, §1.1),
+2. Invarian & Stored Procedure database `inventory` (§1.2–§1.4),
+3. Validasi Zod, idempotency mutasi, rate limiting `failClosed: true`, dan keamanan REST API (§1.6),
+4. Bundling icon lokal + CSP strict (`pnpm icons:bundle`, §1.8),
+5. Aksesibilitas WCAG AA (`focus-visible`, `aria-label`, `prefers-reduced-motion`).
+
 ### 1.10 Windows Sync Hub Primary Worker & Failback Otomatis (P1)
 
 - Sinkronisasi berat/eksternal (K-PRO, Out Lensa, WO Lensa, Bulk Intech) dapat menggunakan Windows Sync Hub (`WIN_SYNC_BRIDGE_URL` + `WIN_SYNC_BRIDGE_TOKEN`) sebagai worker primer dengan failback otomatis ke worker server/Playwright (`src/lib/workers/win-sync-bridge-client.ts`).
@@ -179,7 +200,22 @@ Sebelum menyatakan tugas selesai, pastikan:
   - *Notifikasi Transien Sesi (`sessionStorage`)*: Notifikasi sambutan atau kehadiran harian (seperti `AttendanceToast`) menggunakan `sessionStorage` agar menyapa sekali per sesi login/tab browser.
   - *Aset Statis & Service Worker*: Service worker (`src/sw.ts`) hanya cache aset statis. Aset statis `/images/*` dan `/favicon.svg` disetel dengan header cache browser jangka panjang (`immutable`).
 - **Icon Bundling Lokal**: Semua icon (`solar:*`, `lucide:*`, `mdi:*`, `ri:*`) wajib dibundle ke `src/lib/icons/bundled-icons.json` menggunakan `pnpm icons:bundle`. Dilarang runtime fetch ke Iconify API karena diblokir CSP (§1.8).
-- **Panduan UI/UX**: Gunakan skill `ui-ux-pro-max` untuk kecerdasan sistem desain, tipografi, palet, audit a11y, dan pola antarmuka. Pada konflik aturan, otorisasi/business rules di `AGENTS.md` tetap memiliki prioritas tertinggi.
+- **Panduan UI/UX & Pembagian Peran**:
+  - **Design system, warna, & tipografi**: Gunakan `ui-ux-pro-max` dan `design-system/mtms/MASTER.md` sebagai sumber kebenaran token dan komposisi.
+  - **UI/UX review & polishing**: Gunakan `impeccable` (`critique`, `audit`, `polish`, serta `npx impeccable detect src/`) untuk mengecek anti-pattern visual, hierarki, copy, dan responsivitas.
+  - **Efisiensi UI & ikon**: Untuk komponen baru, utamakan `lucide-react` dan transisi CSS/Tailwind (`tw-animate-css`) agar bundle icon/runtime tetap ramping; hindari `framer-motion` baru kecuali ada orkestrasi kompleks yang terukur.
+  - Pada konflik aturan, otorisasi/business rules di `AGENTS.md` tetap memiliki prioritas tertinggi.
+
+### 3.5 Efisiensi Kode, Dependency & Anti-Overengineering (Ponytail)
+
+Terapkan standar `.agents/rules/ponytail.md` dan skill `ponytail` pada setiap perubahan kode:
+
+1. **Before you write**: Baca pemanggil (*callers*), tes, fixture, dan config terkait terlebih dahulu. Jangan menulis kode di luar ruang lingkup permintaan.
+2. **Reuse before adding**: Cek helper di `src/lib/`, repository di `src/lib/repositories/`, dan primitif di `src/components/ui/*` sebelum membuat utilitas/komponen baru.
+3. **Zero unnecessary dependencies**: Gunakan fitur standar Node.js/Web API, CSS modern, atau dependency yang sudah terpasang. Jangan menambah paket baru untuk fungsi beberapa baris.
+4. **No speculative wrappers**: Jangan membuat wrapper satu-implementasi, konfigurasi/opsi yang tidak diminta, atau kode *"for later"*. Penghapusan dead code dan dependency tak terpakai lebih diutamakan daripada penambahan kode baru.
+5. **Shortcut Ledger (`shortcut:`)**: Jika terpaksa mengambil jalan pintas dengan batas kapasitas tertentu, wajib beri komentar satu baris `shortcut: <batas/limit>, <kapan harus di-upgrade>` (dapat diaudit via skill `ponytail-debt`).
+6. **Ringkasan Akhir Agen**: Akhiri laporan pengerjaan teknis dengan 1–2 baris mengenai apa yang dilewati/belum dicek dan risiko yang perlu diketahui pengguna (kecuali untuk jawaban tanya-jawab sederhana).
 
 ## 4. Definisi Selesai (Definition of Done)
 
@@ -192,7 +228,8 @@ Sebelum menyatakan tugas selesai, pastikan:
 - [ ] Error handling terstruktur + logger.
 - [ ] Tes minimal untuk SP/authz baru.
 - [ ] `tsc` + `biome` lolos.
-- [ ] Untuk perubahan UI: checklist UI terpenuhi (primitif `src/components/ui/*`, token tema, responsif, dark mode, a11y, state UI lengkap default/loading/empty/error, salinan Bahasa Indonesia, skill `ui-ux-pro-max`).
+- [ ] Untuk perubahan UI: checklist UI terpenuhi (primitif `src/components/ui/*`, token tema `design-system/mtms/MASTER.md`, responsif, dark mode, a11y, state UI lengkap default/loading/empty/error, salinan Bahasa Indonesia, `ui-ux-pro-max` + `impeccable` review/polish + `npx impeccable detect`).
+- [ ] Kepatuhan Ponytail: diff terkecil yang tuntas, tidak ada dependency/abstraksi baru yang tak perlu, seluruh caller/tes terdampak ikut diperbarui.
 - [ ] Icon bundle lokal terverifikasi via `pnpm icons:bundle` & `tests/unit/bundled-icons.test.ts` (jika menambah/mengubah icon UI).
 - [ ] External REST API sesuai standar §1.6 (jika membuat/mengubah endpoint publik).
 - [ ] Pipeline scraper & normalisasi alias sesuai standar Database-Centric ELT (§1.9).

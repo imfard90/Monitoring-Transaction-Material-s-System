@@ -15,9 +15,9 @@ Before ANY commit:
 ## Secret Management
 
 - NEVER hardcode secrets in source code
-- ALWAYS use environment variables or a secret manager
-- Validate that required secrets are present at startup
-- Rotate any secrets that may have been exposed
+- ALWAYS use environment variables or secret manager
+- Validate required secrets present at startup
+- Rotate any secrets may been exposed
 
 ## Security Response Protocol
 
@@ -26,12 +26,20 @@ If security issue found:
 2. Apply `.agents/skills/security-review/SKILL.md` or run `/security` workflow when relevant
 3. Fix CRITICAL issues before continuing
 4. Rotate any exposed secrets
-5. Review entire codebase for similar issues
+5. Review entire codebase similar issues
 
 ## MTMS-Specific Security Checks
 
-- Better Auth: verify credentials (`verifyPassword`) before session revocation (`revokeAllUserSessions`)
-- Rate limiting: `@/lib/security/rate-limit` with `{ failClosed: true }` on auth and critical mutation routes
-- Server Actions: enforce `getSessionUser()`/`requireWarehouseAccess()` **before** state mutation; keep decrypted credential helpers outside `'use server'` files
-- Internal routes: restrict `/api/internal/*` and redact `pid`/`checks` externally on `/api/health`
-- PostgreSQL: pin `SET search_path` on all `SECURITY DEFINER` routines and maintain Full RLS + FK indexes
+- Better Auth configuration: trustedOrigins, session security, credential verification via `verifyPassword` before `revokeAllUserSessions`
+- Rate limiting: use `@/lib/security/rate-limit` with `{ failClosed: true }` on auth, forgot-password, session revocation, and destructive mutations
+- Database queries: Kysely usage (parameter binding), stored procedures for inventory mutations, and `SET search_path = <schemas>, pg_temp` on every `SECURITY DEFINER` routine
+- Server Actions (`'use server'`): Zod validation on all inputs, `getSessionUser()` / `getSessionNik()` check at start (no fail-open), authorize target ownership **before** mutating rows, and never export decrypted credential helpers or unauthenticated internal triggers
+- Internal & health endpoints: guard `/api/internal/*` via `INTERNAL_HEALTH_TOKEN`, loopback-without-proxy check, or admin session; redact internal diagnostics (`pid`, `checks`) on external requests to `/api/health`
+- External REST APIs (`/api/v1/*`):
+  - `authenticateApiRequest()` called first
+  - SHA-256 hashed API keys (`hashApiKey()`)
+  - Admin approval gate (`appr_api === true`)
+  - Atomic per-user Redis rate limiting (300s window)
+  - RFC 9457 Problem Details error responses
+- Redis cache: No sensitive data cached without encryption
+- Environment variables: No secrets in git, all use `.env` / `.env.example` template

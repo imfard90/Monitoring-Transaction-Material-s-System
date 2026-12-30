@@ -63,7 +63,8 @@ In MTMS with Cline, code reviews are conducted using:
 
 | Persona / Skill | Purpose | Activation in Cline |
 |-----------------|---------|---------------------|
-| **code-reviewer** | Code quality, architecture, dead code | Invoke `/review` workflow |
+| **two-axis-code-review** | Two-axis review: Standards + Spec | Invoke `/review` workflow (step 3) |
+| **code-reviewer** | Code quality, architecture, dead code | Supplementary context for Standards axis |
 | **security-reviewer** | Security vulnerabilities, OWASP Top 10 | Invoke `/security` workflow |
 | **typescript-reviewer** | TypeScript typing, Kysely types, Zod schemas | Run `pnpm tsc --noEmit` & Biome |
 
@@ -74,9 +75,12 @@ In MTMS with Cline, code reviews are conducted using:
 2. Verify formatting and linting: `pnpm format && pnpm lint`
 3. Verify type soundness: `pnpm tsc --noEmit`
 4. Run unit tests: `pnpm test:unit`
-5. Check security checklist (auth, SQL, secrets, rate limiting)
-6. Check business logic compliance against `bispro.md` and `AGENTS.md`
+5. **Invoke `two-axis-code-review` skill** for the diff scope (Standards + Spec axes in parallel)
+6. Check security checklist (auth, SQL, secrets, rate limiting)
+7. Check business logic compliance against `bispro.md` and `AGENTS.md`
 ```
+
+> **Note**: The two-axis review replaces the single-axis checklist approach. Standards axis uses Fowler Smell Baseline + repo docs. Spec axis validates against originating issue/spec. Findings are reported side-by-side, not merged.
 
 ## Common Issues to Catch
 
@@ -87,8 +91,9 @@ In MTMS with Cline, code reviews are conducted using:
 - XSS vulnerabilities (unescaped user input)
 - Path traversal (unsanitized file paths)
 - CSRF protection missing
-- Authentication bypasses, fail-open rate limits (`failClosed: true` on auth), or unauthenticated `'use server'` exports
-- State mutation before ownership verification, or unpinned `SECURITY DEFINER search_path`
+- Authentication bypasses, fail-open rate limits (`failClosed: true` required on auth), or unauthenticated `'use server'` exports
+- State mutation executed before warehouse ownership validation, or decrypted credential helpers exported as Server Actions
+- `SECURITY DEFINER` procedures missing pinned `SET search_path`
 
 ### Code Quality
 
@@ -97,16 +102,17 @@ In MTMS with Cline, code reviews are conducted using:
 - Deep nesting (>4 levels) - use early returns
 - Missing error handling - handle explicitly
 - Mutation patterns - prefer immutable operations
-- `NaN`-prone `parseInt` pagination - enforce `parsePaginationParams`
+- Unbounded / `NaN`-prone URL pagination - use `parsePaginationParams` (`Number.isFinite`)
 - Missing tests - add test coverage
 
 ### Performance
 
 - N+1 queries - use JOINs or batching
 - Missing pagination - add LIMIT to queries
-- Full `UNION ALL` scans before `LIMIT` - push predicates & Top-N per branch
-- Sequential independent `await` DB roundtrips - run via `Promise.all`
-- SSR session deduplication via `React.cache()` and FK/functional indexes
+- Unbounded queries or full `UNION ALL` scans before `LIMIT` - push predicates & Top-N `LIMIT` into branches
+- Sequential independent `await` queries - run concurrently with `Promise.all`
+- Repeated per-request session queries in SSR - deduplicate with `React.cache()`
+- Missing FK/functional indexes or caching on expensive operations
 
 ## Approval Criteria
 

@@ -75,9 +75,9 @@ const FloatingInput = React.forwardRef<HTMLInputElement, FloatingInputProps>(
                 {/* Single outer continuous border container: wraps both icon and field text */}
                 <div
                     className={cn(
-                        'group relative flex items-center w-full h-12 rounded-xl border transition-all duration-200',
-                        'bg-background/60 dark:bg-card/40',
-                        'hover:border-primary/50 hover:bg-background/90 dark:hover:bg-card/60',
+                        'group relative flex items-center w-full h-12 rounded-lg border transition-all duration-200',
+                        'bg-transparent',
+                        'hover:border-primary/50',
                         'focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20',
                         'focus-within:bg-primary/4 dark:focus-within:bg-primary/8',
                         error

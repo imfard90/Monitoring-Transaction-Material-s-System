@@ -220,8 +220,8 @@ main {
     --secondary-foreground: #ffffff;
     --muted: #1e293b; /* Slate 800 */
     --muted-foreground: #94a3b8; /* Slate 400 */
-    --accent: var(--accent);
-    --accent-foreground: var(--accent-foreground);
+    --accent: #1e293b;
+    --accent-foreground: #f8fafc;
     --destructive: #ef4444; /* Red 500 */
     --border: #1e293b; /* Slate 800 */
     --input: #1e293b; /* Slate 800 */
@@ -233,8 +233,8 @@ main {
     --chart-5: var(--error);
     --sidebar: #020617; /* Slate 950 */
     --sidebar-foreground: #cbd5e1; /* Slate 300 */
-    --sidebar-primary: var(--sidebar-primary);
-    --sidebar-primary-foreground: var(--sidebar-primary-foreground);
+    --sidebar-primary: #3b82f6;
+    --sidebar-primary-foreground: #ffffff;
     --sidebar-accent: #1e293b;
     --sidebar-accent-foreground: var(--white);
     --sidebar-border: #1e293b;

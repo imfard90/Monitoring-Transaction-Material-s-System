@@ -53,6 +53,10 @@ Use when:
 - Minimal text, maximum visual impact
 - Systematic patterns and refined aesthetics
 
+## Script Paths
+
+Script paths in this skill and its `references/` are relative to the directory that contains this SKILL.md, not to the project: `scripts/<file>` is this skill's own `scripts/` folder, and `../<skill>/scripts/<file>` is a sibling sub-skill installed alongside it. Build the full path from that directory (Claude Code reports it as the skill's base directory when the skill loads) and keep the working directory at the project root — the scripts read and write project files such as `docs/brand-guidelines.md`, `assets/design-tokens.json` or `src/` relative to it.
+
 ## Quick Start
 
 ### Component + Styling Setup
@@ -219,9 +223,26 @@ python scripts/shadcn_add.py button card dialog
 ```
 
 ### tailwind_config_gen.py
-Generate tailwind.config.js with custom theme:
+Generate tailwind.config.ts with custom theme:
 ```bash
 python scripts/tailwind_config_gen.py --colors brand:blue --fonts display:Inter
+```
+
+Tailwind CSS v4 does not load this file by itself. In a v4 project, also load
+it below the `@import` lines of the main CSS file, with a path relative to that
+file:
+```css
+/* src/index.css */
+@import "tailwindcss";
+@config "../tailwind.config.ts";
+```
+
+The generator refuses to create or replace a config when any sibling
+`tailwind.config.js`, `.cjs`, `.mjs`, or `.ts` file already exists. Review the
+reported config first, then pass `--force` only when the competing output is
+intentional:
+```bash
+python scripts/tailwind_config_gen.py --colors brand:blue --force
 ```
 
 ## Best Practices
@@ -314,12 +335,17 @@ export function LoginForm() {
 </div>
 ```
 
-## MTMS Icon Rules: Local Bundling & Strict CSP
+## MTMS & NEXIS Repository Styling Boundaries
 
-In MTMS, Content Security Policy enforces `connect-src 'self' https://challenges.cloudflare.com`. Pustaka `@iconify/react` dilarang keras melakukan runtime HTTP fetch ke `api.iconify.design` di browser klien.
-- Semua icon (`solar:*`, `lucide:*`, `mdi:*`, `ri:*`) harus dibundle secara lokal ke `src/lib/icons/bundled-icons.json`.
-- Setiap kali menambahkan icon baru di antarmuka, jalankan `pnpm icons:bundle`.
-- Validasi selalu dengan `pnpm test:unit` (`tests/unit/bundled-icons.test.ts`).
+### MTMS Icon Rules: Local Bundling & Strict CSP
+In MTMS, Content Security Policy enforces `connect-src 'self' https://challenges.cloudflare.com`. `@iconify/react` is strictly forbidden from performing runtime HTTP fetches to `api.iconify.design` in the client browser.
+- All icons (`solar:*`, `lucide:*`, `mdi:*`, `ri:*`) must be bundled locally into `src/lib/icons/bundled-icons.json`.
+- Whenever adding new icons in MTMS UI, run `pnpm icons:bundle` and verify with `pnpm test:unit` (`tests/unit/bundled-icons.test.ts`).
+- Prefer `lucide-react` for new components to avoid growing the icon bundle unnecessarily (Ponytail efficiency rule).
+
+### NEXIS Styling & Token Alignment
+- Follow semantic theme tokens in `src/app/css/globals.css` aligned with `design-system/nexis/MASTER.md` and `docs/BRAND_IDENTITY.md` (Rose-Red `#eb3d63`, Amber Gold `#ffab00`, Slate `#22303e`), supporting both light and `.dark` mode with WCAG AA contrast.
+- Use `lucide-react` via `src/components/ui/app-icon.tsx` and CSS/Tailwind transitions (`tw-animate-css`) instead of adding heavy runtime animation packages.
 
 ## Resources
 
