@@ -177,7 +177,8 @@ async function scrapePrefixEndpoint(
     results: WOLensaHeader[],
     rejectedResults?: RejectedWOLensaItem[]
 ): Promise<void> {
-    const url1 = `${LENSA_URL}/teknisi/wo-data?page=1&perpage=${perpage}&search=${prefix}&orderBy=tanggal_update&orderDirection=asc`;
+    const encodedPrefix = encodeURIComponent(prefix);
+    const url1 = `${LENSA_URL}/teknisi/wo-data?page=1&perpage=${perpage}&search=${encodedPrefix}&orderBy=tanggal_update&orderDirection=asc`;
     actionLogger.info(`  [${prefix}] Fetching page 1...`);
     const resp1 = await fetchPageJSON(page, url1, performLogin, safeGoto);
 
@@ -193,7 +194,7 @@ async function scrapePrefixEndpoint(
     const maxPages = Math.min(lastPage, MAX_PAGES_PREFIX);
 
     for (let p = 2; p <= maxPages; p++) {
-        const url = `${LENSA_URL}/teknisi/wo-data?page=${p}&perpage=${perpage}&search=${prefix}&orderBy=tanggal_update&orderDirection=asc`;
+        const url = `${LENSA_URL}/teknisi/wo-data?page=${p}&perpage=${perpage}&search=${encodedPrefix}&orderBy=tanggal_update&orderDirection=asc`;
         const resp = await fetchPageJSON(page, url, performLogin, safeGoto);
         const items = resp?.data || [];
         pagesFetched++;
@@ -211,14 +212,13 @@ async function scrapePrefixEndpoint(
 /**
  * Scrape WO Lensa headers untuk SATU akun PIC.
  *
- * Strategi (v3 adaptive cutoff):
+ * Strategi (v4 adaptive cutoff & data-driven prefix + year-rollover):
  *   1) Default endpoint: sort by gi_number desc, adaptive multi-page
  *      (stop jika N halaman berturut-turut semua < cutoff, cap 50).
- *   2) Prefix INC: sort by tanggal_update asc, loop sampai last_page atau cap 50.
- *   3) Prefix SC: sama seperti INC.
- *   4) Prefix DGPSyyMM: pola DGPS diikuti 2 digit tahun dan 2 digit bulan berjalan (misal DGPS2610).
- *   5) Prefix FMCyyMM: pola FMC diikuti 2 digit tahun dan 2 digit bulan berjalan (misal FMC2610).
- *   6) Prefix PDA: sama seperti INC/SC.
+ *   2) Prefix loop via `getWOPrefixes(CUTOFF_DATE)`:
+ *      - Statis: INC, SC, PDA, LP, TIF, 1-1, AOb0, 801Mg
+ *      - Bulanan (yyMM): yyMM, DGPSyyMM, FMCyyMM, AOi4yyMM, AOk4yyMM
+ *      - Rollover week-year akhir Desember (yy12) & lookahead bulan baru saat tgl >= 25
  */
 export async function scrapeWOLensaHeaders(
     existingPemakaianIds: string[],

@@ -70,34 +70,76 @@ export function isRejectedWONumber(woNumber?: string | null): boolean {
     return woNumber.toUpperCase().includes('REJECTED');
 }
 
+function addMonthlyWOPrefixes(prefixes: Set<string>, ym: string): void {
+    prefixes.add(ym); // Pencarian broad: menjaring seluruh jenis tiket (DGPS, FMC, AOi, AOk, AOs, AOb, PDAk, dll)
+    prefixes.add(`DGPS${ym}`);
+    prefixes.add(`FMC${ym}`);
+    prefixes.add(`AOi4${ym}`);
+    prefixes.add(`AOk4${ym}`);
+}
+
+function addYearEndRolloverSuffixes(prefixes: Set<string>, targetYy: string): void {
+    // Sistem hulu Telkom/Lensa kerap melompatkan week-year `YYYY` pada suffix -AO* sejak ~26-31 Des
+    // (misal `2712` pada akhir Des 2026, `2812` pada akhir Des 2027).
+    const rolloverYm = `${targetYy}12`;
+    prefixes.add(rolloverYm);
+    prefixes.add(`AOi4${rolloverYm}`);
+    prefixes.add(`AOk4${rolloverYm}`);
+}
+
 /**
- * Menghasilkan daftar prefix WO yang dicari pada Lensa.
- * - Mengembalikan prefix statis umum ('INC', 'SC', 'PDA')
- * - Membentuk daftar bulan dinamis dari cutoffDate hingga bulan berjalan (atau referenceDate)
- *   misal '2610', 'DGPS2610', 'FMC2610', 'AOi42610', 'AOk42610', '2611', dst.
+ * Menghasilkan daftar prefix WO yang dicari pada Lensa berdasarkan pola data aktual
+ * dan antisipasi pergantian tahun (2026 → 2027+).
+ * - Prefiks statis: 'INC', 'SC', 'PDA', 'LP' (format ddMMyyyy-AOs3/AOi1), 'TIF', '1-1' (MYIR 1-10x..1-19x), 'AOb0', '801Mg'
+ * - Rentang bulanan dinamis (yyMM) dari cutoffDate hingga referenceDate
+ * - Rollover week-year akhir Desember (tgl >= 25 atau pasca-Des, serta carryover saat cutoff dimulai Jan)
+ * - Lookahead bulan berikutnya saat tanggal >= 25 (mengatasi selisih UTC vs WIB saat tgl 1 dini hari & Tahun Baru)
  */
 export function getWOPrefixes(cutoffDate: Date = CUTOFF_DATE, referenceDate?: Date): string[] {
     const prefixes = new Set<string>();
 
-    // 1. Prefiks tiket statis umum
+    // 1. Prefiks tiket statis umum + varian non-yyMM bervolume aman (terverifikasi dari data produksi)
     prefixes.add('INC');
     prefixes.add('SC');
     prefixes.add('PDA');
+    prefixes.add('LP');
+    prefixes.add('TIF');
+    prefixes.add('1-1');
+    prefixes.add('AOb0');
+    prefixes.add('801Mg');
 
     // 2. Daftar bulan dinamis dari cutoffDate hingga bulan berjalan
     const start = new Date(cutoffDate.getFullYear(), cutoffDate.getMonth(), 1);
     const endRef = referenceDate ?? new Date();
     const end = start > endRef ? start : new Date(endRef.getFullYear(), endRef.getMonth(), 1);
 
+    // Jika cutoff dimulai Januari (misal CUTOFF_MONTH=2027-01), pertahankan rollover `yy12` tahun baru
+    // agar WO akhir Desember yang tanggal_update-nya masuk awal Januari tetap terjaring.
+    if (start.getMonth() === 0) {
+        addYearEndRolloverSuffixes(prefixes, format(start, 'yy'));
+    }
+
     const current = new Date(start);
     while (current <= end) {
-        const ym = format(current, 'yyMM');
-        prefixes.add(ym); // Pencarian broad: menjaring seluruh jenis tiket (DGPS, FMC, AOi, AOk, PDAk, dll)
-        prefixes.add(`DGPS${ym}`);
-        prefixes.add(`FMC${ym}`);
-        prefixes.add(`AOi4${ym}`);
-        prefixes.add(`AOk4${ym}`);
+        addMonthlyWOPrefixes(prefixes, format(current, 'yyMM'));
+
+        const isPastDecember = current.getFullYear() < end.getFullYear();
+        const isLateDecemberNow =
+            current.getFullYear() === end.getFullYear() &&
+            endRef >= start &&
+            endRef.getDate() >= 25;
+        if (current.getMonth() === 11 && (isPastDecember || isLateDecemberNow)) {
+            const nextYy = String((current.getFullYear() + 1) % 100).padStart(2, '0');
+            addYearEndRolloverSuffixes(prefixes, nextYy);
+        }
+
         current.setMonth(current.getMonth() + 1);
+    }
+
+    // 3. Lookahead bulan berikutnya pada tgl >= 25 (termasuk antisipasi 2701 di akhir Des 2026 & 2801 di akhir Des 2027)
+    if (endRef >= start && endRef.getDate() >= 25) {
+        const nextMonth = new Date(end.getFullYear(), end.getMonth() + 1, 1);
+        addMonthlyWOPrefixes(prefixes, format(nextMonth, 'yyMM'));
     }
 
     return Array.from(prefixes);

@@ -17,7 +17,7 @@ import {
 } from './lensa-browser';
 import type { OutLensaHeader } from './lensa-out-scraper';
 import type { StockTeknisiLensa } from './lensa-stock-scraper';
-import { CUTOFF_DATE } from './lensa-wo-helpers';
+import { CUTOFF_DATE, getWOPrefixes } from './lensa-wo-helpers';
 import type {
     MissingWOGiScrapeResult,
     MissingWOGiTarget,
@@ -302,6 +302,7 @@ export async function runWoHeadersWithWinFallback(
                     mode: 'headers',
                     existingIds: params.existingPemakaianIds,
                     cutoffDate: getCutoffDateIso(),
+                    prefixes: getWOPrefixes(CUTOFF_DATE),
                     masterWarehouses,
                     perpage: params.perpage ?? 100,
                 }),

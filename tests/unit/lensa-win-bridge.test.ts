@@ -149,6 +149,10 @@ describe('lensa-win-bridge', () => {
         const runBody = JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body));
         expect(runBody.payload.cookies).toHaveLength(1);
         expect(runBody.payload.password).toBeUndefined();
+        expect(Array.isArray(runBody.payload.prefixes)).toBe(true);
+        expect(runBody.payload.prefixes).toEqual(
+            expect.arrayContaining(['INC', 'SC', 'PDA', 'LP', 'TIF', '1-1', 'AOb0', '801Mg'])
+        );
     });
 
     it('normalizes WO details pemakaianId camelCase and refreshes cookies once when Windows reports LENSA_SESSION_EXPIRED', async () => {
