@@ -18,6 +18,7 @@ export {
 } from './lensa-out-scraper';
 export type { StockTeknisiLensa } from './lensa-stock-scraper';
 export { scrapeStockTeknisiOnPage } from './lensa-stock-scraper';
+export { runIntechBatchWithWinFallback } from './lensa-win-bridge';
 export * from './lensa-wo-helpers';
 export type {
     MissingWOGiScrapeResult,
@@ -25,7 +26,6 @@ export type {
     RejectedWOLensaItem,
     WOLensaHeader,
 } from './lensa-wo-scraper';
-export { runIntechBatchWithWinFallback } from './lensa-win-bridge';
 
 import {
     scrapeLensaDetails as pwScrapeLensaDetails,
@@ -33,13 +33,6 @@ import {
     scrapeReservation as pwScrapeReservation,
 } from './lensa-out-scraper';
 import { scrapeStockTeknisi as pwScrapeStockTeknisi } from './lensa-stock-scraper';
-import {
-    scrapeMissingWOGiHeaders as pwScrapeMissingWOGiHeaders,
-    scrapeWOLensaDetails as pwScrapeWOLensaDetails,
-    scrapeWOLensaHeaders as pwScrapeWOLensaHeaders,
-    scrapeWOLensaHeadersByNik as pwScrapeWOLensaHeadersByNik,
-    searchSingleWOLensaHeader as pwSearchSingleWOLensaHeader,
-} from './lensa-wo-scraper';
 import {
     runIntechSingleWithWinFallback,
     runOutDetailsWithWinFallback,
@@ -51,6 +44,13 @@ import {
     runWoNightlyWithWinFallback,
     runWoSearchSingleWithWinFallback,
 } from './lensa-win-bridge';
+import {
+    scrapeMissingWOGiHeaders as pwScrapeMissingWOGiHeaders,
+    scrapeWOLensaDetails as pwScrapeWOLensaDetails,
+    scrapeWOLensaHeaders as pwScrapeWOLensaHeaders,
+    scrapeWOLensaHeadersByNik as pwScrapeWOLensaHeadersByNik,
+    searchSingleWOLensaHeader as pwSearchSingleWOLensaHeader,
+} from './lensa-wo-scraper';
 
 export const scrapeLensaHeaders: typeof pwScrapeLensaHeaders = async (
     existingHeaderIds,
@@ -70,9 +70,8 @@ export const scrapeLensaDetails: typeof pwScrapeLensaDetails = async (
     customPassword,
     concurrency = 5
 ) => {
-    return runOutDetailsWithWinFallback(
-        { headersToScrape, customUsername, customPassword },
-        () => pwScrapeLensaDetails(headersToScrape, customUsername, customPassword, concurrency)
+    return runOutDetailsWithWinFallback({ headersToScrape, customUsername, customPassword }, () =>
+        pwScrapeLensaDetails(headersToScrape, customUsername, customPassword, concurrency)
     );
 };
 
@@ -81,9 +80,8 @@ export const scrapeReservation: typeof pwScrapeReservation = async (
     customUsername,
     customPassword
 ) => {
-    return runReservationWithWinFallback(
-        { id, customUsername, customPassword },
-        () => pwScrapeReservation(id, customUsername, customPassword)
+    return runReservationWithWinFallback({ id, customUsername, customPassword }, () =>
+        pwScrapeReservation(id, customUsername, customPassword)
     );
 };
 
@@ -92,9 +90,8 @@ export const scrapeStockTeknisi: typeof pwScrapeStockTeknisi = async (
     customUsername,
     customPassword
 ) => {
-    return runIntechSingleWithWinFallback(
-        { nik, customUsername, customPassword },
-        () => pwScrapeStockTeknisi(nik, customUsername, customPassword)
+    return runIntechSingleWithWinFallback({ nik, customUsername, customPassword }, () =>
+        pwScrapeStockTeknisi(nik, customUsername, customPassword)
     );
 };
 
@@ -102,19 +99,27 @@ export const scrapeWOLensaHeaders: typeof pwScrapeWOLensaHeaders = async (
     existingPemakaianIds,
     customUsername,
     customPassword,
-    perpage = 100,
-    fullLoop = false,
+    perpage,
+    fullLoop,
     rejectedResults
 ) => {
+    const resolvedPerpage = perpage ?? 100;
+    const resolvedFullLoop = fullLoop ?? false;
     return runWoHeadersWithWinFallback(
-        { existingPemakaianIds, customUsername, customPassword, perpage, rejectedResults },
+        {
+            existingPemakaianIds,
+            customUsername,
+            customPassword,
+            perpage: resolvedPerpage,
+            rejectedResults,
+        },
         () =>
             pwScrapeWOLensaHeaders(
                 existingPemakaianIds,
                 customUsername,
                 customPassword,
-                perpage,
-                fullLoop,
+                resolvedPerpage,
+                resolvedFullLoop,
                 rejectedResults
             )
     );
@@ -125,20 +130,30 @@ export const scrapeWOLensaHeadersByNik: typeof pwScrapeWOLensaHeadersByNik = asy
     existingPemakaianIds,
     customUsername,
     customPassword,
-    perpage = 100,
-    retryLimit = 3,
+    perpage,
+    retryLimit,
     rejectedResults
 ) => {
+    const resolvedPerpage = perpage ?? 100;
+    const resolvedRetryLimit = retryLimit ?? 3;
     return runWoNightlyWithWinFallback(
-        { niks, existingPemakaianIds, customUsername, customPassword, perpage, retryLimit, rejectedResults },
+        {
+            niks,
+            existingPemakaianIds,
+            customUsername,
+            customPassword,
+            perpage: resolvedPerpage,
+            retryLimit: resolvedRetryLimit,
+            rejectedResults,
+        },
         () =>
             pwScrapeWOLensaHeadersByNik(
                 niks,
                 existingPemakaianIds,
                 customUsername,
                 customPassword,
-                perpage,
-                retryLimit,
+                resolvedPerpage,
+                resolvedRetryLimit,
                 rejectedResults
             )
     );
@@ -169,9 +184,8 @@ export const scrapeMissingWOGiHeaders: typeof pwScrapeMissingWOGiHeaders = async
     customUsername,
     customPassword
 ) => {
-    return runWoGiBackfillWithWinFallback(
-        { targets, customUsername, customPassword },
-        () => pwScrapeMissingWOGiHeaders(targets, customUsername, customPassword)
+    return runWoGiBackfillWithWinFallback({ targets, customUsername, customPassword }, () =>
+        pwScrapeMissingWOGiHeaders(targets, customUsername, customPassword)
     );
 };
 
@@ -181,8 +195,7 @@ export const scrapeWOLensaDetails: typeof pwScrapeWOLensaDetails = async (
     customPassword,
     concurrency = 5
 ) => {
-    return runWoDetailsWithWinFallback(
-        { headersToSync, customUsername, customPassword },
-        () => pwScrapeWOLensaDetails(headersToSync, customUsername, customPassword, concurrency)
+    return runWoDetailsWithWinFallback({ headersToSync, customUsername, customPassword }, () =>
+        pwScrapeWOLensaDetails(headersToSync, customUsername, customPassword, concurrency)
     );
 };
