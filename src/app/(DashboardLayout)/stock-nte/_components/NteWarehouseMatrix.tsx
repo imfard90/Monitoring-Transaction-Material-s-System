@@ -75,7 +75,7 @@ function MatrixStockSubtable({
     const isStatusMatched = selectedStatusCode === targetStatusCode;
 
     return (
-        <div className="rounded-xl border border-border/80 bg-card overflow-hidden">
+        <div className="border-y border-border/70 bg-card overflow-hidden">
             {/* Subtable header bar */}
             <div
                 className={cn(
@@ -229,7 +229,7 @@ function MatrixStockSubtable({
                                                             {count.toLocaleString('id-ID')}
                                                         </button>
                                                     ) : (
-                                                        <span className="text-muted-foreground/35">
+                                                        <span className="text-muted-foreground">
                                                             —
                                                         </span>
                                                     )}
@@ -253,7 +253,7 @@ function MatrixStockSubtable({
                                                     {rowTotal.toLocaleString('id-ID')}
                                                 </button>
                                             ) : (
-                                                <span className="text-muted-foreground/45 font-medium">
+                                                <span className="text-muted-foreground font-medium">
                                                     0
                                                 </span>
                                             )}
@@ -275,7 +275,7 @@ function MatrixStockSubtable({
                                         {(columnTotals[cat] ?? 0) > 0 ? (
                                             columnTotals[cat].toLocaleString('id-ID')
                                         ) : (
-                                            <span className="text-muted-foreground/40 font-normal">
+                                            <span className="text-muted-foreground font-normal">
                                                 0
                                             </span>
                                         )}

@@ -34,7 +34,7 @@ export function LensaScraperStatusBanner({ lastUpdate }: LensaScraperStatusBanne
                         </span>
                         <span className="text-muted-foreground/50">•</span>
                         <span
-                            className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium border ${
+                            className={`inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-medium border ${
                                 lastUpdate.action === 'system'
                                     ? 'bg-muted/60 text-foreground border-border'
                                     : 'bg-primary/10 text-primary border-primary/20'

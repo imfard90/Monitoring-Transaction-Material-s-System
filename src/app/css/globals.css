@@ -102,6 +102,7 @@ main {
     --color-accent: var(--accent);
     --color-accent-foreground: var(--accent-foreground);
     --color-destructive: var(--destructive);
+    --color-destructive-foreground: var(--destructive-foreground);
     --color-border: var(--border);
     --color-input: var(--input);
     --color-ring: var(--ring);
@@ -161,7 +162,7 @@ main {
     --muted-foreground: #475569; /* Slate 600 — WCAG AA >= 4.5:1 on light & tinted surfaces */
     --accent: var(--lightprimary);
     --accent-foreground: var(--primary);
-    --destructive: #ef4444; /* Red 500 */
+    --destructive: #b91c1c; /* Red 700 — WCAG AA >= 4.5:1 on light, white & tinted backgrounds */
     --destructive-foreground: #ffffff;
     --border: #e2e8f0; /* Slate 200 */
     --input: #e2e8f0; /* Slate 200 */
@@ -183,8 +184,8 @@ main {
     /* CUSTOM COLORS */
     --info: #0369a1; /* Sky 700 — WCAG AA on light surfaces */
     --success: #065f46; /* Emerald 800 — WCAG AA >= 4.5:1 on light & tinted surfaces */
-    --warning: #b45309; /* Amber 700 — WCAG AA on light surfaces */
-    --error: #dc2626; /* Red 600 — WCAG AA on light surfaces */
+    --warning: #92400e; /* Amber 800 — WCAG AA >= 4.5:1 on light & bg-warning/10 surfaces */
+    --error: #b91c1c; /* Red 700 — WCAG AA >= 4.5:1 on light & bg-error/10 surfaces */
     --white: #ffffff;
     --dark: #0f172a; /* Slate 900 */
     --bodytext: #475569; /* Slate 600 */
@@ -214,15 +215,16 @@ main {
     --card-foreground: #f8fafc;
     --popover: #0f172a; /* Slate 900 */
     --popover-foreground: #f8fafc;
-    --primary: #3b82f6; /* Blue 500 */
+    --primary: #2563eb; /* Blue 600 — WCAG AA >= 4.5:1 with white foreground */
     --primary-foreground: #ffffff;
-    --secondary: #1d4ed8; /* Blue 700 */
+    --secondary: #1e40af; /* Blue 800 */
     --secondary-foreground: #ffffff;
     --muted: #1e293b; /* Slate 800 */
     --muted-foreground: #94a3b8; /* Slate 400 */
     --accent: #1e293b;
     --accent-foreground: #f8fafc;
-    --destructive: #ef4444; /* Red 500 */
+    --destructive: #ef4444; /* Red 500 — WCAG AA >= 4.5:1 on #0f172a dark card */
+    --destructive-foreground: #020617;
     --border: #1e293b; /* Slate 800 */
     --input: #1e293b; /* Slate 800 */
     --ring: var(--primary);
@@ -233,7 +235,7 @@ main {
     --chart-5: var(--error);
     --sidebar: #020617; /* Slate 950 */
     --sidebar-foreground: #cbd5e1; /* Slate 300 */
-    --sidebar-primary: #3b82f6;
+    --sidebar-primary: #2563eb;
     --sidebar-primary-foreground: #ffffff;
     --sidebar-accent: #1e293b;
     --sidebar-accent-foreground: var(--white);

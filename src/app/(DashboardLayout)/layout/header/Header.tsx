@@ -69,25 +69,23 @@ const Header = () => {
                         {/* Theme Toggle */}
                         <button
                             type="button"
-                            className="hover:text-primary group focus:ring-0 rounded-full flex justify-center items-center cursor-pointer relative"
+                            className="h-9 w-9 hover:text-primary hover:bg-lightprimary group focus:ring-0 rounded-full flex justify-center items-center cursor-pointer transition-colors"
                             onClick={toggleMode}
                             aria-label="Toggle dark/light mode"
                         >
-                            <span className="flex items-center justify-center relative after:absolute after:w-10 after:h-10 after:rounded-full after:-top-1/2 group-hover:after:bg-lightprimary">
-                                {theme === 'light' ? (
-                                    <Icon
-                                        icon="solar:moon-linear"
-                                        width="22"
-                                        className="text-foreground dark:text-muted-foreground group-hover:text-primary"
-                                    />
-                                ) : (
-                                    <Icon
-                                        icon="solar:sun-linear"
-                                        width="22"
-                                        className="text-foreground dark:text-muted-foreground group-hover:text-primary"
-                                    />
-                                )}
-                            </span>
+                            {theme === 'light' ? (
+                                <Icon
+                                    icon="solar:moon-linear"
+                                    width="22"
+                                    className="text-foreground dark:text-muted-foreground group-hover:text-primary dark:group-hover:text-blue-400"
+                                />
+                            ) : (
+                                <Icon
+                                    icon="solar:sun-linear"
+                                    width="22"
+                                    className="text-foreground dark:text-muted-foreground group-hover:text-primary dark:group-hover:text-blue-400"
+                                />
+                            )}
                         </button>
 
                         {/* Profile Dropdown */}

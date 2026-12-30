@@ -92,7 +92,7 @@ export const SidebarWarehouseChampion = () => {
         return (
             <div
                 className={cn(
-                    'relative flex items-center justify-center rounded-xl bg-linear-to-br from-amber-400/25 via-yellow-500/15 to-amber-600/10 border border-amber-400/40 shadow-xs shrink-0 select-none',
+                    'relative flex items-center justify-center rounded-lg bg-amber-500/15 shrink-0 select-none',
                     sizeClass
                 )}
             >
@@ -223,22 +223,22 @@ export const SidebarWarehouseChampion = () => {
                             transition={{ duration: 0.18 }}
                             whileHover={shouldReduceMotion ? {} : { scale: 1.01 }}
                             whileTap={shouldReduceMotion ? {} : { scale: 0.99 }}
-                            className="group flex w-full items-center justify-between gap-2 rounded-xl border border-amber-500/30 dark:border-amber-400/25 bg-linear-to-r from-amber-500/10 via-card to-card p-2 text-left shadow-2xs backdrop-blur-xs hover:border-amber-500/50 hover:bg-card transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-amber-500"
+                            className="group flex w-full items-center justify-between gap-2 rounded-lg bg-amber-500/10 p-2 text-left hover:bg-amber-500/15 transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-amber-600"
                         >
                             <div className="flex items-center gap-2 overflow-hidden min-w-0">
                                 <GoldenTrophyHalo isMini />
                                 <div className="min-w-0 flex-1 truncate">
                                     <div className="flex items-center gap-1.5">
-                                        <span className="text-[10px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">
+                                        <span className="text-[11px] font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300">
                                             Juara #1
                                         </span>
                                         {champion && (
-                                            <span className="text-[10px] font-extrabold text-foreground tabular-nums">
+                                            <span className="text-[11px] font-extrabold text-foreground tabular-nums">
                                                 {champion.score}%
                                             </span>
                                         )}
                                     </div>
-                                    <p className="truncate text-xs font-semibold text-foreground group-hover:text-amber-500 transition-colors">
+                                    <p className="truncate text-xs font-semibold text-foreground group-hover:text-amber-800 dark:group-hover:text-amber-300 transition-colors">
                                         {champion?.name || 'Klasemen Gudang'}
                                     </p>
                                 </div>
@@ -247,7 +247,7 @@ export const SidebarWarehouseChampion = () => {
                                 icon="solar:alt-arrow-up-linear"
                                 width="14"
                                 height="14"
-                                className="text-muted-foreground/70 group-hover:text-amber-500 transition-colors shrink-0"
+                                className="text-muted-foreground group-hover:text-amber-800 dark:group-hover:text-amber-300 transition-colors shrink-0"
                                 aria-hidden="true"
                             />
                         </motion.button>
@@ -260,33 +260,33 @@ export const SidebarWarehouseChampion = () => {
                             animate={{ opacity: 1, y: 0 }}
                             exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: 6 }}
                             transition={{ duration: 0.2 }}
-                            className="relative overflow-hidden rounded-xl border border-amber-500/35 dark:border-amber-400/30 bg-linear-to-b from-amber-500/10 via-card/95 to-card p-3 shadow-2xs backdrop-blur-xs hover:border-amber-500/50 transition-colors"
+                            className="relative overflow-hidden rounded-lg bg-amber-500/8 dark:bg-amber-500/12 p-2.5 transition-colors"
                         >
                             {/* Header row with Title, Podium Button, and Minimize button */}
-                            <div className="flex items-center justify-between gap-1 pb-1.5 border-b border-border/50">
+                            <div className="flex items-center justify-between gap-1 pb-1.5 border-b border-amber-500/20">
                                 <div className="flex items-center gap-1.5 min-w-0">
                                     <span className="relative flex h-2 w-2">
-                                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75" />
-                                        <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-500" />
+                                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-500 opacity-75" />
+                                        <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-600 dark:bg-amber-400" />
                                     </span>
-                                    <span className="text-[10px] font-extrabold uppercase tracking-wider text-amber-600 dark:text-amber-400 truncate">
+                                    <span className="text-[11px] font-extrabold uppercase tracking-wider text-amber-800 dark:text-amber-300 truncate">
                                         JUARA GUDANG
                                     </span>
                                 </div>
 
-                                <div className="flex items-center gap-1 shrink-0">
+                                <div className="flex items-center gap-1.5 shrink-0">
                                     {/* Dialog Trigger to view full leaderboard podium */}
                                     <DialogTrigger asChild>
                                         <button
                                             type="button"
-                                            className="flex h-5 w-5 items-center justify-center rounded-md text-amber-600 dark:text-amber-400 hover:bg-amber-500/10 hover:text-amber-500 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-amber-500 transition-colors cursor-pointer"
+                                            className="flex h-6 w-6 items-center justify-center rounded-md text-amber-800 dark:text-amber-300 hover:bg-amber-500/15 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-amber-600 transition-colors cursor-pointer"
                                             title="Lihat Klasemen Seluruh Gudang"
                                             aria-label="Buka popup klasemen gudang"
                                         >
                                             <Icon
                                                 icon="solar:ranking-bold"
-                                                width="13"
-                                                height="13"
+                                                width="14"
+                                                height="14"
                                             />
                                         </button>
                                     </DialogTrigger>
@@ -294,15 +294,15 @@ export const SidebarWarehouseChampion = () => {
                                     <button
                                         type="button"
                                         onClick={toggleMinimized}
-                                        className="flex h-5 w-5 items-center justify-center rounded-md text-muted-foreground/70 hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring transition-colors cursor-pointer"
+                                        className="flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring transition-colors cursor-pointer"
                                         aria-expanded={true}
                                         aria-label="Kecilkan widget Juara Gudang"
                                         title="Kecilkan widget"
                                     >
                                         <Icon
                                             icon="solar:minimize-square-linear"
-                                            width="13"
-                                            height="13"
+                                            width="14"
+                                            height="14"
                                         />
                                     </button>
                                 </div>
@@ -321,7 +321,7 @@ export const SidebarWarehouseChampion = () => {
                                     <div className="h-1.5 w-full rounded-full bg-muted animate-pulse" />
                                 </div>
                             ) : hasError ? (
-                                <p className="py-3 text-center text-[11px] text-destructive">
+                                <p className="py-3 text-center text-xs text-destructive">
                                     Data performa tidak dapat dimuat.
                                 </p>
                             ) : champion ? (
@@ -331,15 +331,15 @@ export const SidebarWarehouseChampion = () => {
                                         <GoldenTrophyHalo />
                                         <div className="min-w-0 flex-1">
                                             <div className="flex items-center justify-between gap-1">
-                                                <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-tight">
+                                                <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-tight">
                                                     Peringkat #1
                                                 </span>
-                                                <span className="inline-flex items-center px-1.5 py-0.2 rounded-md bg-amber-500/15 text-amber-600 dark:text-amber-400 font-extrabold text-[11px] border border-amber-500/30 tabular-nums">
+                                                <span className="inline-flex items-center px-1.5 py-0.2 rounded-md bg-amber-500/15 text-amber-800 dark:text-amber-300 font-extrabold text-[11px] tabular-nums">
                                                     {champion.score}%
                                                 </span>
                                             </div>
                                             <p
-                                                className="truncate text-xs font-bold text-foreground hover:text-amber-500 transition-colors"
+                                                className="truncate text-xs font-bold text-foreground"
                                                 title={champion.name}
                                             >
                                                 {champion.name}
@@ -365,12 +365,12 @@ export const SidebarWarehouseChampion = () => {
                                     </div>
 
                                     {/* 4 Metric Breakdown Chips */}
-                                    <div className="grid grid-cols-4 gap-1 pt-1.5 border-t border-border/40 text-[9px]">
+                                    <div className="grid grid-cols-2 gap-x-2 gap-y-1 pt-1.5 border-t border-amber-500/20 text-[11px]">
                                         <div
-                                            className="flex flex-col items-center justify-center p-1 rounded-md bg-muted/40 hover:bg-muted/70 transition-colors text-center"
+                                            className="flex items-center justify-between px-1.5 py-0.5 rounded bg-card/70 dark:bg-background/40"
                                             title={`Out Lensa HI: ${champion.outLensa.completed}/${champion.outLensa.total} (${champion.outLensa.percentage}%)`}
                                         >
-                                            <span className="text-muted-foreground/80 font-medium">
+                                            <span className="text-muted-foreground font-medium">
                                                 Out HI
                                             </span>
                                             <span className="font-bold text-foreground tabular-nums">
@@ -378,10 +378,10 @@ export const SidebarWarehouseChampion = () => {
                                             </span>
                                         </div>
                                         <div
-                                            className="flex flex-col items-center justify-center p-1 rounded-md bg-muted/40 hover:bg-muted/70 transition-colors text-center"
+                                            className="flex items-center justify-between px-1.5 py-0.5 rounded bg-card/70 dark:bg-background/40"
                                             title={`Rekon Lensa: ${champion.rekonLensa.completed}/${champion.rekonLensa.total} (${champion.rekonLensa.percentage}%)`}
                                         >
-                                            <span className="text-muted-foreground/80 font-medium">
+                                            <span className="text-muted-foreground font-medium">
                                                 Rekon
                                             </span>
                                             <span className="font-bold text-foreground tabular-nums">
@@ -389,10 +389,10 @@ export const SidebarWarehouseChampion = () => {
                                             </span>
                                         </div>
                                         <div
-                                            className="flex flex-col items-center justify-center p-1 rounded-md bg-muted/40 hover:bg-muted/70 transition-colors text-center"
+                                            className="flex items-center justify-between px-1.5 py-0.5 rounded bg-card/70 dark:bg-background/40"
                                             title={`Intech vs MTMS: ${champion.intechLensaVsMtms.completed}/${champion.intechLensaVsMtms.total} (${champion.intechLensaVsMtms.percentage}%)`}
                                         >
-                                            <span className="text-muted-foreground/80 font-medium">
+                                            <span className="text-muted-foreground font-medium">
                                                 Intech
                                             </span>
                                             <span className="font-bold text-foreground tabular-nums">
@@ -400,10 +400,10 @@ export const SidebarWarehouseChampion = () => {
                                             </span>
                                         </div>
                                         <div
-                                            className="flex flex-col items-center justify-center p-1 rounded-md bg-muted/40 hover:bg-muted/70 transition-colors text-center"
+                                            className="flex items-center justify-between px-1.5 py-0.5 rounded bg-card/70 dark:bg-background/40"
                                             title={`SLA Rekon H+1: ${champion.slaRekon?.completed ?? 0}/${champion.slaRekon?.total ?? 0} (${champion.slaRekon?.percentage ?? 0}%)`}
                                         >
-                                            <span className="text-muted-foreground/80 font-medium">
+                                            <span className="text-muted-foreground font-medium">
                                                 SLA H+1
                                             </span>
                                             <span className="font-bold text-foreground tabular-nums">
@@ -416,7 +416,7 @@ export const SidebarWarehouseChampion = () => {
                                     <DialogTrigger asChild>
                                         <button
                                             type="button"
-                                            className="w-full mt-1 py-1 px-2 flex items-center justify-center gap-1.5 rounded-lg text-[10.5px] font-medium text-amber-600 dark:text-amber-400 bg-amber-500/10 hover:bg-amber-500/20 active:scale-[0.99] transition-all cursor-pointer border border-amber-500/20 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-amber-500"
+                                            className="w-full mt-1 py-1.5 px-2 flex items-center justify-center gap-1.5 rounded-md text-[11px] font-semibold text-amber-800 dark:text-amber-300 bg-amber-500/15 hover:bg-amber-500/25 active:scale-[0.99] transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-amber-600"
                                         >
                                             <Icon
                                                 icon="solar:ranking-bold"
@@ -428,7 +428,7 @@ export const SidebarWarehouseChampion = () => {
                                     </DialogTrigger>
                                 </div>
                             ) : (
-                                <p className="py-3 text-center text-[11px] text-muted-foreground">
+                                <p className="py-3 text-center text-xs text-muted-foreground">
                                     Belum ada transaksi (30 hari terakhir).
                                 </p>
                             )}
@@ -521,7 +521,7 @@ export const SidebarWarehouseChampion = () => {
                                                 height="24"
                                             />
                                         </div>
-                                        <span className="text-[10px] font-extrabold text-amber-600 dark:text-amber-400 uppercase tracking-wider">
+                                        <span className="text-[11px] font-extrabold text-amber-800 dark:text-amber-300 uppercase tracking-wider">
                                             👑 #1 Juara
                                         </span>
                                         <p
@@ -530,7 +530,7 @@ export const SidebarWarehouseChampion = () => {
                                         >
                                             {leaderboard[0].name}
                                         </p>
-                                        <span className="text-sm font-black text-amber-600 dark:text-amber-400 tabular-nums mt-0.5">
+                                        <span className="text-sm font-black text-amber-800 dark:text-amber-300 tabular-nums mt-0.5">
                                             {leaderboard[0].score}%
                                         </span>
                                     </div>
@@ -539,14 +539,14 @@ export const SidebarWarehouseChampion = () => {
                                 {/* Runner Up #3 (Bronze) */}
                                 {leaderboard[2] && (
                                     <div className="flex flex-col items-center text-center p-2 rounded-lg bg-card border border-amber-700/30 dark:border-amber-700/40 shadow-2xs">
-                                        <div className="w-8 h-8 rounded-full bg-amber-700/20 flex items-center justify-center text-amber-700 dark:text-amber-500 mb-1">
+                                        <div className="w-8 h-8 rounded-full bg-amber-700/20 flex items-center justify-center text-amber-800 dark:text-amber-400 mb-1">
                                             <Icon
                                                 icon="solar:medal-ribbons-star-bold"
                                                 width="20"
                                                 height="20"
                                             />
                                         </div>
-                                        <span className="text-[10px] font-bold text-amber-700 dark:text-amber-500 uppercase">
+                                        <span className="text-[11px] font-bold text-amber-800 dark:text-amber-400 uppercase">
                                             #3 Perunggu
                                         </span>
                                         <p

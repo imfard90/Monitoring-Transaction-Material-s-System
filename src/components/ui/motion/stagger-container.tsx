@@ -15,8 +15,8 @@ interface StaggerContainerProps {
 export function StaggerContainer({
     children,
     className,
-    delay = 0.04,
-    staggerDelay = 0.08,
+    delay = 0,
+    staggerDelay = 0.015,
 }: StaggerContainerProps) {
     return (
         <motion.div

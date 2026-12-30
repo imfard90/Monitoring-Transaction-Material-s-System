@@ -98,7 +98,7 @@ const renderSidebarItems = (
                 {iconElement}
                 <span className="truncate flex-1 tracking-tight">{item.title || item.name}</span>
                 {item.isPro && (
-                    <span className="rounded bg-secondary/10 text-secondary border border-secondary/20 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider">
+                    <span className="rounded bg-secondary/10 text-blue-700 dark:text-blue-400 border border-secondary/20 px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wider">
                         Pro
                     </span>
                 )}
@@ -138,22 +138,22 @@ const SidebarSection = ({
                 <button
                     type="button"
                     onClick={() => setIsHovered((prev) => !prev)}
-                    className="w-full px-3 py-1 flex items-center justify-between text-left group cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary rounded-lg transition-colors"
+                    className="w-full px-3 py-1.5 flex items-center justify-between text-left group cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary rounded-lg transition-colors"
                     aria-expanded={isOpen}
                 >
                     <span
                         className={cn(
-                            'text-[10.5px] font-bold uppercase tracking-wider transition-colors duration-150',
+                            'text-[11px] font-bold uppercase tracking-wider transition-colors duration-150',
                             isOpen
-                                ? 'text-primary dark:text-primary font-bold'
-                                : 'text-muted-foreground/75 group-hover:text-foreground'
+                                ? 'text-primary dark:text-blue-400 font-bold'
+                                : 'text-muted-foreground group-hover:text-foreground'
                         )}
                     >
                         {section.heading}
                     </span>
                     <div className="flex items-center gap-1.5">
                         {section.children && section.children.length > 0 && (
-                            <span className="text-[10px] font-medium text-muted-foreground/40 tabular-nums">
+                            <span className="text-[11px] font-medium text-muted-foreground tabular-nums">
                                 {section.children.length}
                             </span>
                         )}
@@ -162,7 +162,7 @@ const SidebarSection = ({
                             width={12}
                             height={12}
                             className={cn(
-                                'text-muted-foreground/50 transition-transform duration-200 ease-out group-hover:text-foreground',
+                                'text-muted-foreground transition-transform duration-200 ease-out group-hover:text-foreground',
                                 isOpen ? 'rotate-180 text-primary' : 'rotate-0'
                             )}
                             aria-hidden="true"

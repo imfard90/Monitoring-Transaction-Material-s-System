@@ -203,7 +203,7 @@ export const StockRunoutForecast: React.FC<{
                             {criticalCount > 0 && (
                                 <Badge
                                     variant="outline"
-                                    className="text-[10px] uppercase font-mono px-1.5 py-0 border-rose-500/30 text-rose-800 dark:text-rose-300 bg-rose-500/10"
+                                    className="text-[11px] uppercase font-mono px-1.5 py-0 border-rose-500/30 text-rose-800 dark:text-rose-300 bg-rose-500/10"
                                 >
                                     {criticalCount} Kritis
                                 </Badge>
@@ -215,7 +215,7 @@ export const StockRunoutForecast: React.FC<{
                                 laju konsumsi policy
                             </span>
                             {latestPolicyUpdate && (
-                                <span className="inline-flex items-center text-[11px] text-muted-foreground/80 font-mono">
+                                <span className="inline-flex items-center text-xs text-muted-foreground font-mono">
                                     • Update Policy: {formatDateId(latestPolicyUpdate)}
                                 </span>
                             )}
@@ -225,7 +225,7 @@ export const StockRunoutForecast: React.FC<{
 
                 <div className="flex items-center gap-2 shrink-0">
                     {/* Legend chips */}
-                    <div className="hidden md:flex items-center gap-2 text-[10px] text-muted-foreground bg-muted/40 px-2 py-1 rounded-md border border-border/40">
+                    <div className="hidden md:flex items-center gap-2 text-[11px] text-muted-foreground bg-muted/40 px-2 py-1 rounded-md border border-border/40">
                         <span className="flex items-center gap-1">
                             <span className="h-2 w-2 rounded-full bg-rose-500" />
                             {'<7h (Kritis)'}
@@ -244,7 +244,7 @@ export const StockRunoutForecast: React.FC<{
                         <Select value={selectedWh} onValueChange={setSelectedWh}>
                             <SelectTrigger
                                 aria-label="Filter gudang ketahanan stok"
-                                className="w-31.25 sm:w-33.75 h-7 text-xs bg-background/60 backdrop-blur-xs border-border/60 hover:border-primary/50 transition-colors"
+                                className="w-auto min-w-36 h-8 text-xs bg-background/60 backdrop-blur-xs border-border/60 hover:border-primary/50 transition-colors"
                             >
                                 <SelectValue placeholder="Pilih Gudang" />
                             </SelectTrigger>

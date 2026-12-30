@@ -125,7 +125,7 @@ export const StockWarningTable = ({
             {/* Header Section */}
             <div className="relative z-10 mb-3 flex shrink-0 flex-wrap items-center justify-between gap-2.5 pb-2 border-b border-border/60">
                 <div className="flex items-center gap-2.5">
-                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-amber-500/10 text-amber-500 ring-1 ring-amber-500/20">
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-amber-500/10 text-amber-700 dark:text-amber-300 ring-1 ring-amber-500/20">
                         <Icon icon="solar:shield-warning-bold-duotone" width={20} />
                     </div>
                     <div>
@@ -160,7 +160,7 @@ export const StockWarningTable = ({
                         <p className="text-xs text-muted-foreground font-normal mt-0.5 flex flex-wrap items-center gap-x-2">
                             <span>Daftar material yang memerlukan pengisian ulang stok gudang</span>
                             {latestPolicyUpdate && (
-                                <span className="inline-flex items-center text-[11px] text-muted-foreground/80 font-mono">
+                                <span className="inline-flex items-center text-xs text-muted-foreground font-mono">
                                     • Update Policy: {formatDateId(latestPolicyUpdate)}
                                 </span>
                             )}
@@ -190,7 +190,7 @@ export const StockWarningTable = ({
                             className={cn(
                                 'rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors',
                                 statusFilter === 'deficit'
-                                    ? 'bg-background text-rose-600 dark:text-rose-400 shadow-xs'
+                                    ? 'bg-background text-rose-700 dark:text-rose-300 shadow-xs'
                                     : 'text-muted-foreground hover:text-foreground'
                             )}
                         >
@@ -203,7 +203,7 @@ export const StockWarningTable = ({
                         <Select value={selectedWarehouse} onValueChange={setSelectedWarehouse}>
                             <SelectTrigger
                                 aria-label="Filter gudang peringatan stok"
-                                className="w-32.5 sm:w-36 h-8 text-xs bg-background/60 border-border/70 hover:border-primary/50 transition-colors shadow-xs"
+                                className="w-auto min-w-36 h-8 text-xs bg-background/60 border-border/70 hover:border-primary/50 transition-colors shadow-xs"
                             >
                                 <SelectValue placeholder="Pilih Gudang" />
                             </SelectTrigger>
@@ -231,7 +231,7 @@ export const StockWarningTable = ({
                             value={searchQuery}
                             onChange={(e) => setSearchQuery(e.target.value)}
                             placeholder="Cari material..."
-                            className="h-8 w-28 sm:w-36 rounded-md border border-border/70 bg-background/60 pl-8 pr-7 text-xs text-foreground placeholder:text-muted-foreground/70 focus:outline-hidden focus:ring-1 focus:ring-primary shadow-xs"
+                            className="h-8 w-28 sm:w-36 rounded-md border border-border/70 bg-background/60 pl-8 pr-7 text-xs text-foreground placeholder:text-muted-foreground focus:outline-hidden focus:ring-1 focus:ring-primary shadow-xs"
                         />
                         {searchQuery && (
                             <button
@@ -248,7 +248,7 @@ export const StockWarningTable = ({
             </div>
 
             {/* Table / Content Container */}
-            <div className="relative z-10 flex-1 min-h-0 overflow-auto rounded-lg border border-border/60 bg-card">
+            <div className="relative z-10 flex-1 min-h-0 overflow-auto border-t border-border/60 bg-card">
                 {isLoading ? (
                     /* Loading State Skeleton */
                     <div
@@ -435,7 +435,7 @@ export const StockWarningTable = ({
                                                         {Number(w.average_demand_weekly).toFixed(1)}{' '}
                                                         / mgg
                                                     </span>
-                                                    <span className="text-[10px] text-slate-600 dark:text-slate-400">
+                                                    <span className="text-[11px] text-slate-600 dark:text-slate-400">
                                                         LT: {w.lead_time_weeks} mg • SS:{' '}
                                                         {Number(w.safety_stock_pct).toFixed(0)}%
                                                     </span>
@@ -448,7 +448,7 @@ export const StockWarningTable = ({
                                                     <span className="text-xs font-semibold text-foreground">
                                                         {w.min_qty.toLocaleString('id-ID')}
                                                     </span>
-                                                    <span className="text-[10px] text-slate-600 dark:text-slate-400">
+                                                    <span className="text-[11px] text-slate-600 dark:text-slate-400">
                                                         {w.material_unit || 'unit'}
                                                     </span>
                                                 </div>
@@ -495,7 +495,7 @@ export const StockWarningTable = ({
                                                         -{w.deficit.toLocaleString('id-ID')}
                                                     </span>
                                                 ) : (
-                                                    <span className="font-mono text-xs text-muted-foreground/70">
+                                                    <span className="font-mono text-xs text-muted-foreground">
                                                         0
                                                     </span>
                                                 )}

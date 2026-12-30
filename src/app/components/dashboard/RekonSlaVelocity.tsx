@@ -177,7 +177,7 @@ export const RekonSlaVelocity: React.FC<{
                     <Select value={selectedWh} onValueChange={setSelectedWh}>
                         <SelectTrigger
                             aria-label="Filter gudang SLA rekon"
-                            className="w-28.75 h-7 text-xs bg-background/60 backdrop-blur-xs border-border/60 hover:border-primary/50 transition-colors"
+                            className="w-auto min-w-36 h-8 text-xs bg-background/60 backdrop-blur-xs border-border/60 hover:border-primary/50 transition-colors"
                         >
                             <SelectValue placeholder="Pilih Gudang" />
                         </SelectTrigger>
@@ -208,7 +208,7 @@ export const RekonSlaVelocity: React.FC<{
                             className="text-emerald-500 mb-1"
                         />
                         <p className="text-xs font-semibold">Semua Rekon Selesai</p>
-                        <p className="text-[10px] text-muted-foreground/80 mt-0.5">
+                        <p className="text-xs text-muted-foreground mt-0.5">
                             Tidak ada transaksi rekon tertahan saat ini.
                         </p>
                     </div>
@@ -230,14 +230,14 @@ export const RekonSlaVelocity: React.FC<{
                 {data.tiers.map((tier) => (
                     <div
                         key={tier.key}
-                        className="flex items-center justify-between text-xs p-1.5 rounded-md bg-muted/30 border border-border/40"
+                        className="flex items-center justify-between text-xs px-2 py-1.5 rounded-md bg-muted/35"
                     >
                         <div className="flex items-center gap-2 min-w-0">
                             <span
                                 className="h-2 w-2 rounded-full shrink-0"
                                 style={{ backgroundColor: tier.color }}
                             />
-                            <span className="text-[11px] font-medium text-foreground truncate">
+                            <span className="text-xs font-medium text-foreground truncate">
                                 {tier.label}
                             </span>
                         </div>
@@ -246,11 +246,13 @@ export const RekonSlaVelocity: React.FC<{
                                 {tier.count.toLocaleString('id-ID')}
                             </span>
                             <span
-                                className="text-[10px] font-mono font-semibold px-1 py-0.2 rounded"
-                                style={{
-                                    backgroundColor: `${tier.color}15`,
-                                    color: tier.color,
-                                }}
+                                className={`text-[11px] font-mono font-semibold px-1.5 py-0.2 rounded ${
+                                    tier.key === 'on_time'
+                                        ? 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300'
+                                        : tier.key === 'warning'
+                                          ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                                          : 'bg-rose-500/15 text-rose-800 dark:text-rose-300'
+                                }`}
                             >
                                 {tier.percentage}%
                             </span>
@@ -260,12 +262,12 @@ export const RekonSlaVelocity: React.FC<{
 
                 {/* Score Banner */}
                 <div className="flex items-center justify-between pt-1 text-xs px-0.5">
-                    <span className="text-[11px] text-muted-foreground font-medium">
+                    <span className="text-xs text-muted-foreground font-medium">
                         Kepatuhan SLA (≤3 Hari):
                     </span>
                     <Badge
                         variant="outline"
-                        className={`text-[10px] font-mono font-bold px-1.5 py-0 ${
+                        className={`text-[11px] font-mono font-bold px-1.5 py-0 ${
                             data.slaRate >= 70
                                 ? 'border-emerald-500/30 text-emerald-700 dark:text-emerald-300 bg-emerald-500/10'
                                 : data.slaRate >= 50

@@ -264,7 +264,7 @@ export default function UserTable({ data, hierarchy }: UserTableProps) {
                             <span className="font-medium text-sm leading-tight text-foreground truncate">
                                 {user.name || '-'}
                             </span>
-                            <span className="text-[11px] font-mono tabular-nums text-muted-foreground truncate">
+                            <span className="text-xs font-mono tabular-nums text-muted-foreground truncate">
                                 {user.nik || '-'} · {user.email || '-'}
                             </span>
                         </div>
@@ -280,7 +280,7 @@ export default function UserTable({ data, hierarchy }: UserTableProps) {
                     ? 'SuperUser'
                     : user.rbac_role_name || user.role || 'Belum Diatur';
                 const badgeClass = user.is_superuser
-                    ? 'border-primary/40 bg-primary/15 text-primary font-semibold'
+                    ? 'border-primary/40 bg-primary/15 text-primary dark:text-blue-400 font-semibold'
                     : user.rbac_role_key === 'PEJABAT_AREA' ||
                         user.rbac_role_key === 'PEJABAT_REGIONAL'
                       ? 'border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-400'
@@ -299,13 +299,13 @@ export default function UserTable({ data, hierarchy }: UserTableProps) {
                             {user.scope_valid_until && (
                                 <Badge
                                     variant="outline"
-                                    className="text-[10px] py-0 px-1.5 border-warning/40 text-warning bg-warning/10"
+                                    className="text-[11px] py-0 px-1.5 border-warning/40 text-warning bg-warning/10"
                                 >
                                     PLT
                                 </Badge>
                             )}
                         </div>
-                        <span className="text-[11px] text-muted-foreground max-w-55 truncate">
+                        <span className="text-xs text-muted-foreground max-w-55 truncate">
                             {user.scope_summary || '-'}
                         </span>
                     </div>
@@ -327,7 +327,7 @@ export default function UserTable({ data, hierarchy }: UserTableProps) {
                             {isMfaActive ? (
                                 <Badge
                                     variant="outline"
-                                    className="flex items-center gap-1 text-[10.5px] py-0 px-1.5 border-emerald-500/30 text-emerald-800 dark:text-emerald-400 bg-emerald-500/10 tabular-nums"
+                                    className="flex items-center gap-1 text-[11px] py-0 px-1.5 border-emerald-500/30 text-emerald-800 dark:text-emerald-400 bg-emerald-500/10 tabular-nums"
                                 >
                                     <ShieldCheck className="size-3" />
                                     <span>MFA {deviceCount}/3</span>
@@ -335,7 +335,7 @@ export default function UserTable({ data, hierarchy }: UserTableProps) {
                             ) : (
                                 <Badge
                                     variant="outline"
-                                    className="text-[10.5px] py-0 px-1.5 border-border text-muted-foreground"
+                                    className="text-[11px] py-0 px-1.5 border-border text-muted-foreground"
                                 >
                                     MFA Off
                                 </Badge>
@@ -343,7 +343,7 @@ export default function UserTable({ data, hierarchy }: UserTableProps) {
                             {isLensaLinked && (
                                 <Badge
                                     variant="outline"
-                                    className="text-[10.5px] py-0 px-1.5 border-success/30 text-success bg-success/10"
+                                    className="text-[11px] py-0 px-1.5 border-success/30 text-success bg-success/10"
                                 >
                                     Lensa
                                 </Badge>
@@ -351,7 +351,7 @@ export default function UserTable({ data, hierarchy }: UserTableProps) {
                             {hasApiKey && (
                                 <Badge
                                     variant="outline"
-                                    className="flex items-center gap-0.5 text-[10.5px] py-0 px-1.5 border-primary/30 text-primary bg-primary/5"
+                                    className="flex items-center gap-0.5 text-[11px] py-0 px-1.5 border-primary/30 text-primary dark:text-blue-400 bg-primary/5"
                                 >
                                     <KeyRound className="size-2.5" />
                                     <span>API Key</span>
@@ -361,7 +361,7 @@ export default function UserTable({ data, hierarchy }: UserTableProps) {
                         <button
                             type="button"
                             onClick={() => setSelectedUserDevices(user)}
-                            className="text-[11px] text-primary hover:underline flex items-center gap-1 cursor-pointer font-medium tabular-nums"
+                            className="text-xs text-primary dark:text-blue-400 hover:underline flex items-center gap-1 py-1 min-h-6 cursor-pointer font-medium tabular-nums"
                         >
                             <Smartphone className="size-3" />
                             <span>Kelola Perangkat ({deviceCount})</span>

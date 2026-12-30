@@ -14,12 +14,15 @@ const formatTime = (timestamp: number) =>
         hour: '2-digit',
         minute: '2-digit',
         second: '2-digit',
+        timeZone: 'Asia/Jakarta',
     });
 
 export function LiveIndicator({ dataUpdatedAt, intervalMs, className }: LiveIndicatorProps) {
+    const [mounted, setMounted] = useState(false);
     const [remaining, setRemaining] = useState(intervalMs);
 
     useEffect(() => {
+        setMounted(true);
         const tick = () => setRemaining(Math.max(0, intervalMs - (Date.now() - dataUpdatedAt)));
         tick();
         const timer = setInterval(tick, 1000);
@@ -42,7 +45,9 @@ export function LiveIndicator({ dataUpdatedAt, intervalMs, className }: LiveIndi
                 <span className="relative inline-flex h-2 w-2 rounded-full bg-success" />
             </span>
             <span className="font-mono text-xs text-muted-foreground">
-                Live · {formatTime(dataUpdatedAt)} · refresh {minutes}:{seconds}
+                {mounted
+                    ? `Live · ${formatTime(dataUpdatedAt)} · refresh ${minutes}:${seconds}`
+                    : `Live · --:--:-- · refresh ${minutes}:${seconds}`}
             </span>
         </div>
     );

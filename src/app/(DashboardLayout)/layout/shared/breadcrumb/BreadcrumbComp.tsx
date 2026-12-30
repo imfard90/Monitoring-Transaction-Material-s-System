@@ -42,7 +42,7 @@ const BreadcrumbComp = ({ items = [], title }: BreadCrumbType) => {
                                     {canNavigate && item.to ? (
                                         <Link
                                             href={item.to}
-                                            className="text-sm text-muted-foreground opacity-80 leading-none hover:underline"
+                                            className="text-sm text-muted-foreground leading-none hover:text-foreground hover:underline"
                                         >
                                             {item.title}
                                         </Link>

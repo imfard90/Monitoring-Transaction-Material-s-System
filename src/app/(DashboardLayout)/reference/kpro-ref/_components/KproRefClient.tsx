@@ -4,7 +4,6 @@ import { format } from 'date-fns';
 import { RefreshCw } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState, useTransition } from 'react';
-import { useDebouncedCallback } from '@/hooks/use-debounce';
 import { DataTable } from '@/app/components/shared/DataTable';
 import { DataTablePagination } from '@/app/components/shared/DataTablePagination';
 import { Badge } from '@/components/ui/badge';
@@ -19,6 +18,7 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
+import { useDebouncedCallback } from '@/hooks/use-debounce';
 import { createColumnHelper, getCoreRowModel, useReactTable } from '@/lib/table';
 import type { KproRefItem } from '../_actions/kpro-ref-queries';
 
@@ -353,7 +353,7 @@ export default function KproRefClient({
                                 table={table}
                                 isLoading={isPending}
                                 emptyMessage="Tidak ada data."
-                                className="rounded-md border border-border flex-1 w-full min-w-0 max-w-full overflow-x-auto relative max-h-155"
+                                className="border-y border-border/70 flex-1 w-full min-w-0 max-w-full overflow-x-auto relative max-h-155"
                             />
                         </div>
 

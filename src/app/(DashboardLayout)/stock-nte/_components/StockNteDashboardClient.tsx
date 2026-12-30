@@ -358,7 +358,7 @@ export function StockNteDashboardClient({
                 cell: (info) => (
                     <div className="flex flex-col">
                         <span className="font-semibold text-foreground">{info.getValue()}</span>
-                        <span className="text-[11px] text-muted-foreground">
+                        <span className="text-xs text-muted-foreground">
                             SO {info.row.original.soName}
                         </span>
                     </div>
@@ -379,7 +379,7 @@ export function StockNteDashboardClient({
                 cell: (info) => (
                     <div className="flex flex-col">
                         <span className="font-semibold text-foreground">{info.getValue()}</span>
-                        <span className="text-[11px] text-muted-foreground">
+                        <span className="text-xs text-muted-foreground">
                             {info.row.original.merek}
                         </span>
                     </div>
@@ -412,7 +412,9 @@ export function StockNteDashboardClient({
                         <div
                             className={cn(
                                 'text-right font-semibold tabular-nums',
-                                val > 0 ? 'text-primary' : 'text-muted-foreground/50'
+                                val > 0
+                                    ? 'text-primary dark:text-blue-400'
+                                    : 'text-muted-foreground'
                             )}
                         >
                             {val.toLocaleString('id-ID')}
@@ -429,7 +431,7 @@ export function StockNteDashboardClient({
                         <div
                             className={cn(
                                 'text-right font-semibold tabular-nums',
-                                val > 0 ? 'text-info' : 'text-muted-foreground/50'
+                                val > 0 ? 'text-info' : 'text-muted-foreground'
                             )}
                         >
                             {val.toLocaleString('id-ID')}
@@ -446,7 +448,7 @@ export function StockNteDashboardClient({
                         <div
                             className={cn(
                                 'text-right font-semibold tabular-nums',
-                                val > 0 ? 'text-warning' : 'text-muted-foreground/50'
+                                val > 0 ? 'text-warning' : 'text-muted-foreground'
                             )}
                         >
                             {val.toLocaleString('id-ID')}
@@ -463,7 +465,7 @@ export function StockNteDashboardClient({
                         <div
                             className={cn(
                                 'text-right font-semibold tabular-nums',
-                                val > 0 ? 'text-destructive' : 'text-muted-foreground/50'
+                                val > 0 ? 'text-destructive' : 'text-muted-foreground'
                             )}
                         >
                             {val.toLocaleString('id-ID')}
@@ -986,7 +988,7 @@ export function StockNteDashboardClient({
                                     <span>{opt.label}</span>
                                     <span
                                         className={cn(
-                                            'rounded-full px-1.5 py-0 text-[10.5px] font-bold tabular-nums',
+                                            'rounded-full px-1.5 py-0 text-[11px] font-bold tabular-nums',
                                             active
                                                 ? 'bg-primary-foreground/20 text-primary-foreground'
                                                 : 'bg-muted text-muted-foreground'

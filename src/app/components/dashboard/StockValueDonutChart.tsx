@@ -225,7 +225,7 @@ export const StockValueDonutChart: React.FC<{
                                 <div className="w-6 h-6 rounded-full border-2 border-dashed border-muted-foreground/40" />
                             </div>
                             <p className="text-xs font-semibold">Tidak Ada Data Stok</p>
-                            <p className="text-[10px] text-muted-foreground/80 mt-0.5">
+                            <p className="text-xs text-muted-foreground mt-0.5">
                                 Belum ada saldo stok atau transaksi intech untuk gudang ini.
                             </p>
                         </div>
@@ -242,16 +242,16 @@ export const StockValueDonutChart: React.FC<{
                     )}
                 </div>
 
-                {/* Metrics Breakdown (Dual Health Cards) */}
+                {/* Metrics Breakdown (Dual Health Strips) */}
                 <div className="mt-2 pt-2.5 border-t border-border/60 space-y-2">
                     {/* Stock Inventory */}
-                    <div className="flex items-center justify-between p-2 rounded-lg bg-blue-600/5 border border-blue-600/20 text-xs">
+                    <div className="flex items-center justify-between p-2 rounded-md bg-blue-600/8 text-xs">
                         <div className="flex flex-col min-w-0">
-                            <span className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 flex items-center gap-1.5">
+                            <span className="text-xs font-semibold text-blue-700 dark:text-blue-400 flex items-center gap-1.5">
                                 <span className="h-2 w-2 rounded-full bg-blue-600" />
                                 Stok Gudang (Inventory)
                             </span>
-                            <span className="text-[10px] text-muted-foreground mt-0.5 font-mono">
+                            <span className="text-[11px] text-muted-foreground mt-0.5 font-mono">
                                 {data.totalInventoryQty.toLocaleString('id-ID')} unit barang
                             </span>
                         </div>
@@ -262,20 +262,20 @@ export const StockValueDonutChart: React.FC<{
                             >
                                 {formatCompactRp(data.stockInventoryRp)}
                             </span>
-                            <span className="text-[10px] font-semibold text-blue-600 dark:text-blue-400 font-mono">
+                            <span className="text-[11px] font-semibold text-blue-700 dark:text-blue-400 font-mono">
                                 {data.inventoryPercentage.toFixed(1)}%
                             </span>
                         </div>
                     </div>
 
                     {/* Stock Intech */}
-                    <div className="flex items-center justify-between p-2 rounded-lg bg-amber-500/5 border border-amber-500/20 text-xs">
+                    <div className="flex items-center justify-between p-2 rounded-md bg-amber-500/10 text-xs">
                         <div className="flex flex-col min-w-0">
-                            <span className="text-[11px] font-semibold text-amber-500 dark:text-amber-400 flex items-center gap-1.5">
+                            <span className="text-xs font-semibold text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
                                 <span className="h-2 w-2 rounded-full bg-amber-500" />
                                 Stok Lapangan (Intech)
                             </span>
-                            <span className="text-[10px] text-muted-foreground mt-0.5 font-mono">
+                            <span className="text-[11px] text-muted-foreground mt-0.5 font-mono">
                                 {data.totalIntechQty.toLocaleString('id-ID')} unit barang
                             </span>
                         </div>
@@ -286,7 +286,7 @@ export const StockValueDonutChart: React.FC<{
                             >
                                 {formatCompactRp(data.stockIntechRp)}
                             </span>
-                            <span className="text-[10px] font-semibold text-amber-500 dark:text-amber-400 font-mono">
+                            <span className="text-[11px] font-semibold text-amber-800 dark:text-amber-300 font-mono">
                                 {data.intechPercentage.toFixed(1)}%
                             </span>
                         </div>

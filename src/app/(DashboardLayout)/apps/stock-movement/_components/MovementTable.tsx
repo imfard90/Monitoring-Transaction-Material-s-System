@@ -130,7 +130,7 @@ export default function MovementTable({
             size: 110,
             cell: (info) => {
                 const val = info.getValue();
-                let color = 'bg-secondary/10 text-secondary';
+                let color = 'bg-secondary/10 text-blue-700 dark:text-blue-400';
                 if (val === 'transfer_in' || val === 'sap_in') color = 'bg-success/10 text-success';
                 if (val === 'transfer_out' || val === 'sap_out') color = 'bg-error/10 text-error';
 
@@ -358,7 +358,7 @@ export default function MovementTable({
                 <DataTable
                     table={table}
                     emptyMessage="Tidak ada data pergerakan stok."
-                    className="rounded-md border border-border flex-1 md:overflow-auto relative"
+                    className="border-y border-border/70 flex-1 md:overflow-auto relative"
                 />
             </StaggerItem>
 

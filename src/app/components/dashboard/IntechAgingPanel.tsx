@@ -271,7 +271,7 @@ export const IntechAgingPanel: React.FC<IntechAgingPanelProps> = ({ isStaff, war
                             </h2>
                             <Badge
                                 variant="outline"
-                                className="text-[10px] uppercase font-mono px-1.5 py-0 border-border/80 text-muted-foreground"
+                                className="text-[11px] uppercase font-mono px-1.5 py-0 border-border/80 text-muted-foreground"
                             >
                                 Status Intech
                             </Badge>
@@ -287,7 +287,7 @@ export const IntechAgingPanel: React.FC<IntechAgingPanelProps> = ({ isStaff, war
                         <Select value={selectedWh} onValueChange={setSelectedWh}>
                             <SelectTrigger
                                 aria-label="Filter gudang aging stok intech"
-                                className="w-31.25 sm:w-35 h-7.5 text-xs bg-background/60 backdrop-blur-xs border-border/60 hover:border-primary/50 transition-colors"
+                                className="w-auto min-w-36 h-8 text-xs bg-background/60 backdrop-blur-xs border-border/60 hover:border-primary/50 transition-colors"
                             >
                                 <SelectValue placeholder="Pilih Gudang" />
                             </SelectTrigger>
@@ -319,7 +319,7 @@ export const IntechAgingPanel: React.FC<IntechAgingPanelProps> = ({ isStaff, war
             {/* KPI Summary Mini-Strip */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 mb-3.5">
                 {/* Tier < 7 Hari */}
-                <div className="flex items-center justify-between p-2.5 rounded-lg border border-emerald-500/20 bg-emerald-500/5">
+                <div className="flex items-center justify-between p-2.5 rounded-lg bg-emerald-500/8">
                     <div className="flex flex-col min-w-0">
                         <span className="text-[11px] font-semibold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
                             <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
@@ -329,7 +329,7 @@ export const IntechAgingPanel: React.FC<IntechAgingPanelProps> = ({ isStaff, war
                             <span className="text-base font-bold font-mono tabular-nums text-foreground">
                                 {data.tiers[0]?.count.toLocaleString('id-ID')}
                             </span>
-                            <span className="text-[10px] text-muted-foreground">transaksi</span>
+                            <span className="text-[11px] text-muted-foreground">transaksi</span>
                         </div>
                     </div>
                     <span className="text-xs font-mono font-bold text-emerald-800 dark:text-emerald-300 bg-emerald-500/15 px-1.5 py-0.5 rounded-md">
@@ -338,7 +338,7 @@ export const IntechAgingPanel: React.FC<IntechAgingPanelProps> = ({ isStaff, war
                 </div>
 
                 {/* Tier 7 - 14 Hari */}
-                <div className="flex items-center justify-between p-2.5 rounded-lg border border-amber-500/20 bg-amber-500/5">
+                <div className="flex items-center justify-between p-2.5 rounded-lg bg-amber-500/8">
                     <div className="flex flex-col min-w-0">
                         <span className="text-[11px] font-semibold text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
                             <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
@@ -348,7 +348,7 @@ export const IntechAgingPanel: React.FC<IntechAgingPanelProps> = ({ isStaff, war
                             <span className="text-base font-bold font-mono tabular-nums text-foreground">
                                 {data.tiers[1]?.count.toLocaleString('id-ID')}
                             </span>
-                            <span className="text-[10px] text-muted-foreground">transaksi</span>
+                            <span className="text-[11px] text-muted-foreground">transaksi</span>
                         </div>
                     </div>
                     <span className="text-xs font-mono font-bold text-amber-800 dark:text-amber-300 bg-amber-500/15 px-1.5 py-0.5 rounded-md">
@@ -357,7 +357,7 @@ export const IntechAgingPanel: React.FC<IntechAgingPanelProps> = ({ isStaff, war
                 </div>
 
                 {/* Tier > 14 Hari */}
-                <div className="flex items-center justify-between p-2.5 rounded-lg border border-rose-500/20 bg-rose-500/5">
+                <div className="flex items-center justify-between p-2.5 rounded-lg bg-rose-500/8">
                     <div className="flex flex-col min-w-0">
                         <span className="text-[11px] font-semibold text-rose-800 dark:text-rose-300 flex items-center gap-1.5">
                             <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
@@ -367,7 +367,7 @@ export const IntechAgingPanel: React.FC<IntechAgingPanelProps> = ({ isStaff, war
                             <span className="text-base font-bold font-mono tabular-nums text-foreground">
                                 {data.tiers[2]?.count.toLocaleString('id-ID')}
                             </span>
-                            <span className="text-[10px] text-muted-foreground">transaksi</span>
+                            <span className="text-[11px] text-muted-foreground">transaksi</span>
                         </div>
                     </div>
                     <span className="text-xs font-mono font-bold text-rose-800 dark:text-rose-300 bg-rose-500/15 px-1.5 py-0.5 rounded-md">
@@ -376,9 +376,9 @@ export const IntechAgingPanel: React.FC<IntechAgingPanelProps> = ({ isStaff, war
                 </div>
 
                 {/* Total Tertahan */}
-                <div className="flex items-center justify-between p-2.5 rounded-lg border border-border/80 bg-muted/40">
+                <div className="flex items-center justify-between p-2.5 rounded-lg bg-muted/40">
                     <div className="flex flex-col min-w-0">
-                        <span className="text-[11px] font-medium text-muted-foreground flex items-center gap-1.5">
+                        <span className="text-xs font-medium text-muted-foreground flex items-center gap-1.5">
                             <Icon icon="solar:box-minimalistic-linear" width={12} />
                             Total Volume Tertahan
                         </span>
@@ -386,7 +386,7 @@ export const IntechAgingPanel: React.FC<IntechAgingPanelProps> = ({ isStaff, war
                             <span className="text-base font-bold font-mono tabular-nums text-foreground">
                                 {data.totalQty.toLocaleString('id-ID')}
                             </span>
-                            <span className="text-[10px] text-muted-foreground">qty satuan</span>
+                            <span className="text-[11px] text-muted-foreground">qty satuan</span>
                         </div>
                     </div>
                     <span className="text-[11px] font-mono text-muted-foreground bg-background px-1.5 py-0.5 rounded-md border border-border/60">
@@ -398,12 +398,12 @@ export const IntechAgingPanel: React.FC<IntechAgingPanelProps> = ({ isStaff, war
             {/* Charts Grid */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
                 {/* Grafik 1: Donut Breakdown Aging */}
-                <div className="lg:col-span-5 flex flex-col p-3 rounded-lg border border-border/60 bg-muted/20">
+                <div className="lg:col-span-5 flex flex-col p-3 rounded-lg bg-muted/20">
                     <div className="flex items-center justify-between mb-2">
                         <span className="text-xs font-semibold tracking-tight text-foreground">
                             Komposisi Usia Transaksi
                         </span>
-                        <span className="text-[10px] text-muted-foreground font-mono">
+                        <span className="text-[11px] text-muted-foreground font-mono">
                             {data.totalRecords} Transaksi
                         </span>
                     </div>
@@ -429,14 +429,14 @@ export const IntechAgingPanel: React.FC<IntechAgingPanelProps> = ({ isStaff, war
                                 {data.tiers.map((tier) => (
                                     <div
                                         key={tier.key}
-                                        className="flex flex-col p-1.5 rounded-md bg-card border border-border/50 text-center"
+                                        className="flex flex-col p-1.5 rounded-md bg-background/60 text-center"
                                     >
                                         <div className="flex items-center justify-center gap-1 mb-0.5">
                                             <span
                                                 className="h-2 w-2 rounded-full shrink-0"
                                                 style={{ backgroundColor: tier.color }}
                                             />
-                                            <span className="text-[10px] font-medium text-muted-foreground truncate">
+                                            <span className="text-[11px] font-medium text-muted-foreground truncate">
                                                 {tier.label}
                                             </span>
                                         </div>
@@ -451,7 +451,7 @@ export const IntechAgingPanel: React.FC<IntechAgingPanelProps> = ({ isStaff, war
                 </div>
 
                 {/* Grafik 2: Top Material Tertahan di Intech */}
-                <div className="lg:col-span-7 flex flex-col p-3 rounded-lg border border-border/60 bg-muted/20">
+                <div className="lg:col-span-7 flex flex-col p-3 rounded-lg bg-muted/20">
                     <div className="flex items-center justify-between mb-2 gap-2">
                         <div>
                             <span className="text-xs font-semibold tracking-tight text-foreground">
@@ -459,7 +459,7 @@ export const IntechAgingPanel: React.FC<IntechAgingPanelProps> = ({ isStaff, war
                                     ? 'Top 5 Material Tertahan di Intech'
                                     : 'Top 5 Teknisi Hold Intech'}
                             </span>
-                            <p className="text-[10px] text-muted-foreground">
+                            <p className="text-xs text-muted-foreground">
                                 Urutan kuantitas tertinggi yang belum direkon
                             </p>
                         </div>
@@ -469,7 +469,7 @@ export const IntechAgingPanel: React.FC<IntechAgingPanelProps> = ({ isStaff, war
                             <button
                                 type="button"
                                 onClick={() => setActiveSecondaryView('material')}
-                                className={`px-2 py-0.5 text-[10px] font-medium rounded-sm transition-colors ${
+                                className={`px-2.5 py-1 min-h-6 text-[11px] font-medium rounded-sm transition-colors ${
                                     activeSecondaryView === 'material'
                                         ? 'bg-primary text-primary-foreground shadow-xs'
                                         : 'text-muted-foreground hover:text-foreground'
@@ -480,7 +480,7 @@ export const IntechAgingPanel: React.FC<IntechAgingPanelProps> = ({ isStaff, war
                             <button
                                 type="button"
                                 onClick={() => setActiveSecondaryView('technician')}
-                                className={`px-2 py-0.5 text-[10px] font-medium rounded-sm transition-colors ${
+                                className={`px-2.5 py-1 min-h-6 text-[11px] font-medium rounded-sm transition-colors ${
                                     activeSecondaryView === 'technician'
                                         ? 'bg-primary text-primary-foreground shadow-xs'
                                         : 'text-muted-foreground hover:text-foreground'

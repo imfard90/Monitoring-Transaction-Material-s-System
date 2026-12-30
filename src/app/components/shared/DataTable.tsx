@@ -30,7 +30,7 @@ export function DataTable<TData extends RowData>({
     return (
         <div
             className={cn(
-                'w-full min-w-0 max-w-full overflow-x-auto rounded-md border [overflow-anchor:auto]',
+                'w-full min-w-0 max-w-full overflow-x-auto border-y border-border/70 [overflow-anchor:auto]',
                 className
             )}
             style={maxHeight ? { maxHeight } : undefined}
@@ -43,7 +43,7 @@ export function DataTable<TData extends RowData>({
                     tableClassName
                 )}
             >
-                <thead className="text-sm text-foreground uppercase bg-muted border-b border-border sticky top-0 z-20 shadow-sm">
+                <thead className="text-sm text-foreground uppercase bg-muted border-b border-border sticky top-0 z-20">
                     {table.getHeaderGroups().map((headerGroup) => (
                         <tr key={headerGroup.id} className="bg-muted">
                             {headerGroup.headers.map((header) => (

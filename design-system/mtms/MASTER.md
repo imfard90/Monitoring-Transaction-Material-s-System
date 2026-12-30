@@ -32,8 +32,8 @@
 | Border / Input | `#E2E8F0` | `--border` / `--input` | Slate 200 |
 | Success | `#065F46` | `--success` | Emerald 800 (WCAG AA ≥ 4.5:1) |
 | Info | `#0369A1` | `--info` | Sky 700 (WCAG AA) |
-| Warning | `#B45309` | `--warning` | Amber 700 (WCAG AA) |
-| Destructive / Error | `#DC2626` | `--error` (`--destructive`: `#EF4444` fill) | Red 600 text / Red 500 solid control |
+| Warning | `#92400E` | `--warning` | Amber 800 (WCAG AA ≥ 4.5:1 on light & tinted badges) |
+| Destructive / Error | `#B91C1C` | `--destructive` / `--error` | Red 700 (WCAG AA ≥ 4.5:1 on light, white & tinted surfaces) |
 
 #### Dark Mode (`.dark`)
 | Role | Hex | CSS Variable |
@@ -41,7 +41,8 @@
 | Background | `#020617` | `--background` / `--sidebar` (Slate 950) |
 | Card / Popover | `#0F172A` | `--card` / `--popover` (Slate 900) |
 | Foreground | `#F8FAFC` | `--foreground` (Slate 50) |
-| Primary | `#3B82F6` | `--primary` (Blue 500) |
+| Primary | `#2563EB` | `--primary` (Blue 600 — WCAG AA ≥ 4.5:1 with white text) |
+| Destructive | `#EF4444` | `--destructive` (Red 500 — WCAG AA ≥ 4.5:1 on `#0F172A`, paired with `#020617` `--destructive-foreground`) |
 | Muted / Border | `#1E293B` | `--muted` / `--border` / `--input` (Slate 800) |
 | Muted Foreground | `#94A3B8` | `--muted-foreground` / `--bodytext` (Slate 400) |
 | Accent | `#1E293B` | `--accent` (with `#F8FAFC` `--accent-foreground`) |

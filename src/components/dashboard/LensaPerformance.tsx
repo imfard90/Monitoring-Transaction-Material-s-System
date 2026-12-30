@@ -102,7 +102,7 @@ function MetricCard({
                         {isOlap && (
                             <Badge
                                 variant="outline"
-                                className="text-[10px] h-5 px-1.5 font-normal border-primary/30 text-primary bg-primary/5 shrink-0"
+                                className="text-[11px] h-5 px-1.5 font-normal border-primary/30 text-primary bg-primary/5 shrink-0"
                             >
                                 OLAP Data Mart
                             </Badge>
@@ -190,9 +190,9 @@ function MetricCard({
                                     <div className="flex items-center gap-2 min-w-0">
                                         <span
                                             className={cn(
-                                                'inline-flex items-center justify-center w-5 h-5 rounded-full text-[10px] font-bold shrink-0',
+                                                'inline-flex items-center justify-center w-5 h-5 rounded-full text-[11px] font-bold shrink-0',
                                                 isTop3
-                                                    ? 'bg-primary/10 text-primary'
+                                                    ? 'bg-primary/10 text-primary dark:text-blue-400'
                                                     : 'bg-muted text-muted-foreground'
                                             )}
                                             aria-hidden="true"

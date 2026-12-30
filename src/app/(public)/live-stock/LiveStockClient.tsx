@@ -111,7 +111,7 @@ export function LiveStockClient({ initialData }: { initialData?: Result }) {
                         />
                     </div>
                     <p
-                        className="mt-1.5 truncate text-[11px] text-muted-foreground sm:hidden"
+                        className="mt-1.5 truncate text-xs text-muted-foreground sm:hidden"
                         aria-live="polite"
                     >
                         {searchQuery.trim()

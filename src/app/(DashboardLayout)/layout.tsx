@@ -32,7 +32,7 @@ export default async function Layout({
                 <nav aria-label="Navigasi akses cepat">
                     <a
                         href="#main-content"
-                        className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:top-2 focus:left-2 focus:rounded-md focus:bg-primary focus:px-4 focus:py-2 focus:text-primary-foreground"
+                        className="fixed top-2 left-2 z-50 -translate-y-24 focus:translate-y-0 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground shadow-md transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                         Lewati ke konten utama
                     </a>
@@ -54,7 +54,7 @@ export default async function Layout({
                         {/* Body Content */}
                         <main
                             id="main-content"
-                            className="container mx-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-8 flex-1 flex flex-col overflow-y-auto overflow-x-hidden min-w-0 w-full max-w-full relative z-1"
+                            className="container mx-auto px-4 sm:px-6 lg:px-8 pt-6 lg:pt-8 pb-24 lg:pb-24 flex-1 flex flex-col overflow-y-auto overflow-x-hidden min-w-0 w-full max-w-full relative z-1"
                         >
                             {children}
                         </main>

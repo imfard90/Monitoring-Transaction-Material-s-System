@@ -211,7 +211,7 @@ const RecentTransaction: React.FC<{ isStaff: boolean; warehouses: WarehouseOptio
                         <button
                             type="button"
                             onClick={() => setCategoryFilter('all')}
-                            className={`px-2 py-0.5 text-[10px] font-medium rounded-sm transition-colors ${
+                            className={`px-2.5 py-1 min-h-6 text-[11px] font-medium rounded-sm transition-colors ${
                                 categoryFilter === 'all'
                                     ? 'bg-primary text-primary-foreground shadow-xs'
                                     : 'text-muted-foreground hover:text-foreground'
@@ -222,7 +222,7 @@ const RecentTransaction: React.FC<{ isStaff: boolean; warehouses: WarehouseOptio
                         <button
                             type="button"
                             onClick={() => setCategoryFilter('cable')}
-                            className={`px-2 py-0.5 text-[10px] font-medium rounded-sm transition-colors ${
+                            className={`px-2.5 py-1 min-h-6 text-[11px] font-medium rounded-sm transition-colors ${
                                 categoryFilter === 'cable'
                                     ? 'bg-primary text-primary-foreground shadow-xs'
                                     : 'text-muted-foreground hover:text-foreground'
@@ -233,7 +233,7 @@ const RecentTransaction: React.FC<{ isStaff: boolean; warehouses: WarehouseOptio
                         <button
                             type="button"
                             onClick={() => setCategoryFilter('accessories')}
-                            className={`px-2 py-0.5 text-[10px] font-medium rounded-sm transition-colors ${
+                            className={`px-2.5 py-1 min-h-6 text-[11px] font-medium rounded-sm transition-colors ${
                                 categoryFilter === 'accessories'
                                     ? 'bg-primary text-primary-foreground shadow-xs'
                                     : 'text-muted-foreground hover:text-foreground'
@@ -247,7 +247,7 @@ const RecentTransaction: React.FC<{ isStaff: boolean; warehouses: WarehouseOptio
                         <Select value={selectedWh} onValueChange={setSelectedWh}>
                             <SelectTrigger
                                 aria-label="Filter gudang top out material"
-                                className="w-28.75 sm:w-31.25 h-7 text-xs bg-background/60 backdrop-blur-xs border-border/60 hover:border-primary/50 transition-colors"
+                                className="w-auto min-w-36 h-8 text-xs bg-background/60 backdrop-blur-xs border-border/60 hover:border-primary/50 transition-colors"
                             >
                                 <SelectValue placeholder="Pilih Gudang" />
                             </SelectTrigger>

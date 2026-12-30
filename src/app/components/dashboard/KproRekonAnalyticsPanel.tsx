@@ -247,13 +247,13 @@ export const KproRekonAnalyticsPanel: React.FC = () => {
                             </h2>
                             <Badge
                                 variant="outline"
-                                className="text-[10px] h-5 px-1.5 font-medium border-blue-500/30 text-blue-600 dark:text-blue-400 bg-blue-500/5"
+                                className="text-[11px] h-5 px-1.5 font-medium border-blue-500/30 text-blue-700 dark:text-blue-400 bg-blue-500/5"
                             >
                                 Distrik Lamongan
                             </Badge>
                             <Badge
                                 variant="outline"
-                                className="text-[10px] h-5 px-1.5 font-normal border-primary/30 text-primary bg-primary/5"
+                                className="text-[11px] h-5 px-1.5 font-normal border-primary/30 text-primary bg-primary/5"
                             >
                                 OLAP Data Mart
                             </Badge>
@@ -340,8 +340,8 @@ export const KproRekonAnalyticsPanel: React.FC = () => {
             ) : (
                 <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
                     {/* Card 1: Total Orders */}
-                    <div className="p-3 rounded-xl border border-blue-500/20 bg-blue-500/5 flex flex-col justify-between">
-                        <div className="flex items-center justify-between text-blue-600 dark:text-blue-400">
+                    <div className="p-3 rounded-lg bg-blue-500/8 flex flex-col justify-between">
+                        <div className="flex items-center justify-between text-blue-700 dark:text-blue-400">
                             <span className="text-[11px] font-medium">Total Work Order</span>
                             <Icon icon="solar:clipboard-list-bold-duotone" width={16} />
                         </div>
@@ -349,53 +349,51 @@ export const KproRekonAnalyticsPanel: React.FC = () => {
                             <span className="text-lg font-bold font-mono tabular-nums text-foreground">
                                 {summary.totalOrders.toLocaleString('id-ID')}
                             </span>
-                            <span className="text-[10px] text-muted-foreground">order</span>
+                            <span className="text-[11px] text-muted-foreground">order</span>
                         </div>
-                        <span className="text-[10px] text-muted-foreground mt-0.5 truncate">
+                        <span className="text-[11px] text-muted-foreground mt-0.5 truncate">
                             {activeWarehouseLabel}
                         </span>
                     </div>
 
                     {/* Card 2: Sudah Rekon */}
-                    <div className="p-3 rounded-xl border border-emerald-500/20 bg-emerald-500/5 flex flex-col justify-between">
+                    <div className="p-3 rounded-lg bg-emerald-500/8 flex flex-col justify-between">
                         <div className="flex items-center justify-between text-emerald-700 dark:text-emerald-300">
-                            <span className="text-[11px] font-semibold">
-                                Tervalidasi Rekon Lensa
-                            </span>
+                            <span className="text-xs font-semibold">Tervalidasi Rekon Lensa</span>
                             <Icon icon="solar:check-circle-bold-duotone" width={16} />
                         </div>
                         <div className="mt-1.5 flex items-baseline gap-1">
                             <span className="text-lg font-bold font-mono tabular-nums text-foreground">
                                 {summary.totalRekonLensa.toLocaleString('id-ID')}
                             </span>
-                            <span className="text-[10px] text-muted-foreground">order</span>
+                            <span className="text-[11px] text-muted-foreground">order</span>
                         </div>
-                        <span className="text-[10px] text-emerald-700 dark:text-emerald-300 mt-0.5 font-medium">
+                        <span className="text-xs text-emerald-700 dark:text-emerald-300 mt-0.5 font-medium">
                             Terekonsiliasi material
                         </span>
                     </div>
 
                     {/* Card 3: Belum Rekon */}
-                    <div className="p-3 rounded-xl border border-amber-500/20 bg-amber-500/5 flex flex-col justify-between">
+                    <div className="p-3 rounded-lg bg-amber-500/8 flex flex-col justify-between">
                         <div className="flex items-center justify-between text-amber-800 dark:text-amber-300">
-                            <span className="text-[11px] font-semibold">Belum Terekon</span>
+                            <span className="text-xs font-semibold">Belum Terekon</span>
                             <Icon icon="solar:clock-circle-bold-duotone" width={16} />
                         </div>
                         <div className="mt-1.5 flex items-baseline gap-1">
                             <span className="text-lg font-bold font-mono tabular-nums text-foreground">
                                 {summary.totalBelumRekon.toLocaleString('id-ID')}
                             </span>
-                            <span className="text-[10px] text-muted-foreground">order</span>
+                            <span className="text-[11px] text-muted-foreground">order</span>
                         </div>
-                        <span className="text-[10px] text-muted-foreground mt-0.5">
+                        <span className="text-xs text-muted-foreground mt-0.5">
                             Menunggu penyelesaian
                         </span>
                     </div>
 
                     {/* Card 4: Rasio Kepatuhan */}
-                    <div className="p-3 rounded-xl border border-border/80 bg-muted/40 flex flex-col justify-between">
+                    <div className="p-3 rounded-lg bg-muted/40 flex flex-col justify-between">
                         <div className="flex items-center justify-between text-foreground">
-                            <span className="text-[11px] font-medium text-muted-foreground">
+                            <span className="text-xs font-medium text-muted-foreground">
                                 Rasio Kepatuhan
                             </span>
                             <Icon icon="solar:pie-chart-2-bold-duotone" width={16} />
@@ -405,7 +403,7 @@ export const KproRekonAnalyticsPanel: React.FC = () => {
                                 {summary.persentaseRekon}%
                             </span>
                             <span
-                                className={`text-[10px] font-mono font-semibold px-2 py-0.5 rounded-full border ${complianceBadgeColor}`}
+                                className={`text-[11px] font-mono font-semibold px-2 py-0.5 rounded-full border ${complianceBadgeColor}`}
                             >
                                 {summary.persentaseRekon >= 80
                                     ? 'Tinggi'
@@ -434,15 +432,15 @@ export const KproRekonAnalyticsPanel: React.FC = () => {
             {/* Main Content: Chart (Left) + Warehouse Leaderboard (Right) */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
                 {/* Tren Harian (7 Cols) */}
-                <div className="lg:col-span-7 flex flex-col rounded-xl border border-border/70 p-3 sm:p-4 bg-muted/10">
+                <div className="lg:col-span-7 flex flex-col rounded-lg p-3 sm:p-4 bg-muted/20">
                     <div className="flex items-center justify-between mb-2">
                         <div className="flex items-center gap-1.5">
                             <Icon icon="solar:graph-bold" width={16} className="text-primary" />
-                            <h3 className="text-xs font-semibold text-foreground">
+                            <h3 className="text-sm font-semibold text-foreground">
                                 Tren Harian Order vs Rekon ({activeWarehouseLabel})
                             </h3>
                         </div>
-                        <span className="text-[10px] font-mono text-muted-foreground">
+                        <span className="text-[11px] font-mono text-muted-foreground">
                             {dailyTrend.length} hari terdata
                         </span>
                     </div>
@@ -468,15 +466,15 @@ export const KproRekonAnalyticsPanel: React.FC = () => {
                 </div>
 
                 {/* Warehouse Leaderboard (5 Cols) */}
-                <div className="lg:col-span-5 flex flex-col rounded-xl border border-border/70 p-3 sm:p-4 bg-muted/10">
+                <div className="lg:col-span-5 flex flex-col rounded-lg p-3 sm:p-4 bg-muted/20">
                     <div className="flex items-center justify-between mb-3">
                         <div className="flex items-center gap-1.5">
                             <Icon icon="solar:ranking-bold" width={16} className="text-primary" />
-                            <h3 className="text-xs font-semibold text-foreground">
+                            <h3 className="text-sm font-semibold text-foreground">
                                 Peringkat Gudang ({selectedDays} Hari)
                             </h3>
                         </div>
-                        <span className="text-[10px] text-muted-foreground">
+                        <span className="text-[11px] text-muted-foreground">
                             Klik gudang untuk filter
                         </span>
                     </div>
@@ -503,20 +501,20 @@ export const KproRekonAnalyticsPanel: React.FC = () => {
                                         onClick={() =>
                                             setSelectedWarehouse(isSelected ? 'all' : row.datel)
                                         }
-                                        className={`flex flex-col p-2.5 rounded-lg border text-left transition-all ${
+                                        className={`flex flex-col p-2.5 rounded-lg text-left transition-all ${
                                             isSelected
-                                                ? 'border-primary bg-primary/10 shadow-xs'
-                                                : 'border-border/60 hover:border-primary/40 bg-card hover:bg-muted/40'
+                                                ? 'bg-primary/10 ring-1 ring-primary/40 shadow-xs'
+                                                : 'bg-background/60 hover:bg-muted/60'
                                         }`}
                                     >
                                         <div className="flex items-center justify-between">
                                             <span className="text-xs font-medium text-foreground flex items-center gap-1.5">
                                                 {row.warehouseName}
-                                                <span className="text-[10px] text-muted-foreground font-mono">
+                                                <span className="text-[11px] text-muted-foreground font-mono">
                                                     ({row.datel})
                                                 </span>
                                                 {isSelected && (
-                                                    <span className="text-[9px] px-1 py-0.2 rounded bg-primary text-primary-foreground font-semibold">
+                                                    <span className="text-[11px] px-1 py-0.2 rounded bg-primary text-primary-foreground font-semibold">
                                                         Aktif
                                                     </span>
                                                 )}
@@ -527,14 +525,14 @@ export const KproRekonAnalyticsPanel: React.FC = () => {
                                                         'id-ID'
                                                     )}
                                                 </span>
-                                                <span className="text-[10px] text-muted-foreground">
+                                                <span className="text-[11px] text-muted-foreground">
                                                     /{' '}
                                                     {Number(row.total_orders).toLocaleString(
                                                         'id-ID'
                                                     )}
                                                 </span>
                                                 <span
-                                                    className={`text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded ${
+                                                    className={`text-[11px] font-mono font-semibold px-1.5 py-0.5 rounded ${
                                                         pct >= 80
                                                             ? 'text-emerald-700 dark:text-emerald-300 bg-emerald-500/10'
                                                             : pct >= 50

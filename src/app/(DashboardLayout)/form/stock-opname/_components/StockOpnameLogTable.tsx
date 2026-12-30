@@ -260,7 +260,7 @@ export function StockOpnameLogTable({ onViewDetail, refreshTrigger }: Props) {
                                 >
                                     <span>{label}</span>
                                     <span
-                                        className={`rounded-full px-1.5 py-0.2 text-[10px] ${
+                                        className={`rounded-full px-1.5 py-0.2 text-[11px] ${
                                             isActive
                                                 ? 'bg-primary-foreground/20 text-primary-foreground'
                                                 : 'bg-background text-muted-foreground'

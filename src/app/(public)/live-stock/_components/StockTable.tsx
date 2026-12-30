@@ -414,6 +414,7 @@ export function StockTable({
                             table={table}
                             isLoading={false}
                             emptyMessage="Tidak ada data material."
+                            className="border-0 rounded-none"
                         />
                     </div>
                     <div className="border-t border-border/70 p-4">

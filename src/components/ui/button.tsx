@@ -12,7 +12,7 @@ const buttonVariants = cva(
                 default: 'bg-primary text-white hover:bg-primaryemphasis',
                 destructive: 'bg-destructive text-destructive-foreground hover:bg-destructive/90',
                 outline:
-                    'border border-primary text-primary bg-transparent hover:bg-primary hover:text-white',
+                    'border border-primary text-primary dark:border-blue-400/60 dark:text-blue-400 bg-transparent hover:bg-primary hover:text-white dark:hover:text-white',
                 outlinesecondary:
                     'border border-secondary text-secondary bg-transparent hover:bg-secondary hover:text-white',
                 outlinesuccess:
@@ -29,14 +29,16 @@ const buttonVariants = cva(
                 info: 'bg-info text-white hover:bg-infoemphasis',
                 error: 'bg-error text-white hover:bg-erroremphasis',
                 ghost: 'hover:bg-accent hover:text-accent-foreground',
-                ghostprimary: 'hover:bg-lightprimary hover:text-primary text-primary',
+                ghostprimary:
+                    'hover:bg-lightprimary hover:text-primary text-primary dark:text-blue-400 dark:hover:text-blue-300',
                 ghostsecondary: 'hover:bg-lightsecondary hover:text-secondary text-secondary',
                 ghostsuccess: 'hover:bg-lightsuccess hover:text-success text-success',
                 ghostwarning: 'hover:bg-lightwarning hover:text-warning text-warning',
                 ghosterror: 'hover:bg-lighterror hover:text-error text-error',
                 ghostinfo: 'hover:bg-lightinfo hover:text-info text-info',
-                link: 'text-primary underline-offset-4 hover:underline',
-                lightprimary: 'bg-lightprimary text-primary hover:bg-primary hover:text-white',
+                link: 'text-primary dark:text-blue-400 underline-offset-4 hover:underline',
+                lightprimary:
+                    'bg-lightprimary text-primary dark:text-blue-400 hover:bg-primary hover:text-white dark:hover:text-white',
                 lightsecondary:
                     'bg-lightsecondary text-secondary hover:bg-secondary hover:text-white',
                 lightsuccess: 'bg-lightsuccess text-success hover:bg-success hover:text-white',

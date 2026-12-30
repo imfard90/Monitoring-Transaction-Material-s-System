@@ -261,9 +261,9 @@ export default function TurnstileWidget({
                 </div>
             ) : null}
 
-            <div className="flex items-center justify-between gap-2.5 mt-1">
+            <div className="flex flex-wrap items-center gap-2.5 mt-1">
                 {/* Cloudflare Turnstile Captcha Box - Diperkecil & Compact */}
-                <div className="w-57.5 sm:w-60 h-13 overflow-hidden shrink-0 flex items-center rounded-lg border border-border/60">
+                <div className="w-57.5 max-w-full sm:w-60 h-13 overflow-hidden shrink-0 flex items-center rounded-lg border border-border/60">
                     <div
                         id={containerId}
                         ref={containerRef}
@@ -272,9 +272,9 @@ export default function TurnstileWidget({
                     />
                 </div>
 
-                {/* Iconic Shield WAF Badge (Sejajar dengan Turnstile) */}
+                {/* Iconic Shield WAF Badge (Sejajar dengan Turnstile, wrap rapi di viewport sempit) */}
                 <div
-                    className="flex-1 min-w-25 h-13 px-2.5 py-1 rounded-lg border border-primary/20 bg-primary/5 dark:bg-primary/10 flex items-center justify-center gap-2 select-none relative overflow-hidden group/waf"
+                    className="flex-1 min-w-32 h-13 px-2.5 py-1 rounded-lg bg-primary/8 dark:bg-primary/14 flex items-center justify-center gap-2 select-none relative overflow-hidden group/waf"
                     title="Cloudflare WAF: Perlindungan firewall aplikasi web aktif melawan ancaman bot & DDoS"
                 >
                     <div className="relative flex items-center justify-center shrink-0">

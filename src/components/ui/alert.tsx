@@ -15,7 +15,8 @@ const alertVariants = cva(
                 error: 'bg-error text-white',
                 warning: 'bg-warning text-white',
                 info: 'bg-info text-white',
-                lightprimary: 'bg-lightprimary text-primary [&>svg]:text-primary',
+                lightprimary:
+                    'bg-lightprimary text-primary dark:text-blue-400 [&>svg]:text-primary dark:[&>svg]:text-blue-400',
                 lightsecondary: 'bg-lightsecondary text-secondary [&>svg]:text-secondary',
                 lightsuccess: 'bg-lightsuccess text-success [&>svg]:text-success',
                 lightwarning: 'bg-lightwarning text-warning [&>svg]:text-warning',

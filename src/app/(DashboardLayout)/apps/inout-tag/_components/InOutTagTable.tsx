@@ -356,7 +356,7 @@ export default function InOutTagTable({
                     table={table}
                     isLoading={isLoading}
                     emptyMessage="Tidak ada data tag."
-                    className="rounded-md border border-border flex-1 w-full min-w-0 max-w-full overflow-x-auto relative max-h-150"
+                    className="border-y border-border/70 flex-1 w-full min-w-0 max-w-full overflow-x-auto relative max-h-150"
                 />
             </StaggerItem>
             <StaggerItem className="py-2 px-1 shrink-0 w-full min-w-0 max-w-full">

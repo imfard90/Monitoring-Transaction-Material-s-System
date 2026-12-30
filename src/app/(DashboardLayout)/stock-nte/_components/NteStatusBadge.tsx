@@ -64,7 +64,7 @@ export function NteOwnerBadge({
     return (
         <Badge
             variant={meta.variant}
-            className={cn('text-[10.5px] font-bold tracking-wide whitespace-nowrap', className)}
+            className={cn('text-[11px] font-bold tracking-wide whitespace-nowrap', className)}
         >
             {meta.label}
         </Badge>

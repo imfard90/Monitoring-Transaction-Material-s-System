@@ -106,8 +106,19 @@ export function StockOpnameUploadZone({
         progress && progress.total > 0 ? Math.round((progress.current / progress.total) * 100) : 0;
 
     return (
-        <Card className="border-border/70 shadow-sm transition-colors">
-            <CardContent className="p-6">
+        <Card
+            onDragOver={handleDragOver}
+            onDragLeave={handleDragLeave}
+            onDrop={handleDrop}
+            className={cn(
+                'border-2 border-dashed shadow-none transition-all duration-200',
+                isDragOver
+                    ? 'border-primary bg-primary/5 scale-[1.005]'
+                    : 'border-border/70 hover:border-primary/50 hover:bg-muted/20',
+                isLoading && 'pointer-events-none opacity-80'
+            )}
+        >
+            <CardContent className="p-8 flex flex-col items-center justify-center text-center">
                 <input
                     ref={fileInputRef}
                     type="file"
@@ -119,95 +130,79 @@ export function StockOpnameUploadZone({
                     aria-label="Pilih dokumen PDF Stock Opname"
                 />
 
-                {/* biome-ignore lint/a11y/noStaticElementInteractions: drag and drop upload dropzone container */}
-                <div
-                    onDragOver={handleDragOver}
-                    onDragLeave={handleDragLeave}
-                    onDrop={handleDrop}
-                    className={cn(
-                        'flex flex-col items-center justify-center rounded-xl border-2 border-dashed p-8 text-center transition-all duration-200',
-                        isDragOver
-                            ? 'border-primary bg-primary/5 scale-[1.005]'
-                            : 'border-border/60 hover:border-primary/50 hover:bg-muted/30',
-                        isLoading && 'pointer-events-none opacity-80'
-                    )}
-                >
-                    {isLoading ? (
-                        <div className="w-full max-w-md space-y-4 py-2">
-                            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 text-primary">
-                                <Loader2 className="h-6 w-6 animate-spin" />
-                            </div>
-                            <div className="space-y-1">
-                                <p className="text-sm font-semibold text-foreground">
-                                    Memproses Dokumen BA SO SAP...
-                                </p>
-                                <p className="text-xs text-muted-foreground">
-                                    {selectedFile?.name} (
-                                    {selectedFile
-                                        ? (selectedFile.size / 1024 / 1024).toFixed(2)
-                                        : '0'}{' '}
-                                    MB)
-                                </p>
-                            </div>
-                            {progress && progress.total > 1 && (
-                                <div className="space-y-1.5">
-                                    <Progress value={percent} className="h-2" />
-                                    <p className="text-xs text-muted-foreground">
-                                        Membaca halaman {progress.current} dari {progress.total} (
-                                        {percent}%)
-                                    </p>
-                                </div>
-                            )}
+                {isLoading ? (
+                    <div className="w-full max-w-md space-y-4 py-2">
+                        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 text-primary">
+                            <Loader2 className="h-6 w-6 animate-spin" />
                         </div>
-                    ) : selectedFile ? (
-                        <div className="flex items-center gap-3 rounded-lg border bg-card p-3 shadow-xs">
-                            <FileText className="h-8 w-8 text-primary" />
-                            <div className="text-left">
-                                <p className="text-sm font-medium">{selectedFile.name}</p>
+                        <div className="space-y-1">
+                            <p className="text-sm font-semibold text-foreground">
+                                Memproses Dokumen BA SO SAP...
+                            </p>
+                            <p className="text-xs text-muted-foreground">
+                                {selectedFile?.name} (
+                                {selectedFile ? (selectedFile.size / 1024 / 1024).toFixed(2) : '0'}{' '}
+                                MB)
+                            </p>
+                        </div>
+                        {progress && progress.total > 1 && (
+                            <div className="space-y-1.5">
+                                <Progress value={percent} className="h-2" />
                                 <p className="text-xs text-muted-foreground">
-                                    {(selectedFile.size / 1024 / 1024).toFixed(2)} MB
+                                    Membaca halaman {progress.current} dari {progress.total} (
+                                    {percent}%)
                                 </p>
                             </div>
+                        )}
+                    </div>
+                ) : selectedFile ? (
+                    <div className="flex items-center gap-3 rounded-lg border bg-card p-3 shadow-xs">
+                        <FileText className="h-8 w-8 text-primary" />
+                        <div className="text-left">
+                            <p className="text-sm font-medium">{selectedFile.name}</p>
+                            <p className="text-xs text-muted-foreground">
+                                {(selectedFile.size / 1024 / 1024).toFixed(2)} MB
+                            </p>
+                        </div>
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="h-8 w-8 p-0"
+                            onClick={resetSelection}
+                            aria-label="Batalkan pilihan file"
+                        >
+                            <X className="h-4 w-4" />
+                        </Button>
+                    </div>
+                ) : (
+                    <>
+                        <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-muted text-muted-foreground group-hover:text-primary transition-colors">
+                            <FileUp className="h-7 w-7" />
+                        </div>
+                        <h3 className="text-base font-semibold text-foreground">
+                            Unggah Berita Acara (BA) Stock Opname SAP
+                        </h3>
+                        <p className="mt-1 text-sm text-muted-foreground max-w-md">
+                            Seret dan lepas berkas PDF ke area ini, atau klik tombol di bawah untuk
+                            memilih berkas.
+                        </p>
+                        <div className="mt-5 flex items-center gap-2">
                             <Button
                                 type="button"
-                                variant="ghost"
-                                size="sm"
-                                className="h-8 w-8 p-0"
-                                onClick={resetSelection}
-                                aria-label="Batalkan pilihan file"
+                                onClick={() => fileInputRef.current?.click()}
+                                disabled={disabled}
+                                className="gap-2"
                             >
-                                <X className="h-4 w-4" />
+                                <FileUp className="h-4 w-4" />
+                                Pilih Berkas PDF
                             </Button>
                         </div>
-                    ) : (
-                        <>
-                            <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-muted text-muted-foreground group-hover:text-primary transition-colors">
-                                <FileUp className="h-7 w-7" />
-                            </div>
-                            <h3 className="text-base font-semibold text-foreground">
-                                Unggah Berita Acara (BA) Stock Opname SAP
-                            </h3>
-                            <p className="mt-1 text-sm text-muted-foreground max-w-md">
-                                Seret dan lepas berkas PDF ke area ini, atau klik tombol di bawah
-                                untuk memilih berkas.
-                            </p>
-                            <div className="mt-5 flex items-center gap-2">
-                                <Button
-                                    type="button"
-                                    onClick={() => fileInputRef.current?.click()}
-                                    disabled={disabled}
-                                    className="gap-2"
-                                >
-                                    <FileUp className="h-4 w-4" />
-                                    Pilih Berkas PDF
-                                </Button>
-                            </div>
-                            <p className="mt-3 text-xs text-muted-foreground">
-                                Format didukung: PDF resmi export SAP • Ukuran maksimal 10 MB
-                            </p>
-                        </>
-                    )}
-                </div>
+                        <p className="mt-3 text-xs text-muted-foreground">
+                            Format didukung: PDF resmi export SAP • Ukuran maksimal 10 MB
+                        </p>
+                    </>
+                )}
             </CardContent>
         </Card>
     );

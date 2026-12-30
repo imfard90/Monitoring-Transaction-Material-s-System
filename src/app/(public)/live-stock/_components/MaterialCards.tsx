@@ -50,6 +50,7 @@ export function MaterialCards({ items }: MaterialCardsProps) {
 
     return (
         <div>
+            <h2 className="sr-only">Daftar Stok Material</h2>
             {groups.length === 0 ? (
                 <div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed border-border/80 bg-card/50 px-6 py-12 text-center">
                     <PackageSearchIcon
@@ -96,7 +97,7 @@ export function MaterialCards({ items }: MaterialCardsProps) {
                                         <div className="min-w-0 flex-1 py-3.5 pr-4">
                                             <div className="flex items-start justify-between gap-3">
                                                 <div className="min-w-0">
-                                                    <p className="font-mono text-[10px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
+                                                    <p className="font-mono text-[11px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
                                                         {group.material_code}
                                                     </p>
                                                     <p className="mt-0.5 line-clamp-2 text-sm leading-snug font-semibold text-foreground">
@@ -107,7 +108,7 @@ export function MaterialCards({ items }: MaterialCardsProps) {
                                                     <p className="text-xl leading-none font-bold tabular-nums text-foreground">
                                                         {group.total_qty.toLocaleString('id-ID')}
                                                     </p>
-                                                    <p className="mt-1 text-[10px] tracking-wider text-muted-foreground uppercase">
+                                                    <p className="mt-1 text-[11px] tracking-wider text-muted-foreground uppercase">
                                                         {group.material_unit}
                                                     </p>
                                                 </div>
@@ -180,7 +181,7 @@ export function MaterialCards({ items }: MaterialCardsProps) {
                                                 </div>
                                                 <span className="shrink-0 text-sm font-medium tabular-nums text-foreground">
                                                     {row.qty_stock.toLocaleString('id-ID')}
-                                                    <span className="ml-1 text-[10px] tracking-wider text-muted-foreground uppercase">
+                                                    <span className="ml-1 text-[11px] tracking-wider text-muted-foreground uppercase">
                                                         {row.material_unit}
                                                     </span>
                                                 </span>

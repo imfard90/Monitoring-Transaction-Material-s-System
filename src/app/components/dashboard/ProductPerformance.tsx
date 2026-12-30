@@ -2,10 +2,8 @@
 
 import { Icon } from '@iconify/react';
 import { useQuery } from '@tanstack/react-query';
-import { motion } from 'framer-motion';
 import { Card } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
-import { staggerContainer, staggerItemVariants } from '@/lib/animation/stagger';
 import { queryKeys } from '@/lib/query-keys';
 import { cn } from '@/lib/utils';
 
@@ -86,7 +84,7 @@ export const ProductPerformance = () => {
             </div>
 
             {/* Column Label / Legend */}
-            <div className="relative z-10 flex items-center justify-between text-[10px] font-semibold text-muted-foreground uppercase tracking-wider pb-1.5 border-b border-border/60">
+            <div className="relative z-10 flex items-center justify-between text-[11px] font-semibold text-muted-foreground uppercase tracking-wider pb-1.5 border-b border-border/60">
                 <span>Nama Gudang</span>
                 <span>Selesai / Out (Persentase)</span>
             </div>
@@ -116,21 +114,15 @@ export const ProductPerformance = () => {
                         Belum ada data transaksi gudang.
                     </div>
                 ) : (
-                    <motion.div
-                        variants={staggerContainer}
-                        initial="hidden"
-                        animate="show"
-                        className="space-y-0"
-                    >
+                    <div className="space-y-0">
                         {performanceData.map((item, index) => {
                             const isGold = index === 0;
                             const isSilver = index === 1;
                             const isBronze = index === 2;
 
                             return (
-                                <motion.div
+                                <div
                                     key={item.key}
-                                    variants={staggerItemVariants}
                                     className="group space-y-1 rounded-lg p-1.5 -mx-1 transition-colors hover:bg-muted/40"
                                 >
                                     {/* Top Row: Rank, Warehouse Name, Count & Badge */}
@@ -138,13 +130,13 @@ export const ProductPerformance = () => {
                                         <div className="flex items-center gap-2 min-w-0">
                                             <span
                                                 className={cn(
-                                                    'inline-flex items-center justify-center w-5 h-5 rounded-full text-[10px] font-bold shrink-0 border',
+                                                    'inline-flex items-center justify-center w-5 h-5 rounded-full text-[11px] font-bold shrink-0 border',
                                                     isGold
                                                         ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/30'
                                                         : isSilver
-                                                          ? 'bg-slate-400/15 text-slate-600 dark:text-slate-300 border-slate-400/30'
+                                                          ? 'bg-slate-400/15 text-slate-700 dark:text-slate-300 border-slate-400/30'
                                                           : isBronze
-                                                            ? 'bg-amber-700/15 text-amber-700 dark:text-amber-500 border-amber-700/30'
+                                                            ? 'bg-amber-700/15 text-amber-800 dark:text-amber-300 border-amber-700/30'
                                                             : 'bg-muted/60 text-muted-foreground border-border/50'
                                                 )}
                                                 aria-hidden="true"
@@ -160,12 +152,12 @@ export const ProductPerformance = () => {
                                         </div>
 
                                         <div className="flex items-center gap-2 shrink-0">
-                                            <span className="text-[10px] font-mono font-medium text-muted-foreground tabular-nums">
+                                            <span className="text-[11px] font-mono font-medium text-muted-foreground tabular-nums">
                                                 {item.trxClose}/{item.trxOut}
                                             </span>
                                             <span
                                                 className={cn(
-                                                    'inline-flex items-center justify-center px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold border tabular-nums',
+                                                    'inline-flex items-center justify-center px-1.5 py-0.2 rounded-full text-[11px] font-mono font-bold border tabular-nums',
                                                     item.badgeClass
                                                 )}
                                             >
@@ -189,10 +181,10 @@ export const ProductPerformance = () => {
                                             aria-hidden="true"
                                         />
                                     </div>
-                                </motion.div>
+                                </div>
                             );
                         })}
-                    </motion.div>
+                    </div>
                 )}
             </div>
         </Card>

@@ -18,9 +18,9 @@ export function FloatingSupportWidget() {
                 <button
                     type="button"
                     aria-label="Buka kanal bantuan"
-                    className="fixed bottom-5 right-5 z-40 flex size-14 items-center justify-center rounded-2xl bg-primary text-primary-foreground shadow-xl shadow-primary/25 transition-all duration-200 hover:-translate-y-1 hover:shadow-2xl hover:shadow-primary/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 motion-reduce:transform-none motion-reduce:transition-none sm:bottom-7 sm:right-7"
+                    className="fixed bottom-4 right-4 z-40 flex size-12 items-center justify-center rounded-2xl bg-primary text-primary-foreground shadow-lg ring-1 ring-black/5 dark:ring-white/15 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 motion-reduce:transform-none motion-reduce:transition-none sm:bottom-6 sm:right-6"
                 >
-                    <Headset aria-hidden="true" className="size-6" />
+                    <Headset aria-hidden="true" className="size-5" />
                 </button>
             </Popover.Trigger>
             <Popover.Portal>

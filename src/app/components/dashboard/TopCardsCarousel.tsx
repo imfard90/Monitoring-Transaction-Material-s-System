@@ -62,7 +62,7 @@ const kpiConfig = [
         title: 'Stock NTE TELKOM',
         icon: 'solar:server-square-bold-duotone',
         bgcolor: 'bg-secondary/10 dark:bg-secondary/10',
-        iconColor: 'text-secondary',
+        iconColor: 'text-blue-700 dark:text-blue-400',
         url: '/stock-nte?tab=telkom',
     },
     {
@@ -94,7 +94,7 @@ const kpiConfig = [
         title: 'Retur Teknisi',
         icon: 'solar:refresh-circle-bold-duotone',
         bgcolor: 'bg-secondary/10 dark:bg-secondary/10',
-        iconColor: 'text-secondary',
+        iconColor: 'text-blue-700 dark:text-blue-400',
         url: '/form/return-material',
     },
     {
@@ -209,7 +209,7 @@ export function TopCardsCarousel({ kpis: initialKpis }: TopCardsCarouselProps) {
         ),
     };
 
-    const renderCard = (item: (typeof kpiConfig)[number], index: number, isDuplicate = false) => {
+    const renderCard = (item: (typeof kpiConfig)[number], index: number) => {
         const rawValue = kpis[item.key as KpiKey] ?? 0;
         const { full } = formatKpiDisplay(item.key, rawValue);
         const { AnimatedNumber } = counters[item.key as KpiKey];
@@ -246,36 +246,19 @@ export function TopCardsCarousel({ kpis: initialKpis }: TopCardsCarouselProps) {
         return (
             <div
                 key={`${item.key}-${index}`}
-                className="w-53.75 sm:w-58.75 shrink-0 py-1"
-                aria-hidden={isDuplicate ? 'true' : undefined}
+                className="w-53.75 sm:w-58.75 shrink-0 snap-start py-1"
             >
-                {isDuplicate ? (
-                    <div className="block group select-none pointer-events-none" aria-hidden="true">
-                        {cardContent}
-                    </div>
-                ) : (
-                    <Link href={item.url} className="block group focus:outline-hidden">
-                        {cardContent}
-                    </Link>
-                )}
+                <Link href={item.url} className="block group focus:outline-hidden">
+                    {cardContent}
+                </Link>
             </div>
         );
     };
 
     return (
-        <section aria-label="Ringkasan KPI" className="w-full relative overflow-hidden py-1">
-            {/* Edge fade mask for seamless entry and exit visual */}
-            <div className="relative w-full overflow-hidden mask-[linear-gradient(to_right,transparent,black_20px,black_calc(100%-20px),transparent)]">
-                <div className="animate-kpi-marquee flex gap-3.5 sm:gap-4 pr-3.5 sm:pr-4">
-                    {kpiConfig.map((item, idx) => renderCard(item, idx, false))}
-                    {kpiConfig.map((item, idx) => renderCard(item, idx + kpiConfig.length, true))}
-                    {kpiConfig.map((item, idx) =>
-                        renderCard(item, idx + kpiConfig.length * 2, true)
-                    )}
-                    {kpiConfig.map((item, idx) =>
-                        renderCard(item, idx + kpiConfig.length * 3, true)
-                    )}
-                </div>
+        <section aria-label="Ringkasan KPI" className="w-full relative py-1">
+            <div className="flex gap-3.5 sm:gap-4 overflow-x-auto px-1 pb-1.5 snap-x snap-mandatory scroll-smooth">
+                {kpiConfig.map((item, idx) => renderCard(item, idx))}
             </div>
         </section>
     );

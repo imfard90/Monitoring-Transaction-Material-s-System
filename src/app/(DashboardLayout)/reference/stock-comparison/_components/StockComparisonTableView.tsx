@@ -362,7 +362,7 @@ export default function StockComparisonTableView({
                         <DataTable
                             table={table}
                             emptyMessage="Tidak ada data teknisi yang ditemukan."
-                            className="rounded-md border border-border flex-1 md:overflow-auto relative"
+                            className="border-y border-border/70 flex-1 md:overflow-auto relative"
                         />
 
                         <div className="shrink-0">

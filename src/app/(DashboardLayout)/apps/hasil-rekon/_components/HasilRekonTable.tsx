@@ -380,7 +380,7 @@ export default function HasilRekonTable({
                 <DataTable
                     table={table}
                     emptyMessage="Tidak ada data yang ditemukan."
-                    className="rounded-md border border-border flex-1 w-full min-w-0 max-w-full overflow-x-auto relative"
+                    className="border-y border-border/70 flex-1 w-full min-w-0 max-w-full overflow-x-auto relative"
                 />
             </StaggerItem>
 

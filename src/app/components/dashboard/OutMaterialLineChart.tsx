@@ -390,7 +390,7 @@ const OutMaterialLineChart: React.FC<{ isStaff: boolean; warehouses: WarehouseOp
                         <button
                             type="button"
                             onClick={() => setTimeframe(7)}
-                            className={`px-2 py-0.5 text-[10px] font-medium rounded-sm transition-colors ${
+                            className={`px-2.5 py-1 min-h-6 text-[11px] font-medium rounded-sm transition-colors ${
                                 timeframe === 7
                                     ? 'bg-primary text-primary-foreground shadow-xs'
                                     : 'text-muted-foreground hover:text-foreground'
@@ -401,7 +401,7 @@ const OutMaterialLineChart: React.FC<{ isStaff: boolean; warehouses: WarehouseOp
                         <button
                             type="button"
                             onClick={() => setTimeframe(14)}
-                            className={`px-2 py-0.5 text-[10px] font-medium rounded-sm transition-colors ${
+                            className={`px-2.5 py-1 min-h-6 text-[11px] font-medium rounded-sm transition-colors ${
                                 timeframe === 14
                                     ? 'bg-primary text-primary-foreground shadow-xs'
                                     : 'text-muted-foreground hover:text-foreground'
@@ -412,7 +412,7 @@ const OutMaterialLineChart: React.FC<{ isStaff: boolean; warehouses: WarehouseOp
                         <button
                             type="button"
                             onClick={() => setTimeframe(30)}
-                            className={`px-2 py-0.5 text-[10px] font-medium rounded-sm transition-colors ${
+                            className={`px-2.5 py-1 min-h-6 text-[11px] font-medium rounded-sm transition-colors ${
                                 timeframe === 30
                                     ? 'bg-primary text-primary-foreground shadow-xs'
                                     : 'text-muted-foreground hover:text-foreground'
@@ -426,7 +426,7 @@ const OutMaterialLineChart: React.FC<{ isStaff: boolean; warehouses: WarehouseOp
                         <Select value={selectedWh} onValueChange={setSelectedWh}>
                             <SelectTrigger
                                 aria-label="Filter gudang pengeluaran material"
-                                className="w-28 sm:w-32 h-7 text-xs bg-background/60 backdrop-blur-xs border-border/60 hover:border-primary/50 transition-colors"
+                                className="w-auto min-w-36 h-8 text-xs bg-background/60 backdrop-blur-xs border-border/60 hover:border-primary/50 transition-colors"
                             >
                                 <SelectValue placeholder="Pilih Gudang" />
                             </SelectTrigger>
@@ -444,7 +444,7 @@ const OutMaterialLineChart: React.FC<{ isStaff: boolean; warehouses: WarehouseOp
                     <Select value={selectedMaterial} onValueChange={setSelectedMaterial}>
                         <SelectTrigger
                             aria-label="Filter jenis material keluar"
-                            className="w-36 sm:w-44 h-7 text-xs bg-background/60 backdrop-blur-xs border-border/60 hover:border-primary/50 transition-colors"
+                            className="w-auto min-w-40 sm:min-w-44 h-8 text-xs bg-background/60 backdrop-blur-xs border-border/60 hover:border-primary/50 transition-colors"
                         >
                             <SelectValue placeholder="Pilih Material" />
                         </SelectTrigger>
@@ -461,7 +461,7 @@ const OutMaterialLineChart: React.FC<{ isStaff: boolean; warehouses: WarehouseOp
             </div>
 
             {activeMaterialStats && (
-                <div className="relative z-10 flex flex-wrap items-center gap-x-4 gap-y-1.5 py-1.5 px-2.5 bg-muted/30 rounded-lg border border-border/40 text-xs mb-1">
+                <div className="relative z-10 flex flex-wrap items-center gap-x-4 gap-y-1.5 py-1.5 px-2.5 bg-muted/30 rounded-lg text-xs mb-1">
                     {activeMaterialStats.mode === 'single' ? (
                         <>
                             <div className="flex items-center gap-1.5">
@@ -470,7 +470,7 @@ const OutMaterialLineChart: React.FC<{ isStaff: boolean; warehouses: WarehouseOp
                                 </span>
                                 <span className="font-semibold text-foreground font-mono tabular-nums">
                                     {activeMaterialStats.periodTotal.toLocaleString('id-ID')}{' '}
-                                    <span className="font-normal text-muted-foreground text-[10px]">
+                                    <span className="font-normal text-muted-foreground text-[11px]">
                                         {activeMaterialStats.unit}
                                     </span>
                                 </span>
@@ -482,10 +482,10 @@ const OutMaterialLineChart: React.FC<{ isStaff: boolean; warehouses: WarehouseOp
                                 </span>
                                 <span className="font-semibold text-foreground font-mono tabular-nums">
                                     {activeMaterialStats.peakVal.toLocaleString('id-ID')}{' '}
-                                    <span className="font-normal text-muted-foreground text-[10px]">
+                                    <span className="font-normal text-muted-foreground text-[11px]">
                                         {activeMaterialStats.unit}
                                     </span>
-                                    <span className="text-[10px] text-muted-foreground ml-1">
+                                    <span className="text-[11px] text-muted-foreground ml-1">
                                         ({activeMaterialStats.peakDate})
                                     </span>
                                 </span>
@@ -497,7 +497,7 @@ const OutMaterialLineChart: React.FC<{ isStaff: boolean; warehouses: WarehouseOp
                                 </span>
                                 <span className="font-semibold text-foreground font-mono tabular-nums">
                                     {activeMaterialStats.avgDaily.toLocaleString('id-ID')}{' '}
-                                    <span className="font-normal text-muted-foreground text-[10px]">
+                                    <span className="font-normal text-muted-foreground text-[11px]">
                                         {activeMaterialStats.unit}/hari
                                     </span>
                                 </span>
@@ -506,28 +506,24 @@ const OutMaterialLineChart: React.FC<{ isStaff: boolean; warehouses: WarehouseOp
                     ) : (
                         <>
                             <div className="flex items-center gap-1.5">
-                                <span className="text-[11px] text-muted-foreground">
-                                    Komparasi:
-                                </span>
+                                <span className="text-xs text-muted-foreground">Komparasi:</span>
                                 <span className="font-semibold text-foreground">
                                     Top {activeMaterialStats.count} Material
                                 </span>
                             </div>
                             <span className="text-border hidden sm:inline">|</span>
                             <div className="flex items-center gap-1.5">
-                                <span className="text-[11px] text-muted-foreground">
-                                    Terbanyak:
-                                </span>
+                                <span className="text-xs text-muted-foreground">Terbanyak:</span>
                                 <span className="font-semibold text-foreground font-mono truncate max-w-50">
                                     {activeMaterialStats.top1Name}
                                 </span>
-                                <span className="text-muted-foreground text-[11px]">
+                                <span className="text-muted-foreground text-xs">
                                     ({activeMaterialStats.top1Qty.toLocaleString('id-ID')}{' '}
                                     {activeMaterialStats.top1Unit})
                                 </span>
                             </div>
                             <span className="text-border hidden md:inline">|</span>
-                            <span className="text-[10px] text-muted-foreground/80 italic hidden md:inline">
+                            <span className="text-xs text-muted-foreground italic hidden md:inline">
                                 Sorot titik garis untuk melihat detail per material
                             </span>
                         </>

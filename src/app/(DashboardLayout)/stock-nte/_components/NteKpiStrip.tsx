@@ -75,7 +75,7 @@ export function NteKpiStrip({
             value: kpis.technician,
             subtitle: 'Posisi In Technician',
             icon: Wrench,
-            accentText: 'text-primary',
+            accentText: 'text-primary dark:text-blue-400',
             accentBg: 'bg-primary/10',
         });
     }
@@ -99,7 +99,7 @@ export function NteKpiStrip({
             value: kpis.installed,
             subtitle: 'Installed & Siap Dismantle',
             icon: HardDrive,
-            accentText: 'text-primary',
+            accentText: 'text-primary dark:text-blue-400',
             accentBg: 'bg-primary/10',
         });
     }

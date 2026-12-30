@@ -203,7 +203,7 @@ const SalesOverview: React.FC<{ isStaff: boolean; warehouses: WarehouseOption[] 
                         </h2>
                         <Badge
                             variant="outline"
-                            className={`text-[10px] uppercase font-mono px-1.5 py-0 ${
+                            className={`text-[11px] uppercase font-mono px-1.5 py-0 ${
                                 rekonRatio >= 85
                                     ? 'border-emerald-500/30 text-emerald-700 dark:text-emerald-300 bg-emerald-500/10'
                                     : rekonRatio >= 60
@@ -227,7 +227,7 @@ const SalesOverview: React.FC<{ isStaff: boolean; warehouses: WarehouseOption[] 
                             type="button"
                             onClick={() => setViewMode('stacked')}
                             title="Tampilan Batang Bertumpuk"
-                            className={`px-2 py-0.5 text-[10px] font-medium rounded-sm transition-colors ${
+                            className={`px-2.5 py-1 min-h-6 text-[11px] font-medium rounded-sm transition-colors ${
                                 viewMode === 'stacked'
                                     ? 'bg-primary text-primary-foreground shadow-xs'
                                     : 'text-muted-foreground hover:text-foreground'
@@ -239,7 +239,7 @@ const SalesOverview: React.FC<{ isStaff: boolean; warehouses: WarehouseOption[] 
                             type="button"
                             onClick={() => setViewMode('grouped')}
                             title="Tampilan Batang Berdampingan"
-                            className={`px-2 py-0.5 text-[10px] font-medium rounded-sm transition-colors ${
+                            className={`px-2.5 py-1 min-h-6 text-[11px] font-medium rounded-sm transition-colors ${
                                 viewMode === 'grouped'
                                     ? 'bg-primary text-primary-foreground shadow-xs'
                                     : 'text-muted-foreground hover:text-foreground'
@@ -251,7 +251,7 @@ const SalesOverview: React.FC<{ isStaff: boolean; warehouses: WarehouseOption[] 
                             type="button"
                             onClick={() => setViewMode('area')}
                             title="Tampilan Kurva Area"
-                            className={`px-2 py-0.5 text-[10px] font-medium rounded-sm transition-colors ${
+                            className={`px-2.5 py-1 min-h-6 text-[11px] font-medium rounded-sm transition-colors ${
                                 viewMode === 'area'
                                     ? 'bg-primary text-primary-foreground shadow-xs'
                                     : 'text-muted-foreground hover:text-foreground'
@@ -265,7 +265,7 @@ const SalesOverview: React.FC<{ isStaff: boolean; warehouses: WarehouseOption[] 
                         <Select value={selectedWh} onValueChange={setSelectedWh}>
                             <SelectTrigger
                                 aria-label="Filter gudang ringkasan transaksi"
-                                className="w-30 sm:w-32.5 h-7 text-xs bg-background/60 backdrop-blur-xs border-border/60 hover:border-primary/50 transition-colors"
+                                className="w-auto min-w-36 h-8 text-xs bg-background/60 backdrop-blur-xs border-border/60 hover:border-primary/50 transition-colors"
                             >
                                 <SelectValue placeholder="Pilih Gudang" />
                             </SelectTrigger>
@@ -283,7 +283,7 @@ const SalesOverview: React.FC<{ isStaff: boolean; warehouses: WarehouseOption[] 
                     <Select value={selectedMonth} onValueChange={setSelectedMonth}>
                         <SelectTrigger
                             aria-label="Pilih periode waktu transaksi"
-                            className="w-32.5 sm:w-36 h-7 text-xs bg-background/60 backdrop-blur-xs border-border/60 hover:border-primary/50 transition-colors"
+                            className="w-auto min-w-38 h-8 text-xs bg-background/60 backdrop-blur-xs border-border/60 hover:border-primary/50 transition-colors"
                         >
                             <SelectValue placeholder="Pilih Periode" />
                         </SelectTrigger>
@@ -300,7 +300,7 @@ const SalesOverview: React.FC<{ isStaff: boolean; warehouses: WarehouseOption[] 
             </div>
 
             {/* Quick KPI Strip */}
-            <div className="relative z-10 grid grid-cols-3 gap-2 py-1.5 px-2.5 rounded-lg bg-muted/30 border border-border/40 text-xs mb-1">
+            <div className="relative z-10 grid grid-cols-3 gap-2 py-1.5 px-2.5 rounded-lg bg-muted/35 text-xs mb-1">
                 <div className="flex items-center gap-1.5">
                     <span className="h-2 w-2 rounded-full bg-blue-600 shrink-0" />
                     <span className="text-[11px] text-muted-foreground">Total Out:</span>

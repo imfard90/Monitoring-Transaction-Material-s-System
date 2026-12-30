@@ -116,19 +116,19 @@ export default async function ProfileWelcome() {
                         >
                             <Icon icon={timeIcon} width={22} className="sm:w-6 sm:h-6" />
                         </span>
-                        <h2 className="text-base sm:text-lg md:text-xl font-bold tracking-tight text-foreground truncate">
-                            {greetingText}, {name}
+                        <h2 className="text-base sm:text-lg md:text-xl font-bold tracking-tight text-foreground">
+                            {greetingText}, {name}{' '}
+                            <span
+                                className="inline-block origin-[70%_70%] animate-[wave_2s_ease-in-out_infinite]"
+                                aria-hidden="true"
+                            >
+                                👋
+                            </span>
                         </h2>
-                        <span
-                            className="inline-block origin-[70%_70%] animate-[wave_2s_ease-in-out_infinite] text-base sm:text-lg"
-                            aria-hidden="true"
-                        >
-                            👋
-                        </span>
                     </div>
 
                     <div className="flex items-center gap-2 text-xs sm:text-[13px] text-muted-foreground font-medium mt-1 flex-wrap">
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 sm:px-3 sm:py-1 rounded-md bg-primary/15 text-primary font-semibold text-xs tracking-wide border border-primary/20">
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 sm:px-3 sm:py-1 rounded-md bg-primary/15 text-primary dark:text-blue-400 font-semibold text-xs tracking-wide border border-primary/20">
                             <Icon icon="solar:shield-user-bold-duotone" width={14} />
                             {role}
                         </span>

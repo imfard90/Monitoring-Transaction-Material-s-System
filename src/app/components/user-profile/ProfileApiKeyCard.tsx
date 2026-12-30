@@ -116,7 +116,7 @@ export function ProfileApiKeyCard({ profileData }: ProfileApiKeyCardProps) {
                 )}
             </div>
 
-            <div className="grid min-h-36 grid-cols-1 gap-3 rounded-lg border border-border bg-muted/30 p-3 sm:grid-cols-[1fr_140px] sm:items-center sm:p-4">
+            <div className="grid min-h-36 grid-cols-1 gap-3 rounded-lg bg-muted/35 p-3 sm:grid-cols-[1fr_140px] sm:items-center sm:p-4">
                 <div className="flex flex-col items-start gap-3">
                     <div className="space-y-1">
                         <div className="flex items-center gap-2">
@@ -143,7 +143,7 @@ export function ProfileApiKeyCard({ profileData }: ProfileApiKeyCardProps) {
                                     mtms_live_••••••••••••••••••••••••••••••••
                                 </code>
                             </div>
-                            <div className="flex flex-wrap items-center justify-between gap-2 p-3 bg-background/50 rounded-lg border border-border">
+                            <div className="flex flex-wrap items-center justify-between gap-2 p-3 bg-background/70 rounded-lg">
                                 <div className="flex items-center gap-2">
                                     <Icon
                                         icon={

@@ -23,12 +23,12 @@ import type { Variants } from 'framer-motion';
  * Apply to the parent wrapper element.
  */
 export const staggerContainer: Variants = {
-    hidden: { opacity: 0 },
+    hidden: { opacity: 1 },
     show: {
         opacity: 1,
         transition: {
-            staggerChildren: 0.08,
-            delayChildren: 0.04,
+            staggerChildren: 0.015,
+            delayChildren: 0,
         },
     },
 };
@@ -39,19 +39,15 @@ export const staggerContainer: Variants = {
  */
 export const staggerItemVariants: Variants = {
     hidden: {
-        opacity: 0,
-        y: 20,
-        scale: 0.98,
+        opacity: 0.92,
+        y: 8,
     },
     show: {
         opacity: 1,
         y: 0,
-        scale: 1,
         transition: {
-            type: 'spring',
-            stiffness: 300,
-            damping: 24,
-            mass: 0.8,
+            duration: 0.18,
+            ease: 'easeOut',
         },
     },
 };

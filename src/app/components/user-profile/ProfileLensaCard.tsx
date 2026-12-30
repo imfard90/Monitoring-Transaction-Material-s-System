@@ -100,7 +100,7 @@ export function ProfileLensaCard({ profileData }: ProfileLensaCardProps) {
                 </span>
             </div>
 
-            <div className="grid min-h-44 grid-cols-1 gap-3 rounded-lg border border-border bg-muted/30 p-3 sm:grid-cols-[1fr_auto] sm:items-center sm:p-4">
+            <div className="grid min-h-44 grid-cols-1 gap-3 rounded-lg bg-muted/35 p-3 sm:grid-cols-[1fr_auto] sm:items-center sm:p-4">
                 <div className="flex flex-col items-start gap-3">
                     <div className="space-y-1">
                         <h6 className="font-medium text-foreground">

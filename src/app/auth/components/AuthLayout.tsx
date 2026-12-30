@@ -10,11 +10,19 @@ interface AuthLayoutProps {
     formPosition?: 'left' | 'right';
 }
 
+const getWibYear = () =>
+    Number(
+        new Intl.DateTimeFormat('en-US', {
+            year: 'numeric',
+            timeZone: 'Asia/Jakarta',
+        }).format(new Date())
+    );
+
 const AuthLayout: React.FC<AuthLayoutProps> = ({ children, formPosition = 'right' }) => {
-    const [currentYear, setCurrentYear] = useState<number>(new Date().getFullYear());
+    const [currentYear, setCurrentYear] = useState<number>(getWibYear);
 
     useEffect(() => {
-        setCurrentYear(new Date().getFullYear());
+        setCurrentYear(getWibYear());
     }, []);
 
     const illustrationPanel = (

@@ -59,7 +59,7 @@ export const SidebarAnnouncement = () => {
                         transition={{ duration: 0.18 }}
                         whileHover={shouldReduceMotion ? {} : { scale: 1.01 }}
                         whileTap={shouldReduceMotion ? {} : { scale: 0.99 }}
-                        className="group flex w-full items-center justify-between gap-2 rounded-xl border border-border/80 dark:border-border/60 bg-card/80 dark:bg-card/40 p-2 text-left shadow-2xs backdrop-blur-xs hover:border-primary/40 hover:bg-card transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                        className="group flex w-full items-center justify-between gap-2 rounded-lg bg-muted/40 p-2 text-left hover:bg-muted/60 transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                     >
                         <div className="flex items-center gap-2 overflow-hidden min-w-0">
                             <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
@@ -87,13 +87,13 @@ export const SidebarAnnouncement = () => {
                         animate={{ opacity: 1, y: 0 }}
                         exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: 6 }}
                         transition={{ duration: 0.2 }}
-                        className="relative overflow-hidden rounded-xl border border-border/80 dark:border-border/60 bg-card/90 dark:bg-card/60 p-3 shadow-2xs backdrop-blur-xs hover:border-primary/30 transition-colors"
+                        className="relative overflow-hidden rounded-lg bg-muted/35 p-2.5 transition-colors"
                     >
                         {/* Header row with minimize button */}
                         <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-border/50">
                             <div className="flex items-center gap-1.5">
-                                <span className="h-1.5 w-1.5 rounded-full bg-primary" />
-                                <span className="text-[10px] font-bold uppercase tracking-wider text-primary">
+                                <span className="h-1.5 w-1.5 rounded-full bg-primary dark:bg-blue-400" />
+                                <span className="text-[11px] font-bold uppercase tracking-wider text-primary dark:text-blue-400">
                                     KOMITMEN
                                 </span>
                             </div>
@@ -101,7 +101,7 @@ export const SidebarAnnouncement = () => {
                             <button
                                 type="button"
                                 onClick={toggleMinimized}
-                                className="flex h-5 w-5 items-center justify-center rounded-md text-muted-foreground/70 hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring transition-colors cursor-pointer"
+                                className="flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring transition-colors cursor-pointer"
                                 aria-expanded={true}
                                 aria-label="Kecilkan widget pengumuman"
                                 title="Kecilkan pengumuman"
@@ -119,15 +119,15 @@ export const SidebarAnnouncement = () => {
                                 <p className="truncate text-xs font-semibold text-foreground">
                                     Integritas & Kepatuhan
                                 </p>
-                                <p className="text-[10px] text-muted-foreground">
+                                <p className="text-xs text-muted-foreground">
                                     Budaya Operasional MTMS
                                 </p>
                             </div>
                         </div>
 
                         {/* Message body */}
-                        <div className="rounded-lg border border-border/50 bg-muted/40 p-2.5">
-                            <p className="text-[11px] leading-relaxed text-muted-foreground">
+                        <div className="pt-2 border-t border-border/50">
+                            <p className="text-xs leading-relaxed text-muted-foreground">
                                 Jalankan setiap alur MTMS dengan{' '}
                                 <span className="font-medium text-foreground">
                                     penuh integritas
