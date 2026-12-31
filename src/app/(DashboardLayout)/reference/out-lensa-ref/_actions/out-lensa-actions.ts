@@ -9,6 +9,10 @@
  */
 
 export type {
+    ActiveScraperJobInfo,
+    ActiveScraperJobLookupResult,
+} from '@/lib/workers/active-scraper-job';
+export type {
     ScrapedOutLensaDetailMaterial,
     ScrapedOutLensaDetailResult,
 } from './out-lensa-commands';
@@ -27,6 +31,7 @@ export type {
 } from './out-lensa-queries';
 export {
     checkScrapingStatus,
+    getActiveOutScrapingJob,
     getOutLensaFilterOptions,
     getOutLensaRefDetails,
     getOutLensaRefList,

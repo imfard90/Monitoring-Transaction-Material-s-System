@@ -1,4 +1,5 @@
 import { actionLogger } from '@/lib/logger';
+import { releaseOwnedLock } from '@/lib/redis-lock';
 import { withPromiseTimeout } from '@/lib/utils/promise-timeout';
 import type { WorkerJob } from '@/lib/workers/worker-client';
 
@@ -22,6 +23,7 @@ export const WORKER_MAX_ACTIVE_JOB_MS = 30 * 60 * 1000;
 export interface RedisJobStore {
     set(key: string, value: string, secondsToken: 'EX', seconds: number): Promise<unknown>;
     del(key: string): Promise<unknown>;
+    eval?: (script: string, numKeys: number, ...args: string[]) => Promise<unknown>;
 }
 
 export interface BrowserHealthSnapshotForWatchdog {
@@ -82,7 +84,13 @@ export async function runWorkerJobWithTimeout(params: {
         return { timedOut, error: message };
     } finally {
         if (lockKey) {
-            await redisStore.del(lockKey).catch(() => {});
+            if (typeof redisStore.eval === 'function') {
+                await releaseOwnedLock(lockKey, job.id, {
+                    eval: redisStore.eval.bind(redisStore),
+                }).catch(() => {});
+            } else {
+                await redisStore.del(lockKey).catch(() => {});
+            }
         }
         if (requiresBrowser) {
             await closeBrowser(false).catch(() => {});

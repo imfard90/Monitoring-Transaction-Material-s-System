@@ -16,6 +16,35 @@ else
 end
 `;
 
+export interface RedisEvalClient {
+    eval: (script: string, numKeys: number, ...args: string[]) => Promise<unknown>;
+}
+
+/**
+ * Melepas distributed lock secara atomik hanya jika nilai lock cocok dengan token/owner.
+ * Mencegah worker atau job yang kedaluwarsa menghapus lock milik eksekutor berikutnya.
+ */
+export async function releaseOwnedLock(
+    lockKey: string,
+    ownerToken: string,
+    redisClient: Pick<Redis, 'eval'> | RedisEvalClient = redis
+): Promise<boolean> {
+    try {
+        const res = await (redisClient as RedisEvalClient).eval(
+            RELEASE_LOCK_LUA,
+            1,
+            lockKey,
+            ownerToken
+        );
+        return Number(res) === 1;
+    } catch (err) {
+        dbLogger.warn(`[RedisLock] Gagal melepaskan lock ${lockKey}`, {
+            error: String(err),
+        });
+        return false;
+    }
+}
+
 export interface LockHandle {
     key: string;
     token: string;
@@ -44,17 +73,7 @@ export async function acquireLock(
         return {
             key: lockKey,
             token,
-            release: async () => {
-                try {
-                    const res = await redisClient.eval(RELEASE_LOCK_LUA, 1, lockKey, token);
-                    return Number(res) === 1;
-                } catch (err) {
-                    dbLogger.warn(`[RedisLock] Gagal melepaskan lock ${lockKey}`, {
-                        error: String(err),
-                    });
-                    return false;
-                }
-            },
+            release: () => releaseOwnedLock(lockKey, token, redisClient),
         };
     } catch (err) {
         dbLogger.error(

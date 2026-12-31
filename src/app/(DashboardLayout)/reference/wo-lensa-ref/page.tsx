@@ -1,8 +1,8 @@
 import BreadcrumbComp from '@/app/(DashboardLayout)/layout/shared/breadcrumb/BreadcrumbComp';
 import { getPageSessionUser } from '@/lib/auth-server';
-import { getWOLensaList } from './_actions/wo-lensa-actions';
-import WOLensaRefClient from './_components/WOLensaRefClient';
 import { parsePaginationParams } from '@/lib/utils/pagination';
+import { getActiveWOScrapingJob, getWOLensaList } from './_actions/wo-lensa-actions';
+import WOLensaRefClient from './_components/WOLensaRefClient';
 
 export const dynamic = 'force-dynamic';
 export const metadata = {
@@ -42,7 +42,11 @@ export default async function WOLensaRefPage({
     const warehouse = params.warehouse ?? 'all';
     const search = params.search ?? '';
 
-    const result = await getWOLensaList({ page, pageSize, warehouseFilter: warehouse, search });
+    const [result, activeJobRes] = await Promise.all([
+        getWOLensaList({ page, pageSize, warehouseFilter: warehouse, search }),
+        isStaff ? Promise.resolve(null) : getActiveWOScrapingJob(),
+    ]);
+    const initialActiveJob = activeJobRes?.status === 'active' ? activeJobRes.job : null;
 
     return (
         <div className="flex flex-col flex-1 w-full min-w-0 max-w-full gap-4 sm:gap-6">
@@ -68,6 +72,7 @@ export default async function WOLensaRefPage({
                 currentSearch={search}
                 warehouseOptions={result.success ? (result.data?.warehouses ?? []) : []}
                 lastUpdate={result.success ? (result.data?.lastUpdate ?? null) : null}
+                initialActiveJob={initialActiveJob}
             />
         </div>
     );

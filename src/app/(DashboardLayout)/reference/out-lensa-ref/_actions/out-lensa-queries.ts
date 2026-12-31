@@ -13,6 +13,10 @@ import {
     isMasterWarehouseInDirectory,
 } from '@/lib/warehouse-alias.server';
 import { expandWarehouseAliases } from '@/lib/warehouse-helper';
+import {
+    type ActiveScraperJobLookupResult,
+    getActiveScraperJobState,
+} from '@/lib/workers/active-scraper-job';
 
 export interface ScraperLastUpdateInfo {
     timestamp: string;
@@ -465,16 +469,58 @@ export async function checkScrapingStatus(jobId: string) {
         return { status: 'unauthorized' };
     }
     if (!user || user.isStaff) return { status: 'unauthorized' };
+    if (typeof jobId !== 'string' || !jobId.startsWith('out_lensa_scrape_')) {
+        return { status: 'not_found' };
+    }
 
     const data = await redis.get(`job:${jobId}`);
     if (!data) return { status: 'not_found' };
 
-    const parsed = JSON.parse(data);
-    if (parsed.status === 'success') {
-        revalidatePath('/reference/out-lensa-ref');
-        revalidatePath('/form/out-sap');
+    try {
+        const parsed: unknown = JSON.parse(data);
+        if (
+            typeof parsed !== 'object' ||
+            parsed === null ||
+            Array.isArray(parsed) ||
+            typeof (parsed as { status?: unknown }).status !== 'string'
+        ) {
+            return { status: 'error', error: 'Format status job di server tidak valid.' };
+        }
+        const payload = parsed as {
+            status: string;
+            data?: { newCount?: number };
+            error?: string;
+            message?: string;
+        };
+        if (payload.status === 'success') {
+            revalidatePath('/reference/out-lensa-ref');
+            revalidatePath('/form/out-sap');
+        }
+        return payload;
+    } catch {
+        return { status: 'error', error: 'Format status job di server tidak valid.' };
     }
-    return parsed;
+}
+
+/**
+ * Check active manual or scheduled Out Lensa scraping job for resume on mount/refresh.
+ */
+export async function getActiveOutScrapingJob(): Promise<ActiveScraperJobLookupResult> {
+    let user: Awaited<ReturnType<typeof getSessionUser>> | null = null;
+    try {
+        user = await getSessionUser();
+    } catch {
+        return { status: 'unauthorized' };
+    }
+    if (!user || user.isStaff) return { status: 'unauthorized' };
+
+    const job = await getActiveScraperJobState({
+        lockKey: 'lock:out_lensa_scrape',
+        jobPrefix: 'out_lensa_scrape_',
+        cronTypes: ['out_lensa'],
+    });
+
+    return job ? { status: 'active', job } : { status: 'idle' };
 }
 
 export async function getOutLensaRefDetails(headerId: string) {

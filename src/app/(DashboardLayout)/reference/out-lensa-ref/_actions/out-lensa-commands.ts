@@ -1,11 +1,15 @@
 'use server';
 
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { getSessionUser } from '@/lib/auth-server';
 import { db } from '@/lib/db/db';
 import { scrapeReservation } from '@/lib/lensa-scraper/lensa-scraper';
+import { actionLogger } from '@/lib/logger';
 import { redis } from '@/lib/redis';
+import { releaseOwnedLock } from '@/lib/redis-lock';
 import type { ScraperAction } from '@/lib/repositories/scraper-log.repository';
+import { getCronRunningStatus } from '@/lib/services/cron-guard';
 import {
     executeWithLensaFallback,
     getWarehouseLensaCandidates,
@@ -34,8 +38,6 @@ async function internalTriggerScraping(
     return executeOutLensaScraping(perpage, action);
 }
 
-import { getCronRunningStatus } from '@/lib/services/cron-guard';
-
 /**
  * Trigger background scraping Out Lensa.
  * Dispatches to standalone worker if active, or runs in-process fallback.
@@ -44,7 +46,15 @@ export async function triggerScraping(): Promise<
     { success: true; jobId: string } | { success: false; error: string }
 > {
     // Otorisasi server action (AGENTS.md §1.1)
-    const sessionUser = await getSessionUser();
+    let sessionUser: Awaited<ReturnType<typeof getSessionUser>> | null = null;
+    try {
+        sessionUser = await getSessionUser();
+    } catch {
+        return {
+            success: false,
+            error: 'Sesi kedaluwarsa. Silakan login kembali.',
+        };
+    }
     if (!sessionUser) {
         return {
             success: false,
@@ -69,9 +79,10 @@ export async function triggerScraping(): Promise<
 
     const LOCK_KEY = 'lock:out_lensa_scrape';
     const LOCK_TTL = 1800; // 30 menit
+    const jobId = `out_lensa_scrape_${Date.now()}_${randomUUID().slice(0, 8)}`;
 
     // Acquire active-job lock (atomic SET NX) untuk mencegah manual/cron overlap
-    const acquired = await redis.set(LOCK_KEY, '1', 'EX', LOCK_TTL, 'NX');
+    const acquired = await redis.set(LOCK_KEY, jobId, 'EX', LOCK_TTL, 'NX');
     if (!acquired) {
         return {
             success: false,
@@ -79,72 +90,87 @@ export async function triggerScraping(): Promise<
         };
     }
 
-    const jobId = `out_lensa_scrape_${Date.now()}`;
-
-    // If standalone background worker is running, delegate execution to worker
-    const workerActive = await isWorkerActive();
-    if (workerActive) {
-        await redis.set(
-            `job:${jobId}`,
-            JSON.stringify({
-                status: 'queued',
-                message: 'Job scraping masuk ke antrean worker...',
-            }),
-            'EX',
-            3600
-        );
-        const dispatched = await dispatchWorkerJob({
-            id: jobId,
-            type: 'scrape:out-lensa',
-            createdAt: Date.now(),
-        });
-        if (!dispatched) {
-            await redis.del(LOCK_KEY);
-            return { success: false, error: 'Gagal mendispatch job ke background worker.' };
-        }
-        return { success: true, jobId };
-    }
-
-    // Fallback: in-process background worker
-    await redis.set(`job:${jobId}`, JSON.stringify({ status: 'running' }), 'EX', 3600);
-    Promise.resolve().then(async () => {
-        try {
-            const result = await withPromiseTimeout(
-                internalTriggerScraping(20, 'manual'),
-                20 * 60 * 1000,
-                `in-process:${jobId}`
-            );
-            if (result.success) {
-                await redis.set(
-                    `job:${jobId}`,
-                    JSON.stringify({ status: 'success', data: result }),
-                    'EX',
-                    3600
-                );
-            } else {
-                await redis.set(
-                    `job:${jobId}`,
-                    JSON.stringify({ status: 'error', error: result.error }),
-                    'EX',
-                    3600
-                );
-            }
-        } catch (error: unknown) {
+    try {
+        // If standalone background worker is running, delegate execution to worker
+        const workerActive = await isWorkerActive();
+        if (workerActive) {
             await redis.set(
                 `job:${jobId}`,
                 JSON.stringify({
-                    status: 'error',
-                    error: error instanceof Error ? error.message : 'Unknown error',
+                    status: 'queued',
+                    message: 'Job scraping masuk ke antrean worker...',
                 }),
                 'EX',
                 3600
             );
-        } finally {
-            await redis.del(LOCK_KEY).catch(() => {});
+            const dispatched = await dispatchWorkerJob({
+                id: jobId,
+                type: 'scrape:out-lensa',
+                createdAt: Date.now(),
+            });
+            if (!dispatched) {
+                await Promise.allSettled([
+                    releaseOwnedLock(LOCK_KEY, jobId),
+                    redis.del(`job:${jobId}`),
+                ]);
+                return { success: false, error: 'Gagal mendispatch job ke background worker.' };
+            }
+            return { success: true, jobId };
         }
-    });
 
-    return { success: true, jobId };
+        // Fallback: in-process background worker
+        await redis.set(
+            `job:${jobId}`,
+            JSON.stringify({ status: 'running', message: 'Scraping Out Lensa berjalan...' }),
+            'EX',
+            3600
+        );
+        Promise.resolve().then(async () => {
+            try {
+                const result = await withPromiseTimeout(
+                    internalTriggerScraping(20, 'manual'),
+                    20 * 60 * 1000,
+                    `in-process:${jobId}`
+                );
+                if (result.success) {
+                    await redis.set(
+                        `job:${jobId}`,
+                        JSON.stringify({ status: 'success', data: result }),
+                        'EX',
+                        3600
+                    );
+                } else {
+                    await redis.set(
+                        `job:${jobId}`,
+                        JSON.stringify({ status: 'error', error: result.error }),
+                        'EX',
+                        3600
+                    );
+                }
+            } catch (error: unknown) {
+                await redis.set(
+                    `job:${jobId}`,
+                    JSON.stringify({
+                        status: 'error',
+                        error: error instanceof Error ? error.message : 'Unknown error',
+                    }),
+                    'EX',
+                    3600
+                );
+            } finally {
+                await releaseOwnedLock(LOCK_KEY, jobId).catch(() => {});
+            }
+        });
+
+        return { success: true, jobId };
+    } catch (err) {
+        actionLogger.error(
+            '[triggerScraping] Gagal menyiapkan job Out Lensa setelah lock diakuisisi:',
+            err instanceof Error ? err : new Error(String(err))
+        );
+        await Promise.allSettled([releaseOwnedLock(LOCK_KEY, jobId), redis.del(`job:${jobId}`)]);
+        return { success: false, error: 'Gagal menyiapkan antrean scraping di server.' };
+    }
 }
 
 /**

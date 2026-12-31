@@ -15,7 +15,7 @@ import {
 } from '@/lib/lensa-scraper/lensa-scraper';
 import { actionLogger } from '@/lib/logger';
 import { redis } from '@/lib/redis';
-import { acquireLock, withLock } from '@/lib/redis-lock';
+import { acquireLock, releaseOwnedLock, withLock } from '@/lib/redis-lock';
 import { scraperLogRepository } from '@/lib/repositories/scraper-log.repository';
 import { bulkScrapeStockTeknisi } from '@/lib/services/bulk-stock-scraper';
 import { clearCronRunning, getCronRunningStatus, setCronRunning } from '@/lib/services/cron-guard';
@@ -528,9 +528,9 @@ const handleWorkerJob = async (job: WorkerJob) => {
                 3600
             );
             if (job.type === 'scrape:out-lensa') {
-                await redis.del('lock:out_lensa_scrape').catch(() => {});
+                await releaseOwnedLock('lock:out_lensa_scrape', job.id).catch(() => {});
             } else if (job.type === 'scrape:wo-lensa') {
-                await redis.del('lock:wo_lensa_scrape').catch(() => {});
+                await releaseOwnedLock('lock:wo_lensa_scrape', job.id).catch(() => {});
             }
             return;
         }

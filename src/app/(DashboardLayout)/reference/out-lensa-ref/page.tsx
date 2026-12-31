@@ -1,8 +1,8 @@
 import BreadcrumbComp from '@/app/(DashboardLayout)/layout/shared/breadcrumb/BreadcrumbComp';
 import { getPageSessionUser } from '@/lib/auth-server';
-import { getOutLensaRefList } from './_actions/out-lensa-queries';
-import OutLensaRefClient from './_components/OutLensaRefClient';
 import { parsePaginationParams } from '@/lib/utils/pagination';
+import { getActiveOutScrapingJob, getOutLensaRefList } from './_actions/out-lensa-actions';
+import OutLensaRefClient from './_components/OutLensaRefClient';
 
 export const dynamic = 'force-dynamic';
 export const metadata = {
@@ -42,7 +42,11 @@ export default async function OutLensaRefPage({
     const warehouse = params.warehouse ?? 'all';
     const search = params.search ?? '';
 
-    const result = await getOutLensaRefList({ page, pageSize, warehouseFilter: warehouse, search });
+    const [result, activeJobRes] = await Promise.all([
+        getOutLensaRefList({ page, pageSize, warehouseFilter: warehouse, search }),
+        isStaff ? Promise.resolve(null) : getActiveOutScrapingJob(),
+    ]);
+    const initialActiveJob = activeJobRes?.status === 'active' ? activeJobRes.job : null;
 
     return (
         <div className="flex flex-col flex-1 w-full min-w-0 max-w-full gap-4 sm:gap-6">
@@ -68,6 +72,7 @@ export default async function OutLensaRefPage({
                 currentSearch={search}
                 warehouseOptions={result.success ? (result.data?.warehouses ?? []) : []}
                 lastUpdate={result.success ? (result.data?.lastUpdate ?? null) : null}
+                initialActiveJob={initialActiveJob}
             />
         </div>
     );

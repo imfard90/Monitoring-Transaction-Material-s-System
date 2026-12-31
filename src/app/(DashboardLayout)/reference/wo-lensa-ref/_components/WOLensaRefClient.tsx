@@ -4,7 +4,7 @@ import { format } from 'date-fns';
 import { Eye, FileSearch, Play } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { DataTable } from '@/app/components/shared/DataTable';
 import { DataTablePagination } from '@/app/components/shared/DataTablePagination';
@@ -25,12 +25,14 @@ import { StaggerContainer } from '@/components/ui/motion/stagger-container';
 import { StaggerItem } from '@/components/ui/motion/stagger-item';
 import { SearchField } from '@/components/ui/search-field';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { useScraperPolling } from '@/hooks/use-scraper-polling';
 import { useUrlFilterState } from '@/hooks/use-url-filter-state';
 import { createColumnHelper, getCoreRowModel, getSortedRowModel, useReactTable } from '@/lib/table';
-import { pollScraperJob } from '@/lib/utils/poll-scraper-job';
 import { toCanonicalWarehouseName } from '@/lib/warehouse-helper';
 import {
+    type ActiveScraperJobInfo,
     checkWOScrapingStatus,
+    getActiveWOScrapingJob,
     getWOLensaRefDetails,
     getWOPemakaianIdOptions,
     type ScrapedWODetailResult,
@@ -96,6 +98,7 @@ export default function WOLensaRefClient({
     currentSearch = '',
     warehouseOptions = [],
     lastUpdate = null,
+    initialActiveJob = null,
 }: {
     initialData: WOLensaHeader[];
     pagination?: PaginationInfo;
@@ -105,9 +108,9 @@ export default function WOLensaRefClient({
     currentSearch?: string;
     warehouseOptions?: string[];
     lastUpdate?: ScraperLastUpdateInfo | null;
+    initialActiveJob?: ActiveScraperJobInfo | null;
 }) {
     const data = initialData;
-    const [isStarting, setIsStarting] = useState(false);
     const [currentLastUpdate, setCurrentLastUpdate] = useState<ScraperLastUpdateInfo | null>(
         lastUpdate ?? null
     );
@@ -171,42 +174,33 @@ export default function WOLensaRefClient({
         onReset: handleResetAll,
     });
 
-    const pollAbortRef = useRef<AbortController | null>(null);
-
-    useEffect(() => {
-        return () => {
-            pollAbortRef.current?.abort();
-        };
-    }, []);
-
-    const handleRunScraping = () => {
-        pollAbortRef.current?.abort();
-        const controller = new AbortController();
-        pollAbortRef.current = controller;
-
-        setIsStarting(true);
-        const pollPromise = pollScraperJob<Record<string, unknown>>({
-            trigger: triggerWOScraping,
-            checkStatus: checkWOScrapingStatus,
-            onStartDone: () => setIsStarting(false),
-            signal: controller.signal,
-        });
-
-        toast.promise(pollPromise, {
-            loading: 'Scraping WO Lensa berjalan di latar belakang...',
-            success: (data: Record<string, unknown>) => {
-                const msg = (data.message as string) || 'Scraping berhasil diselesaikan!';
-                setCurrentLastUpdate({
-                    timestamp: new Date().toISOString(),
-                    action: 'manual',
-                    resume_result: msg,
-                });
-                router.refresh();
-                return msg;
-            },
-            error: (err: Error) => `Scraping gagal: ${err.message}`,
-        });
-    };
+    const {
+        isScraping,
+        statusMessage: scrapingStatusMessage,
+        startScraping: handleRunScraping,
+    } = useScraperPolling<Record<string, unknown>>({
+        toastId: 'wo-lensa-scrape-poll',
+        loadingMessage: 'Scraping WO Lensa berjalan di latar belakang...',
+        resumeMessage: 'Melanjutkan pemantauan scraping WO Lensa yang sedang berjalan...',
+        trigger: triggerWOScraping,
+        checkStatus: checkWOScrapingStatus,
+        getActiveJob: getActiveWOScrapingJob,
+        initialActiveJob,
+        enabled: !isStaff,
+        onSuccess: (resData) => {
+            const msg = (resData.message as string) || 'Scraping berhasil diselesaikan!';
+            setCurrentLastUpdate({
+                timestamp: new Date().toISOString(),
+                action: 'manual',
+                resume_result: msg,
+            });
+            router.refresh();
+            return msg;
+        },
+        onCronFinished: () => {
+            router.refresh();
+        },
+    });
 
     const openLiveDetailDialog = useCallback(async () => {
         setIsLiveDetailOpen(true);
@@ -506,15 +500,19 @@ export default function WOLensaRefClient({
                                 <>
                                     <Button
                                         onClick={handleRunScraping}
-                                        disabled={isStarting}
+                                        disabled={isScraping}
+                                        aria-busy={isScraping}
                                         className="shrink-0 w-full sm:w-auto shadow-sm"
                                     >
-                                        {isStarting ? (
-                                            <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white mr-2"></div>
+                                        {isScraping ? (
+                                            <span
+                                                aria-hidden="true"
+                                                className="animate-spin motion-reduce:animate-none rounded-full h-4 w-4 border-b-2 border-current mr-2"
+                                            />
                                         ) : (
                                             <Play className="h-4 w-4 mr-2" />
                                         )}
-                                        Jalankan Scraping
+                                        {isScraping ? 'Sedang Scraping...' : 'Jalankan Scraping'}
                                     </Button>
                                     <Tooltip>
                                         <TooltipTrigger asChild>
@@ -523,7 +521,7 @@ export default function WOLensaRefClient({
                                                 size="icon"
                                                 onClick={openLiveDetailDialog}
                                                 className="shrink-0 shadow-sm"
-                                                disabled={isStarting || isScrapingLiveDetail}
+                                                disabled={isScraping || isScrapingLiveDetail}
                                                 aria-label="Tarik Detail WO Manual"
                                             >
                                                 <FileSearch className="h-4 w-4" />
@@ -539,7 +537,10 @@ export default function WOLensaRefClient({
                     </CardHeader>
                     <CardContent className="flex flex-col gap-3.5 w-full min-w-0 max-w-full">
                         <div className="flex flex-col gap-1.5 w-full min-w-0 max-w-full">
-                            <LensaScraperStatusBanner lastUpdate={currentLastUpdate} />
+                            <LensaScraperStatusBanner
+                                lastUpdate={currentLastUpdate}
+                                activeStatus={scrapingStatusMessage}
+                            />
                             <DataTable
                                 table={table}
                                 emptyMessage="Tidak ada data."
@@ -589,6 +590,7 @@ export default function WOLensaRefClient({
                                 <Button
                                     variant="outline"
                                     size="sm"
+                                    disabled={isScraping || isScrapingLiveDetail}
                                     onClick={() => {
                                         if (selectedHeader.pemakaian_id) {
                                             setSelectedPemakaianId(selectedHeader.pemakaian_id);
@@ -612,7 +614,7 @@ export default function WOLensaRefClient({
                 selectedId={selectedPemakaianId}
                 onSelectId={setSelectedPemakaianId}
                 onRunScrape={handleRunLiveDetail}
-                busy={isScrapingLiveDetail || loadingOptions}
+                busy={isScraping || isScrapingLiveDetail || loadingOptions}
                 result={liveDetailResult}
             />
         </StaggerContainer>

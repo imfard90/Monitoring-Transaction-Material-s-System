@@ -25,11 +25,14 @@ export {
 } from './wo-lensa-queries';
 
 export type {
+    ActiveScraperJobInfo,
+    ActiveScraperJobLookupResult,
     ScrapedWODetailMaterial,
     ScrapedWODetailResult,
 } from './wo-lensa-scraper';
 export {
     checkWOScrapingStatus,
+    getActiveWOScrapingJob,
     scrapeSingleWODetail,
     triggerWOScraping,
 } from './wo-lensa-scraper';

@@ -5,34 +5,77 @@ export interface ScraperJobStatusPayload<TData = unknown> {
     message?: string;
 }
 
-export interface PollScraperJobOptions<TData> {
-    trigger: () => Promise<{ success: true; jobId: string } | { success: false; error: string }>;
+export class ScraperPollingAbortedError extends Error {
+    constructor(message = 'Pemantauan scraping dibatalkan.') {
+        super(message);
+        this.name = 'ScraperPollingAbortedError';
+    }
+}
+
+type PollScraperJobSource =
+    | {
+          trigger: () => Promise<
+              { success: true; jobId: string } | { success: false; error: string }
+          >;
+          jobId?: undefined;
+      }
+    | {
+          /** Langsung pantau jobId yang sudah berjalan (mis. saat kembali ke halaman setelah navigasi). */
+          jobId: string;
+          trigger?: () => Promise<
+              { success: true; jobId: string } | { success: false; error: string }
+          >;
+      };
+
+export type PollScraperJobOptions<TData> = PollScraperJobSource & {
     checkStatus: (jobId: string) => Promise<ScraperJobStatusPayload<TData>>;
     intervalMs?: number;
     maxDurationMs?: number;
     maxConsecutiveErrors?: number;
     onStartDone?: () => void;
+    onStatusUpdate?: (status: ScraperJobStatusPayload<TData>) => void;
     signal?: AbortSignal;
-}
+};
 
 /**
- * Triggers a background scraper job and polls its Redis status until terminal completion,
- * expiration (`not_found`), auth loss (`unauthorized`), client abort, or max deadline.
+ * Triggers (or resumes) a background scraper job and polls its Redis status until terminal
+ * completion, expiration (`not_found`), auth loss (`unauthorized`), client abort, or max deadline.
  */
 export async function pollScraperJob<TData>(options: PollScraperJobOptions<TData>): Promise<TData> {
     const intervalMs = options.intervalMs ?? 3000;
     const maxDurationMs = options.maxDurationMs ?? 26 * 60 * 1000;
     const maxConsecutiveErrors = options.maxConsecutiveErrors ?? 10;
 
-    let res: { success: true; jobId: string } | { success: false; error: string };
-    try {
-        res = await options.trigger();
-    } finally {
+    if (options.signal?.aborted) {
         options.onStartDone?.();
+        throw new ScraperPollingAbortedError();
     }
 
-    if (!res.success) {
-        throw new Error(res.error || 'Gagal memulai scraping.');
+    let resolvedJobId: string;
+    const isResume = Boolean(options.jobId);
+
+    if (options.jobId) {
+        resolvedJobId = options.jobId;
+        options.onStartDone?.();
+    } else if (options.trigger) {
+        let res: { success: true; jobId: string } | { success: false; error: string };
+        try {
+            res = await options.trigger();
+        } finally {
+            options.onStartDone?.();
+        }
+
+        if (options.signal?.aborted) {
+            throw new ScraperPollingAbortedError();
+        }
+
+        if (!res.success) {
+            throw new Error(res.error || 'Gagal memulai scraping.');
+        }
+
+        resolvedJobId = res.jobId;
+    } else {
+        throw new Error('Trigger atau jobId scraping wajib disediakan.');
     }
 
     const startedAt = Date.now();
@@ -51,7 +94,7 @@ export async function pollScraperJob<TData>(options: PollScraperJobOptions<TData
         };
 
         const onAbort = () => {
-            finish(() => reject(new Error('Pemantauan scraping dibatalkan.')));
+            finish(() => reject(new ScraperPollingAbortedError()));
         };
 
         if (options.signal?.aborted) {
@@ -74,7 +117,7 @@ export async function pollScraperJob<TData>(options: PollScraperJobOptions<TData
             }
 
             try {
-                const status = await options.checkStatus(res.jobId);
+                const status = await options.checkStatus(resolvedJobId);
                 if (settled) return;
                 consecutiveErrors = 0;
 
@@ -102,7 +145,10 @@ export async function pollScraperJob<TData>(options: PollScraperJobOptions<TData
                     );
                     return;
                 }
+
+                options.onStatusUpdate?.(status);
             } catch {
+                if (settled) return;
                 consecutiveErrors++;
                 if (consecutiveErrors >= maxConsecutiveErrors) {
                     finish(() =>
@@ -121,8 +167,11 @@ export async function pollScraperJob<TData>(options: PollScraperJobOptions<TData
             }
         };
 
-        timer = setTimeout(() => {
-            void tick();
-        }, intervalMs);
+        timer = setTimeout(
+            () => {
+                void tick();
+            },
+            isResume ? 0 : intervalMs
+        );
     });
 }

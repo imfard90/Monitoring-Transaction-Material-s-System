@@ -4,7 +4,7 @@ import { format } from 'date-fns';
 import { CheckCircle2, Eye, FileSearch, Play } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { DataTable } from '@/app/components/shared/DataTable';
 import { DataTablePagination } from '@/app/components/shared/DataTablePagination';
@@ -25,12 +25,14 @@ import { StaggerContainer } from '@/components/ui/motion/stagger-container';
 import { StaggerItem } from '@/components/ui/motion/stagger-item';
 import { SearchField } from '@/components/ui/search-field';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { useScraperPolling } from '@/hooks/use-scraper-polling';
 import { useUrlFilterState } from '@/hooks/use-url-filter-state';
 import { createColumnHelper, getCoreRowModel, getSortedRowModel, useReactTable } from '@/lib/table';
-import { pollScraperJob } from '@/lib/utils/poll-scraper-job';
 import { toCanonicalWarehouseName } from '@/lib/warehouse-helper';
 import {
+    type ActiveScraperJobInfo,
     checkScrapingStatus,
+    getActiveOutScrapingJob,
     getOutLensaRefDetails,
     getOutLensaReservationIdOptions,
     type OutLensaReservationOption,
@@ -89,6 +91,7 @@ export default function OutLensaRefClient({
     currentSearch = '',
     warehouseOptions = [],
     lastUpdate = null,
+    initialActiveJob = null,
 }: {
     initialData: OutLensaHeader[];
     pagination?: PaginationInfo;
@@ -98,9 +101,9 @@ export default function OutLensaRefClient({
     currentSearch?: string;
     warehouseOptions?: string[];
     lastUpdate?: ScraperLastUpdateInfo | null;
+    initialActiveJob?: ActiveScraperJobInfo | null;
 }) {
     const data = initialData;
-    const [isStarting, setIsStarting] = useState(false);
     const [currentLastUpdate, setCurrentLastUpdate] = useState<ScraperLastUpdateInfo | null>(
         lastUpdate ?? null
     );
@@ -164,46 +167,36 @@ export default function OutLensaRefClient({
         onReset: handleResetAll,
     });
 
-    const pollAbortRef = useRef<AbortController | null>(null);
-
-    useEffect(() => {
-        return () => {
-            pollAbortRef.current?.abort();
-        };
-    }, []);
-
-    const handleRunScraping = () => {
-        pollAbortRef.current?.abort();
-        const controller = new AbortController();
-        pollAbortRef.current = controller;
-
-        setIsStarting(true);
-        const pollPromise = pollScraperJob<{ newCount?: number }>({
-            trigger: triggerScraping,
-            checkStatus: checkScrapingStatus,
-            onStartDone: () => setIsStarting(false),
-            signal: controller.signal,
-        });
-
-        toast.promise(pollPromise, {
-            loading: 'Scraping berjalan di latar belakang...',
-            success: (data: unknown) => {
-                const count = (data as { newCount?: number })?.newCount || 0;
-                setCurrentLastUpdate({
-                    timestamp: new Date().toISOString(),
-                    action: 'manual',
-                    resume_result:
-                        count > 0
-                            ? `Sukses ${count} data baru (Manual)`
-                            : 'Selesai: Tidak ada data baru (Manual)',
-                });
-                router.refresh();
-                return `Berhasil menarik ${count} reservasi baru!`;
-            },
-            error: (err: unknown) =>
-                `Scraping gagal: ${err instanceof Error ? err.message : 'Unknown error'}`,
-        });
-    };
+    const {
+        isScraping,
+        statusMessage: scrapingStatusMessage,
+        startScraping: handleRunScraping,
+    } = useScraperPolling<{ newCount?: number }>({
+        toastId: 'out-lensa-scrape-poll',
+        loadingMessage: 'Scraping berjalan di latar belakang...',
+        resumeMessage: 'Melanjutkan pemantauan scraping Out Lensa yang sedang berjalan...',
+        trigger: triggerScraping,
+        checkStatus: checkScrapingStatus,
+        getActiveJob: getActiveOutScrapingJob,
+        initialActiveJob,
+        enabled: !isStaff,
+        onSuccess: (resData) => {
+            const count = resData?.newCount || 0;
+            setCurrentLastUpdate({
+                timestamp: new Date().toISOString(),
+                action: 'manual',
+                resume_result:
+                    count > 0
+                        ? `Sukses ${count} data baru (Manual)`
+                        : 'Selesai: Tidak ada data baru (Manual)',
+            });
+            router.refresh();
+            return `Berhasil menarik ${count} reservasi baru!`;
+        },
+        onCronFinished: () => {
+            router.refresh();
+        },
+    });
 
     const openLiveDetailDialog = useCallback(async () => {
         setIsLiveDetailOpen(true);
@@ -494,15 +487,19 @@ export default function OutLensaRefClient({
                                 <>
                                     <Button
                                         onClick={handleRunScraping}
-                                        disabled={isStarting}
+                                        disabled={isScraping}
+                                        aria-busy={isScraping}
                                         className="shrink-0 w-full sm:w-auto shadow-sm"
                                     >
-                                        {isStarting ? (
-                                            <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white mr-2"></div>
+                                        {isScraping ? (
+                                            <span
+                                                aria-hidden="true"
+                                                className="animate-spin motion-reduce:animate-none rounded-full h-4 w-4 border-b-2 border-current mr-2"
+                                            />
                                         ) : (
                                             <Play className="h-4 w-4 mr-2" />
                                         )}
-                                        Jalankan Scraping
+                                        {isScraping ? 'Sedang Scraping...' : 'Jalankan Scraping'}
                                     </Button>
                                     <Tooltip>
                                         <TooltipTrigger asChild>
@@ -511,7 +508,7 @@ export default function OutLensaRefClient({
                                                 size="icon"
                                                 onClick={openLiveDetailDialog}
                                                 className="shrink-0 shadow-sm"
-                                                disabled={isStarting || isScrapingLiveDetail}
+                                                disabled={isScraping || isScrapingLiveDetail}
                                                 aria-label="Tarik Detail Out Lensa Manual"
                                             >
                                                 <FileSearch className="h-4 w-4" />
@@ -527,7 +524,10 @@ export default function OutLensaRefClient({
                     </CardHeader>
                     <CardContent className="flex flex-col gap-3.5 w-full min-w-0 max-w-full">
                         <div className="flex flex-col gap-1.5 w-full min-w-0 max-w-full">
-                            <LensaScraperStatusBanner lastUpdate={currentLastUpdate} />
+                            <LensaScraperStatusBanner
+                                lastUpdate={currentLastUpdate}
+                                activeStatus={scrapingStatusMessage}
+                            />
                             <DataTable
                                 table={table}
                                 emptyMessage="Tidak ada data."
@@ -577,6 +577,7 @@ export default function OutLensaRefClient({
                                 <Button
                                     variant="outline"
                                     size="sm"
+                                    disabled={isScraping || isScrapingLiveDetail}
                                     onClick={() => {
                                         if (selectedHeader.reservation_id) {
                                             setSelectedReservationId(selectedHeader.reservation_id);
@@ -600,7 +601,7 @@ export default function OutLensaRefClient({
                 selectedId={selectedReservationId}
                 onSelectId={setSelectedReservationId}
                 onRunScrape={handleRunLiveDetail}
-                busy={isScrapingLiveDetail || loadingOptions}
+                busy={isScraping || isScrapingLiveDetail || loadingOptions}
                 result={liveDetailResult}
             />
         </StaggerContainer>

@@ -11,9 +11,13 @@ export interface ScraperLastUpdateInfo {
 
 export interface LensaScraperStatusBannerProps {
     lastUpdate: ScraperLastUpdateInfo | null;
+    activeStatus?: string | null;
 }
 
-export function LensaScraperStatusBanner({ lastUpdate }: LensaScraperStatusBannerProps) {
+export function LensaScraperStatusBanner({
+    lastUpdate,
+    activeStatus = null,
+}: LensaScraperStatusBannerProps) {
     return (
         <div className="flex flex-wrap items-center justify-between gap-2 px-0.5 text-xs text-muted-foreground">
             <div className="flex items-center gap-1.5 flex-wrap">
@@ -51,6 +55,18 @@ export function LensaScraperStatusBanner({ lastUpdate }: LensaScraperStatusBanne
                     <span>Belum ada riwayat update scraper.</span>
                 )}
             </div>
+            {activeStatus ? (
+                <output
+                    aria-live="polite"
+                    className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-2.5 py-0.5 text-[11px] font-medium text-primary border border-primary/20"
+                >
+                    <span
+                        aria-hidden="true"
+                        className="h-1.5 w-1.5 rounded-full bg-primary animate-pulse motion-reduce:animate-none"
+                    />
+                    {activeStatus}
+                </output>
+            ) : null}
         </div>
     );
 }
