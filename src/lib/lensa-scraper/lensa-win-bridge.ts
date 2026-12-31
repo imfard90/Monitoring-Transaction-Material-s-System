@@ -4,6 +4,7 @@ import { getMasterWarehouseAliasNames } from '@/lib/warehouse-alias.server';
 import {
     dispatchWinSyncJob,
     executeWithWinSyncFailback,
+    getWinSyncBridgeConfig,
     WinSyncBridgeError,
     type WinSyncWorkerEnvelope,
 } from '@/lib/workers/win-sync-bridge-client';
@@ -92,16 +93,26 @@ function toWireCookies(cookies: LensaCookieEntry[]) {
  * - Windows Sync Hub hanya menerima cookies sesi (tanpa password plaintext melintas jaringan).
  * - Jika Windows melaporkan `LENSA_SESSION_EXPIRED`, MTMS refresh cookie 1x via Playwright lalu retry ke Windows.
  */
+const WO_HEADERS_WIN_TIMEOUT_MS = 600_000;
+const WO_NIGHTLY_WIN_TIMEOUT_MS = 720_000;
+const WO_GI_BACKFILL_WIN_TIMEOUT_MS = 300_000;
+
 async function dispatchLensaJobWithMtmsSession<TData>(params: {
     task: string;
     creds: LensaCredPair;
     sessionSource?: string;
+    timeoutMs?: number;
     buildPayload: (wireCookies: ReturnType<typeof toWireCookies>) => Record<string, unknown>;
 }): Promise<WinSyncWorkerEnvelope<TData & WinCookieResponseShape>> {
+    const effectiveTimeoutMs =
+        typeof params.timeoutMs === 'number' && Number.isFinite(params.timeoutMs)
+            ? Math.max(params.timeoutMs, getWinSyncBridgeConfig().runTimeoutMs)
+            : undefined;
     const sendWithCookies = async (cookies: LensaCookieEntry[]) =>
         dispatchWinSyncJob<TData & WinCookieResponseShape>({
             worker: 'lensa',
             task: params.task,
+            timeoutMs: effectiveTimeoutMs,
             payload: {
                 ...params.buildPayload(toWireCookies(cookies)),
                 baseUrl: getLensaBaseUrl(),
@@ -298,6 +309,7 @@ export async function runWoHeadersWithWinFallback(
             }>({
                 task: 'wo',
                 creds,
+                timeoutMs: WO_HEADERS_WIN_TIMEOUT_MS,
                 buildPayload: () => ({
                     mode: 'headers',
                     existingIds: params.existingPemakaianIds,
@@ -326,9 +338,13 @@ export async function runWoNightlyWithWinFallback(
         perpage?: number;
         retryLimit?: number;
         rejectedResults?: RejectedWOLensaItem[];
+        signal?: AbortSignal;
     },
     fallbackFn: () => Promise<WOLensaHeader[]>
 ): Promise<WOLensaHeader[]> {
+    if (params.signal?.aborted) {
+        throw new Error('Sweep NIK WO Lensa dibatalkan karena melewati batas waktu.');
+    }
     if (params.niks.length === 0) return [];
     const creds = resolveRequiredCreds(params.customUsername, params.customPassword);
     return executeWithWinSyncFailback({
@@ -343,6 +359,7 @@ export async function runWoNightlyWithWinFallback(
             }>({
                 task: 'wo_nightly',
                 creds,
+                timeoutMs: WO_NIGHTLY_WIN_TIMEOUT_MS,
                 buildPayload: () => ({
                     niks: params.niks,
                     existingIds: params.existingPemakaianIds,
@@ -419,6 +436,7 @@ export async function runWoGiBackfillWithWinFallback(
             const res = await dispatchLensaJobWithMtmsSession<MissingWOGiScrapeResult>({
                 task: 'wo',
                 creds,
+                timeoutMs: WO_GI_BACKFILL_WIN_TIMEOUT_MS,
                 buildPayload: () => ({
                     mode: 'gi_backfill',
                     giTargets: params.targets.map((t) => ({

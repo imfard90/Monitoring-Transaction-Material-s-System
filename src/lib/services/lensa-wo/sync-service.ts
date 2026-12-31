@@ -188,11 +188,12 @@ export async function executeWOLensaScraping(
             }
         }
 
-        await syncMissingWOLensaDetails({ hubOnline });
+        const postSweepHubOnline = (await checkWinSyncBridgeHealth()).online;
+        await syncMissingWOLensaDetails({ hubOnline: postSweepHubOnline });
         const syncedGiCount = await syncMissingWOGiNumbers({
             limit: action === 'manual' ? 200 : 150,
             action,
-            hubOnline,
+            hubOnline: postSweepHubOnline,
         }).catch((err) => {
             actionLogger.warn('[WO-Lensa] Gagal menjalankan syncMissingWOGiNumbers:', {
                 error: err instanceof Error ? err.message : String(err),
@@ -408,9 +409,6 @@ export async function syncMissingWOGiNumbers(options?: {
         headersMissingGi.length < limit
             ? 0
             : Number(headersMissingGi[headersMissingGi.length - 1].id);
-    await redis
-        .set(MISSING_GI_CURSOR_KEY, String(nextCursor), 'EX', MISSING_GI_CURSOR_TTL_SECONDS)
-        .catch(() => {});
 
     const whs = await db
         .selectFrom('inventory.mas_wh')
@@ -464,26 +462,47 @@ export async function syncMissingWOGiNumbers(options?: {
 
     const hubOnline = options?.hubOnline ?? (await checkWinSyncBridgeHealth()).online;
     const giPoolSize = hubOnline ? 2 : 5;
+    // 1. Backfill metadata via Windows Hub (chunked max 100 per call) -> Playwright failback
+    const GI_BACKFILL_CHUNK_SIZE = 100;
+    let succeededChunks = 0;
+    let failedChunks = 0;
     const batchResults = await asyncPool(
         giPoolSize,
         tasks,
         async (task): Promise<MissingWOGiScrapeResult> => {
-            try {
-                return await executeWithLensaFallback(
-                    task.candidates,
-                    async (creds) =>
-                        scrapeMissingWOGiHeaders(task.targets, creds.username, creds.password),
-                    `WO-GI-Backfill[${task.warehouseName}]`
-                );
-            } catch (err) {
-                actionLogger.error(
-                    `[WO-GI-Backfill][${task.warehouseName}] Gagal cek GI kosong:`,
-                    err instanceof Error ? err : new Error(String(err))
-                );
-                return { updatedHeaders: [], rejectedHeaders: [] };
+            const aggregated: MissingWOGiScrapeResult = {
+                updatedHeaders: [],
+                rejectedHeaders: [],
+            };
+            for (let i = 0; i < task.targets.length; i += GI_BACKFILL_CHUNK_SIZE) {
+                const chunk = task.targets.slice(i, i + GI_BACKFILL_CHUNK_SIZE);
+                try {
+                    const chunkRes = await executeWithLensaFallback(
+                        task.candidates,
+                        async (creds) =>
+                            scrapeMissingWOGiHeaders(chunk, creds.username, creds.password),
+                        `WO-GI-Backfill[${task.warehouseName}]`
+                    );
+                    aggregated.updatedHeaders.push(...chunkRes.updatedHeaders);
+                    aggregated.rejectedHeaders.push(...chunkRes.rejectedHeaders);
+                    succeededChunks++;
+                } catch (err) {
+                    failedChunks++;
+                    actionLogger.error(
+                        `[WO-GI-Backfill][${task.warehouseName}] Gagal cek GI kosong (chunk ${Math.floor(i / GI_BACKFILL_CHUNK_SIZE) + 1}):`,
+                        err instanceof Error ? err : new Error(String(err))
+                    );
+                }
             }
+            return aggregated;
         }
     );
+
+    if (succeededChunks > 0 || failedChunks === 0) {
+        await redis
+            .set(MISSING_GI_CURSOR_KEY, String(nextCursor), 'EX', MISSING_GI_CURSOR_TTL_SECONDS)
+            .catch(() => {});
+    }
 
     const rejectedItems = batchResults.flatMap((r) => r.rejectedHeaders);
     if (rejectedItems.length > 0) {

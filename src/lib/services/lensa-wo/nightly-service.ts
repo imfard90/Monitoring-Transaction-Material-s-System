@@ -19,6 +19,7 @@ import {
     type ScraperAction,
     scraperLogRepository,
 } from '@/lib/repositories/scraper-log.repository';
+import { checkWinSyncBridgeHealth } from '@/lib/workers/win-sync-bridge-client';
 import {
     executeWithLensaFallback,
     getActiveWarehousesWithLensaCandidates,
@@ -41,9 +42,17 @@ import type { WOLensaScrapeOutcome } from './types';
  * - Menyimpan header baru dan menyinkronkan detail yang belum lengkap
  */
 export async function executeNightlyWOLensaScrapingByNik(
-    action: ScraperAction = 'system'
+    action: ScraperAction = 'system',
+    options?: { signal?: AbortSignal }
 ): Promise<WOLensaScrapeOutcome> {
+    const signal = options?.signal;
+    const assertNotAborted = () => {
+        if (signal?.aborted) {
+            throw new Error('Sweep malam dibatalkan karena melewati batas waktu worker.');
+        }
+    };
     try {
+        assertNotAborted();
         actionLogger.info(
             '[WO-NIGHTLY] Memulai Nightly Deep Sweep WO Lensa berdasarkan NIK teknisi...'
         );
@@ -53,12 +62,13 @@ export async function executeNightlyWOLensaScrapingByNik(
             warehouseIds: [1, 2, 3, 4, 5],
         });
 
-        // 2. Ambil NIK seluruh teknisi aktif per gudang
+        // 2. Ambil NIK seluruh teknisi aktif per gudang dalam urutan deterministik (`nik ASC`)
         const activeTechs = await db
             .selectFrom('hr.technicians')
             .select(['nik', 'wh_id'])
             .where('is_active', '=', true)
             .where('wh_id', 'is not', null)
+            .orderBy('nik', 'asc')
             .execute();
 
         const techNiksByWhId = new Map<number, string[]>();
@@ -102,20 +112,35 @@ export async function executeNightlyWOLensaScrapingByNik(
             };
         }
 
+        const hubHealth = await checkWinSyncBridgeHealth();
+        const hubOnline = hubHealth.online;
+        const warehousePoolSize = hubOnline ? 2 : 3;
+        const executionSourceLabel = hubOnline
+            ? 'windows-hub'
+            : hubHealth.configured
+              ? 'playwright-failback'
+              : 'playwright';
+
         actionLogger.info(
-            `[WO-NIGHTLY] Menjalankan scraping 5 instance gudang secara paralel untuk total ${activeTechs.length} teknisi aktif...`
+            `[WO-NIGHTLY] Menjalankan sweep ${whTasks.length} gudang (pool=${warehousePoolSize}, mode=${executionSourceLabel}) untuk total ${activeTechs.length} teknisi aktif...`
         );
 
-        // 5. Jalankan scraping paralel 5 instance gudang dengan fallback terpadu
+        // 5. Jalankan scraping gudang dengan pool terkontrol (2 saat Windows Hub aktif agar selaras Semaphore(2))
         const allRejectedHeaders: RejectedWOLensaItem[] = [];
-        const headerResults = await asyncPool(5, whTasks, async (task) => {
+        let succeededWarehouses = 0;
+        const failedWarehouses: string[] = [];
+        const headerResults = await asyncPool(warehousePoolSize, whTasks, async (task) => {
+            if (signal?.aborted) {
+                return [];
+            }
             try {
                 actionLogger.info(
                     `[WO-NIGHTLY][${task.warehouseName}] Memulai sweep (${task.niks.length} teknisi)...`
                 );
-                return await executeWithLensaFallback(
+                const result = await executeWithLensaFallback(
                     task.candidates,
                     async (creds) => {
+                        assertNotAborted();
                         const taskRejected: RejectedWOLensaItem[] = [];
                         const newHeaders = await scrapeWOLensaHeadersByNik(
                             task.niks,
@@ -124,7 +149,8 @@ export async function executeNightlyWOLensaScrapingByNik(
                             creds.password,
                             100,
                             3,
-                            taskRejected
+                            taskRejected,
+                            signal
                         );
                         if (taskRejected.length > 0) {
                             allRejectedHeaders.push(...taskRejected);
@@ -136,7 +162,13 @@ export async function executeNightlyWOLensaScrapingByNik(
                     },
                     `WO-NIGHTLY[${task.warehouseName}]`
                 );
+                succeededWarehouses++;
+                return result;
             } catch (e: unknown) {
+                if (signal?.aborted) {
+                    throw e;
+                }
+                failedWarehouses.push(task.warehouseName);
                 actionLogger.error(
                     `[WO-NIGHTLY][${task.warehouseName}] Seluruh PIC gagal: ${
                         e instanceof Error ? e.message : e
@@ -146,8 +178,17 @@ export async function executeNightlyWOLensaScrapingByNik(
             }
         });
 
+        assertNotAborted();
+
+        if (succeededWarehouses === 0) {
+            throw new Error(
+                `Seluruh gudang (${whTasks.length}) gagal pada Sweep Malam WO Lensa (${executionSourceLabel}).`
+            );
+        }
+
         // 6. Rollback & bersihkan data lokal jika ada pemakaian_id yang berubah REJECTED di Lensa
         if (allRejectedHeaders.length > 0) {
+            assertNotAborted();
             actionLogger.info(
                 `[WO-NIGHTLY] Memproses ${allRejectedHeaders.length} WO berstatus REJECTED yang terdeteksi dari Lensa...`
             );
@@ -166,6 +207,7 @@ export async function executeNightlyWOLensaScrapingByNik(
         // 7. Simpan / Perbarui header ke database via Database-Centric ELT (ADR-007)
         let totalInserted = 0;
         if (deduplicatedHeaders.length > 0) {
+            assertNotAborted();
             const batchId = crypto.randomUUID();
             await lensaEltRepository.insertWOLensaStagingBatch(
                 batchId,
@@ -182,16 +224,24 @@ export async function executeNightlyWOLensaScrapingByNik(
             totalInserted += processedCount;
         }
 
-        // 8. Sinkronisasi detail material untuk header yang belum memiliki detail
-        const syncedDetailsCount = await syncMissingWOLensaDetails();
+        assertNotAborted();
+
+        // 8. Sinkronisasi detail material untuk header yang belum memiliki detail (refresh status Hub pasca-sweep)
+        const postSweepHubOnline = (await checkWinSyncBridgeHealth()).online;
+        const syncedDetailsCount = await syncMissingWOLensaDetails({
+            hubOnline: postSweepHubOnline,
+        });
         actionLogger.info(
             `[WO-NIGHTLY] Sinkronisasi detail selesai: ${syncedDetailsCount} baris material tersimpan.`
         );
 
+        assertNotAborted();
+
         // 9. Backfill metadata header (gi_number) untuk WO lama yang gi_number-nya masih kosong
         const syncedGiCount = await syncMissingWOGiNumbers({
-            limit: 500,
+            limit: 250,
             action,
+            hubOnline: postSweepHubOnline,
         }).catch((err) => {
             actionLogger.warn('[WO-NIGHTLY] Gagal menjalankan syncMissingWOGiNumbers:', {
                 error: err instanceof Error ? err.message : String(err),
@@ -200,10 +250,13 @@ export async function executeNightlyWOLensaScrapingByNik(
         });
 
         const totalSynced = totalInserted + syncedGiCount;
+        const accountSuffix = `${succeededWarehouses}/${whTasks.length} akun, ${executionSourceLabel}${
+            failedWarehouses.length > 0 ? `, gagal: ${failedWarehouses.join(', ')}` : ''
+        }`;
         const resumeResult =
             totalSynced > 0
-                ? `Sukses ${totalInserted} data WO baru${syncedGiCount > 0 ? `, ${syncedGiCount} GI diperbarui` : ''} (Sweep Malam NIK)`
-                : 'Selesai: Tidak ada data WO baru (Sweep Malam NIK)';
+                ? `Sukses ${totalInserted} data WO baru${syncedGiCount > 0 ? `, ${syncedGiCount} GI diperbarui` : ''} (Sweep Malam NIK) (${accountSuffix})`
+                : `Selesai: Tidak ada data WO baru (Sweep Malam NIK) (${accountSuffix})`;
 
         await scraperLogRepository
             .insertLog({

@@ -192,7 +192,7 @@ export const publishBrowserSnapshot = async () => {
         });
 };
 
-export async function closeBrowser(force = false) {
+export async function closeBrowser(force = false, options?: { preserveLeases?: boolean }) {
     if (!force && activeOperationsCount > 0) {
         actionLogger.info(
             `[BROWSER] closeBrowser ditangguhkan karena masih ada ${activeOperationsCount} operasi aktif berjalan.`
@@ -230,7 +230,7 @@ export async function closeBrowser(force = false) {
         await killProcessTree(pid);
     }
 
-    if (force) {
+    if (force && !options?.preserveLeases) {
         activeOperationsCount = 0;
         oldestActiveLeaseAt = null;
     }
@@ -241,17 +241,21 @@ export async function closeBrowser(force = false) {
 }
 
 export async function getBrowserInstance(): Promise<Browser> {
+    // Anti-race condition: always await an in-flight launch/restart before inspecting globalBrowser
+    if (launchPromise) {
+        return launchPromise;
+    }
+
     const now = Date.now();
-    const isStale = browserLastLaunched > 0 && now - browserLastLaunched > BROWSER_MAX_AGE_MS;
+    // Never force-restart a connected browser mid-scrape while active operation leases exist.
+    const isStale =
+        activeOperationsCount === 0 &&
+        browserLastLaunched > 0 &&
+        now - browserLastLaunched > BROWSER_MAX_AGE_MS;
     const needsReconnect = !globalBrowser?.isConnected() || isStale;
 
     if (!needsReconnect && globalBrowser) {
         return globalBrowser;
-    }
-
-    // Anti-race condition: if a browser launch is already in-flight, await the same promise
-    if (launchPromise) {
-        return launchPromise;
     }
 
     const chromiumLaunchArgs = [
@@ -274,7 +278,8 @@ export async function getBrowserInstance(): Promise<Browser> {
 
     launchPromise = (async () => {
         try {
-            await closeBrowser(true);
+            // Preserve leases acquired by concurrent callers joining while reconnect is in flight.
+            await closeBrowser(true, { preserveLeases: true });
             // `launchServer` (not `launch`) because only the server handle exposes the
             // spawned Chromium PID. The PID is required to reap the process tree on
             // shutdown — without it we would need a broad `pkill`, which would also
@@ -470,6 +475,25 @@ export async function saveCachedLensaCookies(
         .catch(() => {});
 }
 
+const SESSION_COOKIE_NAME_RE = /(?:session|laravel|xsrf|auth|sso|jwt|sid)/i;
+
+export function hasExpiringLensaSessionCookie(
+    cookies: LensaCookieEntry[] | null | undefined,
+    bufferMs: number = 5 * 60 * 1000
+): boolean {
+    if (!cookies || cookies.length === 0) return true;
+    const nowSecWithBuffer = (Date.now() + bufferMs) / 1000;
+    const sessionCookies = cookies.filter((c) => SESSION_COOKIE_NAME_RE.test(c.name));
+    const targetCookies = sessionCookies.length > 0 ? sessionCookies : cookies;
+    return targetCookies.some(
+        (c) =>
+            typeof c.expires === 'number' &&
+            Number.isFinite(c.expires) &&
+            c.expires > 0 &&
+            c.expires <= nowSecWithBuffer
+    );
+}
+
 export async function clearCachedLensaCookies(username: string): Promise<void> {
     const clean = username.trim();
     if (!clean || typeof (redis as { del?: unknown })?.del !== 'function') return;
@@ -478,19 +502,27 @@ export async function clearCachedLensaCookies(username: string): Promise<void> {
 
 export function mergeRefreshedLensaCookies(
     original: LensaCookieEntry[],
-    updates?: Array<{ name: string; value: string; domain?: string; path?: string }>
+    updates?: Array<{
+        name: string;
+        value: string;
+        domain?: string;
+        path?: string;
+        expires?: number;
+    }>
 ): LensaCookieEntry[] {
     if (!updates || updates.length === 0) return original;
     const byName = new Map(original.map((c) => [c.name, c]));
     for (const u of updates) {
         if (!u.name) continue;
         const prev = byName.get(u.name);
+        const valueChanged = !prev || prev.value !== u.value;
         byName.set(u.name, {
             name: u.name,
             value: u.value,
             domain: u.domain ?? prev?.domain ?? 'lensa-inventory.telkomakses.co.id',
             path: u.path ?? prev?.path ?? '/',
-            expires: prev?.expires ?? -1,
+            // Never retain an expiring timestamp from the old value once Lensa rotated the cookie.
+            expires: u.expires ?? (valueChanged ? -1 : (prev?.expires ?? -1)),
             httpOnly: prev?.httpOnly ?? false,
             secure: prev?.secure ?? true,
             sameSite: prev?.sameSite ?? 'Lax',
@@ -681,7 +713,7 @@ export async function ensureLensaSessionCookies(
         await clearCachedLensaCookies(cleanUser);
     } else {
         const cached = await getCachedLensaCookies(cleanUser);
-        if (cached && cached.length > 0) {
+        if (cached && cached.length > 0 && !hasExpiringLensaSessionCookie(cached)) {
             return cached;
         }
     }
@@ -789,7 +821,11 @@ export async function setupContext(username: string, password: string) {
         const cachedCookies = await getCachedLensaCookies(cleanUser);
         let isAuthenticated = false;
 
-        if (cachedCookies && cachedCookies.length > 0) {
+        if (
+            cachedCookies &&
+            cachedCookies.length > 0 &&
+            !hasExpiringLensaSessionCookie(cachedCookies)
+        ) {
             try {
                 await withPromiseTimeout(
                     context.addCookies(cachedCookies),
@@ -931,7 +967,8 @@ export async function fetchPageJSON(
     page: LensaPage,
     url: string,
     performLogin: LensaPerformLogin,
-    safeGoto: LensaSafeGoto
+    safeGoto: LensaSafeGoto,
+    options?: { throwOnFailure?: boolean }
 ): Promise<LensaResponse> {
     let sessionRefreshed = false;
     for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
@@ -949,17 +986,18 @@ export async function fetchPageJSON(
             const status = resp.status();
             const text = await resp.text();
 
-            // Deteksi redirect ke halaman login atau sesi habis
-            const isLoginRedirect =
-                status === 401 ||
-                status === 403 ||
+            const hasLoginHtml =
                 text.includes('name="username"') ||
                 text.includes('name="nik"') ||
                 text.includes('/post-alista-login') ||
                 (text.includes('<html') && text.includes('login'));
+            const isLoginRedirect = status === 401 || status === 403 || hasLoginHtml;
 
             if (isLoginRedirect) {
                 if (sessionRefreshed) {
+                    if (status === 403 && !hasLoginHtml) {
+                        throw new Error(`HTTP 403 saat mengambil ${url}`);
+                    }
                     throw new LensaAuthError(
                         'LENSA_AUTH_COOLDOWN',
                         '',
@@ -993,8 +1031,17 @@ export async function fetchPageJSON(
                 );
             }
         } catch (err) {
+            const isDefinitiveForbidden =
+                err instanceof Error && err.message.startsWith('HTTP 403 saat mengambil ');
             if (isLensaAuthError(err)) {
                 throw err;
+            }
+            if (isDefinitiveForbidden) {
+                actionLogger.error(`${err.message} (ditolak meski sesi telah di-refresh).`);
+                if (options?.throwOnFailure) {
+                    throw err;
+                }
+                return {};
             }
             actionLogger.info(
                 `[fetchPageJSON] Request error attempt ${attempt}/${MAX_RETRIES} for ${url}: ${
@@ -1031,6 +1078,11 @@ export async function fetchPageJSON(
                             fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr)
                         }`
                     );
+                    if (options?.throwOnFailure) {
+                        throw fallbackErr instanceof Error
+                            ? fallbackErr
+                            : new Error(String(fallbackErr));
+                    }
                     return {};
                 }
             }

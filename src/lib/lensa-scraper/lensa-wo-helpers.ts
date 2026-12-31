@@ -237,3 +237,42 @@ export function selectBestCandidateWOLensaHeader(
     // 5. Default: kandidat pertama
     return candidateItems[0] ?? null;
 }
+
+/**
+ * Mengelompokkan prefix pencarian WO menjadi prefix primer (`yyMM` + statis) dan sub-prefix
+ * anak (`DGPS2610`, `AOi42610`, dll.) yang hanya diperlukan bila base `yyMM` jenuh (>= MAX_PAGES_PREFIX)
+ * atau gagal pada halaman 1. Menghindari ~40% duplikasi query substring di Lensa.
+ */
+export function partitionWOPrefixes(prefixes: readonly string[]): {
+    primaryPrefixes: string[];
+    childPrefixesByBase: Map<string, string[]>;
+} {
+    const ordered: string[] = [];
+    const seen = new Set<string>();
+    for (const raw of prefixes) {
+        const trimmed = raw.trim();
+        if (trimmed && !seen.has(trimmed)) {
+            seen.add(trimmed);
+            ordered.push(trimmed);
+        }
+    }
+
+    const baseMonths = new Set(ordered.filter((p) => /^\d{4}$/.test(p)));
+    const primaryPrefixes: string[] = [];
+    const childPrefixesByBase = new Map<string, string[]>();
+
+    for (const prefix of ordered) {
+        if (prefix.length > 4) {
+            const suffix = prefix.slice(-4);
+            if (baseMonths.has(suffix)) {
+                const list = childPrefixesByBase.get(suffix) ?? [];
+                list.push(prefix);
+                childPrefixesByBase.set(suffix, list);
+                continue;
+            }
+        }
+        primaryPrefixes.push(prefix);
+    }
+
+    return { primaryPrefixes, childPrefixesByBase };
+}

@@ -5,7 +5,7 @@ import type { WorkerJob } from '@/lib/workers/worker-client';
 
 export const JOB_TIMEOUT_MS_BY_TYPE: Record<WorkerJob['type'], number> = {
     'scrape:out-lensa': 20 * 60 * 1000,
-    'scrape:wo-lensa': 25 * 60 * 1000,
+    'scrape:wo-lensa': 40 * 60 * 1000,
     'scrape:bulk-stock': 25 * 60 * 1000,
     'sync:sheets': 10 * 60 * 1000,
     'sync:scmt-nte': 15 * 60 * 1000,
@@ -134,4 +134,75 @@ export async function detectAndRecoverStalledBrowser(params: {
     }
 
     return 'healthy_active';
+}
+
+export interface ActiveBrowserSlot {
+    id: symbol;
+    label: string;
+    startedAt: number;
+    maxDurationMs: number;
+}
+
+/**
+ * In-memory single-slot tracker for browser-backed jobs in scraper-worker.
+ * Claims the slot synchronously before any `await` (Redis lock / status check)
+ * to eliminate check-then-act races between cron schedules and queued manual jobs.
+ */
+export function createBrowserSlotTracker() {
+    const active = new Map<symbol, ActiveBrowserSlot>();
+
+    return {
+        isActive: () => active.size > 0,
+        claim: (label: string, maxDurationMs: number): symbol | null => {
+            if (active.size > 0) return null;
+            const id = Symbol(label);
+            active.set(id, { id, label, startedAt: Date.now(), maxDurationMs });
+            return id;
+        },
+        release: (slotId: symbol | null | undefined) => {
+            if (slotId) active.delete(slotId);
+        },
+        getTiming: () => {
+            let startedAt: number | null = null;
+            let maxDurationMs: number | undefined;
+            for (const slot of active.values()) {
+                if (startedAt === null || slot.startedAt < startedAt) {
+                    startedAt = slot.startedAt;
+                }
+                if (maxDurationMs === undefined || slot.maxDurationMs > maxDurationMs) {
+                    maxDurationMs = slot.maxDurationMs;
+                }
+            }
+            return { startedAt, maxDurationMs };
+        },
+    };
+}
+
+/**
+ * Creates a non-overlapping heartbeat timer whose `stop()` awaits any in-flight tick
+ * before returning, preventing a stale heartbeat from recreating Redis state after cleanup.
+ */
+export function createCronHeartbeat(refreshFn: () => Promise<void>, intervalMs: number) {
+    let stopped = false;
+    let inFlight: Promise<void> | null = null;
+
+    const timer = setInterval(() => {
+        if (stopped || inFlight) return;
+        inFlight = refreshFn()
+            .catch(() => {})
+            .finally(() => {
+                inFlight = null;
+            });
+    }, intervalMs);
+    timer.unref?.();
+
+    return {
+        stop: async () => {
+            stopped = true;
+            clearInterval(timer);
+            if (inFlight) {
+                await inFlight.catch(() => {});
+            }
+        },
+    };
 }

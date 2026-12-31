@@ -132,7 +132,8 @@ export const scrapeWOLensaHeadersByNik: typeof pwScrapeWOLensaHeadersByNik = asy
     customPassword,
     perpage,
     retryLimit,
-    rejectedResults
+    rejectedResults,
+    signal
 ) => {
     const resolvedPerpage = perpage ?? 100;
     const resolvedRetryLimit = retryLimit ?? 3;
@@ -145,6 +146,7 @@ export const scrapeWOLensaHeadersByNik: typeof pwScrapeWOLensaHeadersByNik = asy
             perpage: resolvedPerpage,
             retryLimit: resolvedRetryLimit,
             rejectedResults,
+            signal,
         },
         () =>
             pwScrapeWOLensaHeadersByNik(
@@ -154,7 +156,8 @@ export const scrapeWOLensaHeadersByNik: typeof pwScrapeWOLensaHeadersByNik = asy
                 customPassword,
                 resolvedPerpage,
                 resolvedRetryLimit,
-                rejectedResults
+                rejectedResults,
+                signal
             )
     );
 };

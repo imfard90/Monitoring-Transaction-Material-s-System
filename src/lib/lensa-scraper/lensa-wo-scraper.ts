@@ -23,6 +23,7 @@ import {
     isBeforeCutoff,
     isRejectedWONumber,
     isWithinCutoff,
+    partitionWOPrefixes,
     selectBestCandidateWOLensaHeader,
 } from './lensa-wo-helpers';
 
@@ -129,7 +130,7 @@ async function scrapeDefaultEndpoint(
 ): Promise<void> {
     const url1 = `${LENSA_URL}/teknisi/wo-data?page=1&perpage=${perpage}&search=&orderBy=gi_number&orderDirection=desc`;
     actionLogger.info('  [Default] Fetching page 1 (adaptive multi-page)...');
-    const resp1 = await fetchPageJSON(page, url1, performLogin, safeGoto);
+    const resp1 = await fetchPageJSON(page, url1, performLogin, safeGoto, { throwOnFailure: true });
 
     const items1 = resp1?.data || [];
     const lastPage = resp1?.pagination?.last_page ?? 1;
@@ -147,7 +148,9 @@ async function scrapeDefaultEndpoint(
         if (consecutiveBelowCutoff >= CONSECUTIVE_STOP_THRESHOLD) break;
 
         const url = `${LENSA_URL}/teknisi/wo-data?page=${p}&perpage=${perpage}&search=&orderBy=gi_number&orderDirection=desc`;
-        const resp = await fetchPageJSON(page, url, performLogin, safeGoto);
+        const resp = await fetchPageJSON(page, url, performLogin, safeGoto, {
+            throwOnFailure: true,
+        });
         const items = resp?.data || [];
         pagesFetched++;
 
@@ -167,6 +170,54 @@ async function scrapeDefaultEndpoint(
     );
 }
 
+async function runWithPagePool<T>(
+    context: Awaited<ReturnType<typeof setupContext>>['context'],
+    poolSize: number,
+    items: readonly T[],
+    fn: (slotPage: LensaPage, item: T, index: number) => Promise<void>,
+    options?: { signal?: AbortSignal }
+): Promise<void> {
+    if (items.length === 0) return;
+    const actualPool = Math.max(1, Math.min(poolSize, items.length));
+    const slotPages: LensaPage[] = [];
+
+    let nextIdx = 0;
+    let firstFatalError: unknown = null;
+    try {
+        for (let i = 0; i < actualPool; i++) {
+            slotPages.push(
+                await withPromiseTimeout(context.newPage(), 15_000, `context.newPage(woPool-${i})`)
+            );
+        }
+
+        const workers = slotPages.map(async (slotPage) => {
+            while (!firstFatalError && !options?.signal?.aborted) {
+                const currentIdx = nextIdx++;
+                if (currentIdx >= items.length) break;
+                touchBrowserLeaseActivity();
+                try {
+                    await fn(slotPage, items[currentIdx], currentIdx);
+                } catch (err) {
+                    if (!firstFatalError) {
+                        firstFatalError = err;
+                    }
+                    break;
+                }
+            }
+        });
+        await Promise.allSettled(workers);
+        if (firstFatalError) {
+            throw firstFatalError;
+        }
+    } finally {
+        await Promise.all(
+            slotPages.map((p) =>
+                withPromiseTimeout(p.close(), 8_000, 'woPoolPage.close').catch(() => {})
+            )
+        );
+    }
+}
+
 async function scrapePrefixEndpoint(
     page: LensaPage,
     performLogin: LensaPerformLogin,
@@ -176,11 +227,11 @@ async function scrapePrefixEndpoint(
     seenIds: Set<string>,
     results: WOLensaHeader[],
     rejectedResults?: RejectedWOLensaItem[]
-): Promise<void> {
+): Promise<{ rawLastPage: number }> {
     const encodedPrefix = encodeURIComponent(prefix);
     const url1 = `${LENSA_URL}/teknisi/wo-data?page=1&perpage=${perpage}&search=${encodedPrefix}&orderBy=tanggal_update&orderDirection=asc`;
     actionLogger.info(`  [${prefix}] Fetching page 1...`);
-    const resp1 = await fetchPageJSON(page, url1, performLogin, safeGoto);
+    const resp1 = await fetchPageJSON(page, url1, performLogin, safeGoto, { throwOnFailure: true });
 
     const items1 = resp1?.data || [];
     const lastPage = resp1?.pagination?.last_page ?? 1;
@@ -195,7 +246,9 @@ async function scrapePrefixEndpoint(
 
     for (let p = 2; p <= maxPages; p++) {
         const url = `${LENSA_URL}/teknisi/wo-data?page=${p}&perpage=${perpage}&search=${encodedPrefix}&orderBy=tanggal_update&orderDirection=asc`;
-        const resp = await fetchPageJSON(page, url, performLogin, safeGoto);
+        const resp = await fetchPageJSON(page, url, performLogin, safeGoto, {
+            throwOnFailure: true,
+        });
         const items = resp?.data || [];
         pagesFetched++;
 
@@ -207,6 +260,7 @@ async function scrapePrefixEndpoint(
     actionLogger.info(
         `  [${prefix}] Done pages=${pagesFetched}/${lastPage} (cap ${MAX_PAGES_PREFIX})`
     );
+    return { rawLastPage: lastPage };
 }
 
 /**
@@ -248,16 +302,81 @@ export async function scrapeWOLensaHeaders(
             rejectedResults
         );
 
-        for (const prefix of getWOPrefixes(CUTOFF_DATE)) {
-            await scrapePrefixEndpoint(
-                page,
-                performLogin,
-                safeGoto,
-                perpage,
-                prefix,
-                seenIds,
-                newHeaders,
-                rejectedResults
+        const { primaryPrefixes, childPrefixesByBase } = partitionWOPrefixes(
+            getWOPrefixes(CUTOFF_DATE)
+        );
+        const fallbackSubPrefixes: string[] = [];
+        const failedPrimaryPrefixes: string[] = [];
+        const failedChildPrefixes: string[] = [];
+
+        const runPrefixWithErrorHandling = async (
+            slotPage: LensaPage,
+            prefix: string,
+            allowChildFallback: boolean
+        ) => {
+            try {
+                const { rawLastPage } = await scrapePrefixEndpoint(
+                    slotPage,
+                    performLogin,
+                    safeGoto,
+                    perpage,
+                    prefix,
+                    seenIds,
+                    newHeaders,
+                    rejectedResults
+                );
+                if (allowChildFallback && rawLastPage >= MAX_PAGES_PREFIX) {
+                    const children = childPrefixesByBase.get(prefix);
+                    if (children?.length) {
+                        fallbackSubPrefixes.push(...children);
+                    }
+                }
+            } catch (err) {
+                if (isLensaAuthError(err)) {
+                    throw err;
+                }
+                const msg = err instanceof Error ? err.message : String(err);
+                if (/has been closed|Target closed/i.test(msg)) {
+                    throw err;
+                }
+                if (allowChildFallback) {
+                    failedPrimaryPrefixes.push(prefix);
+                } else {
+                    failedChildPrefixes.push(prefix);
+                }
+                actionLogger.warn(`[WO-HEADERS] Prefix '${prefix}' gagal diambil: ${msg}`);
+                if (allowChildFallback) {
+                    const children = childPrefixesByBase.get(prefix);
+                    if (children?.length) {
+                        fallbackSubPrefixes.push(...children);
+                    }
+                }
+            }
+        };
+
+        await runWithPagePool(context, 2, primaryPrefixes, async (slotPage, prefix) => {
+            await runPrefixWithErrorHandling(slotPage, prefix, true);
+        });
+
+        if (fallbackSubPrefixes.length > 0) {
+            await runWithPagePool(context, 2, fallbackSubPrefixes, async (slotPage, prefix) => {
+                await runPrefixWithErrorHandling(slotPage, prefix, false);
+            });
+        }
+
+        const isExcessiveFailure = (failedCount: number, totalCount: number) =>
+            failedCount > 0 &&
+            (failedCount === totalCount || (failedCount >= 3 && failedCount * 4 >= totalCount));
+
+        if (
+            isExcessiveFailure(failedPrimaryPrefixes.length, primaryPrefixes.length) ||
+            isExcessiveFailure(failedChildPrefixes.length, fallbackSubPrefixes.length)
+        ) {
+            const totalFailed = failedPrimaryPrefixes.length + failedChildPrefixes.length;
+            const totalExecuted = primaryPrefixes.length + fallbackSubPrefixes.length;
+            const sampleFailed = [...failedPrimaryPrefixes, ...failedChildPrefixes].slice(0, 5);
+            throw new Error(
+                `Scraping WO headers tidak lengkap (${totalFailed}/${totalExecuted} prefix gagal: ${sampleFailed.join(', ')})`
             );
         }
 
@@ -286,73 +405,113 @@ export async function scrapeWOLensaHeadersByNik(
     customPassword?: string,
     perpage: number = 100,
     retryLimit: number = 3,
-    rejectedResults?: RejectedWOLensaItem[]
+    rejectedResults?: RejectedWOLensaItem[],
+    signal?: AbortSignal
 ): Promise<WOLensaHeader[]> {
     const username = customUsername || process.env.LENSA_USERNAME;
     const password = customPassword || process.env.LENSA_PASSWORD;
     if (!username || !password) throw new Error('LENSA_USERNAME or LENSA_PASSWORD is not set');
+    if (signal?.aborted) {
+        throw new Error('Sweep NIK WO Lensa dibatalkan karena melewati batas waktu.');
+    }
 
     const cleanNiks = niks.map((n) => n.trim()).filter(Boolean);
     if (cleanNiks.length === 0) return [];
 
-    const { context, page, safeGoto, performLogin } = await setupContext(username, password);
+    const { context, safeGoto, performLogin } = await setupContext(username, password);
 
     try {
         const newHeaders: WOLensaHeader[] = [];
         const seenIds = new Set<string>(existingPemakaianIds);
+        const failedNiks: string[] = [];
 
-        for (let i = 0; i < cleanNiks.length; i++) {
-            const nik = cleanNiks[i];
-            let attempt = 0;
-            let success = false;
+        await runWithPagePool(
+            context,
+            3,
+            cleanNiks,
+            async (slotPage, nik) => {
+                let attempt = 0;
+                let success = false;
 
-            while (attempt < retryLimit && !success) {
-                attempt++;
-                try {
-                    const url1 = `${LENSA_URL}/teknisi/wo-data?page=1&perpage=${perpage}&search=${encodeURIComponent(
-                        nik
-                    )}&orderBy=tanggal_update&orderDirection=desc`;
-
-                    const resp1 = await fetchPageJSON(page, url1, performLogin, safeGoto);
-                    const items1 = resp1?.data || [];
-                    const lastPage = resp1?.pagination?.last_page ?? 1;
-
-                    processItems(items1, seenIds, newHeaders, rejectedResults);
-
-                    // Ambil halaman berikutnya jika ada (cap 10 halaman per teknisi)
-                    // CATATAN: DILARANG break berdasarkan allBeforeCutoff di sini karena Lensa mengurutkan
-                    // tanggal_update secara abjad string ("DD/MM/YYYY"), bukan tanggal kronologis.
-                    // Baris baru (misal 08/11/2026) dapat berada di halaman 6 setelah baris lama (28/08/2026) di halaman 2.
-                    const maxPages = Math.min(lastPage, 10);
-                    for (let p = 2; p <= maxPages; p++) {
-                        const urlP = `${LENSA_URL}/teknisi/wo-data?page=${p}&perpage=${perpage}&search=${encodeURIComponent(
+                while (attempt < retryLimit && !success && !signal?.aborted) {
+                    attempt++;
+                    try {
+                        const url1 = `${LENSA_URL}/teknisi/wo-data?page=1&perpage=${perpage}&search=${encodeURIComponent(
                             nik
                         )}&orderBy=tanggal_update&orderDirection=desc`;
-                        const respP = await fetchPageJSON(page, urlP, performLogin, safeGoto);
-                        const itemsP = respP?.data || [];
-                        if (itemsP.length === 0) break;
-                        processItems(itemsP, seenIds, newHeaders, rejectedResults);
-                    }
 
-                    success = true;
-                } catch (err) {
-                    if (isLensaAuthError(err)) {
-                        throw err;
-                    }
-                    actionLogger.warn(
-                        `[WO-NIK][Attempt ${attempt}/${retryLimit}] Gagal scrape NIK ${nik}: ${
-                            err instanceof Error ? err.message : String(err)
-                        }`
-                    );
-                    if (attempt < retryLimit) {
-                        await new Promise((resolve) => setTimeout(resolve, 1500));
+                        const resp1 = await fetchPageJSON(slotPage, url1, performLogin, safeGoto, {
+                            throwOnFailure: true,
+                        });
+                        const items1 = resp1?.data || [];
+                        const lastPage = resp1?.pagination?.last_page ?? 1;
+
+                        processItems(items1, seenIds, newHeaders, rejectedResults);
+
+                        // Ambil halaman berikutnya jika ada (cap 10 halaman per teknisi)
+                        // CATATAN: DILARANG break berdasarkan allBeforeCutoff di sini karena Lensa mengurutkan
+                        // tanggal_update secara abjad string ("DD/MM/YYYY"), bukan tanggal kronologis.
+                        // Baris baru (misal 08/11/2026) dapat berada di halaman 6 setelah baris lama (28/08/2026) di halaman 2.
+                        const maxPages = Math.min(lastPage, 10);
+                        for (let p = 2; p <= maxPages; p++) {
+                            if (signal?.aborted) break;
+                            const urlP = `${LENSA_URL}/teknisi/wo-data?page=${p}&perpage=${perpage}&search=${encodeURIComponent(
+                                nik
+                            )}&orderBy=tanggal_update&orderDirection=desc`;
+                            const respP = await fetchPageJSON(
+                                slotPage,
+                                urlP,
+                                performLogin,
+                                safeGoto,
+                                {
+                                    throwOnFailure: true,
+                                }
+                            );
+                            const itemsP = respP?.data || [];
+                            if (itemsP.length === 0) break;
+                            processItems(itemsP, seenIds, newHeaders, rejectedResults);
+                        }
+
+                        success = true;
+                    } catch (err) {
+                        if (isLensaAuthError(err)) {
+                            throw err;
+                        }
+                        const msg = err instanceof Error ? err.message : String(err);
+                        if (/has been closed|Target closed/i.test(msg)) {
+                            throw err;
+                        }
+                        actionLogger.warn(
+                            `[WO-NIK][Attempt ${attempt}/${retryLimit}] Gagal scrape NIK ${nik}: ${msg}`
+                        );
+                        if (attempt < retryLimit && !signal?.aborted) {
+                            await new Promise((resolve) => setTimeout(resolve, 1500));
+                        }
                     }
                 }
-            }
 
-            if (!success) {
-                actionLogger.error(`[WO-NIK] Semua ${retryLimit} percobaan gagal untuk NIK ${nik}`);
-            }
+                if (!success && !signal?.aborted) {
+                    failedNiks.push(nik);
+                    actionLogger.error(
+                        `[WO-NIK] Semua ${retryLimit} percobaan gagal untuk NIK ${nik}`
+                    );
+                }
+            },
+            { signal }
+        );
+
+        if (signal?.aborted) {
+            throw new Error('Sweep NIK WO Lensa dibatalkan karena melewati batas waktu.');
+        }
+
+        if (
+            failedNiks.length > 0 &&
+            (failedNiks.length === cleanNiks.length ||
+                (failedNiks.length >= 5 && failedNiks.length * 4 >= cleanNiks.length))
+        ) {
+            throw new Error(
+                `Sweep NIK WO Lensa tidak lengkap (${failedNiks.length}/${cleanNiks.length} NIK gagal: ${failedNiks.slice(0, 5).join(', ')})`
+            );
         }
 
         return newHeaders;

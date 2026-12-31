@@ -30,8 +30,11 @@ import {
     SCMT_NTE_SYNC_LOCK_TTL_SECONDS,
 } from '@/lib/services/scmt-sync/scmt-sync-service';
 import {
+    createBrowserSlotTracker,
+    createCronHeartbeat,
     detectAndRecoverStalledBrowser,
     isBrowserDependentJob,
+    JOB_LOCK_KEY_BY_TYPE,
     JOB_TIMEOUT_MS_BY_TYPE,
     runWorkerJobWithTimeout,
 } from '@/lib/workers/scraper-job-runner';
@@ -80,8 +83,13 @@ void Promise.all([
     .catch(() => {});
 
 let isRunning = true;
-let isJobActive = false;
-let activeJobStartedAt: number | null = null;
+const browserSlots = createBrowserSlotTracker();
+let activeNonBrowserJobCount = 0;
+
+const isBrowserJobActive = () => browserSlots.isActive();
+const isAnyJobActive = () => browserSlots.isActive() || activeNonBrowserJobCount > 0;
+const NIGHTLY_WO_JOB_TIMEOUT_MS = 45 * 60 * 1000;
+const CRON_HEARTBEAT_INTERVAL_MS = 10 * 60 * 1000;
 
 // Dedicated Redis connection for blocking queue pops
 const queueRedis = redis.duplicate();
@@ -140,17 +148,18 @@ const schedules = [
 ];
 
 const runScrapers = async (perpage: number) => {
-    if (isJobActive) {
+    const combinedBudgetMs =
+        JOB_TIMEOUT_MS_BY_TYPE['scrape:out-lensa'] + JOB_TIMEOUT_MS_BY_TYPE['scrape:wo-lensa'];
+    const slotId = browserSlots.claim(`cron:out_wo_lensa(perpage=${perpage})`, combinedBudgetMs);
+    if (!slotId) {
         actionLogger.warn(
             `[CRON] Jadwal Lensa (perpage=${perpage}) dilewati karena worker sedang memproses job aktif.`
         );
         return;
     }
 
-    isJobActive = true;
-    activeJobStartedAt = Date.now();
-    await setCronRunning('out_lensa', `Out & WO Lensa (perpage=${perpage})`);
     try {
+        await setCronRunning('out_lensa', `Out & WO Lensa (perpage=${perpage})`);
         const outLock = await acquireLock('lock:out_lensa_scrape', 1800);
         if (outLock) {
             try {
@@ -192,8 +201,7 @@ const runScrapers = async (perpage: number) => {
     } finally {
         await clearCronRunning();
         await closeBrowser().catch(() => {});
-        isJobActive = false;
-        activeJobStartedAt = null;
+        browserSlots.release(slotId);
     }
 };
 
@@ -216,23 +224,34 @@ const otherStockSchedules = [
 ];
 
 const runBulkStockScraper = async (label: string, action: 'system' | 'manual' = 'system') => {
-    const LOCK_KEY = 'lock:bulk_stock_scrape';
-    const LOCK_TTL = 1800; // 30 minutes
-
-    const lock = await acquireLock(LOCK_KEY, LOCK_TTL);
-    if (!lock) {
+    const slotId = browserSlots.claim(
+        `bulk_stock(${label})`,
+        JOB_TIMEOUT_MS_BY_TYPE['scrape:bulk-stock']
+    );
+    if (!slotId) {
         actionLogger.warn(
-            `[CRON] Bulk stock scraping (${label}) skipped; another scraping job is running.`
+            `[CRON] Bulk stock scraping (${label}) skipped; another browser scraping job is running.`
         );
         return;
     }
 
-    isJobActive = true;
-    if (action === 'system') {
-        await setCronRunning('bulk_stock', `Bulk Stock Teknisi (${label})`);
-    }
+    const LOCK_KEY = 'lock:bulk_stock_scrape';
+    const LOCK_TTL = 1800; // 30 minutes
+    let lock: Awaited<ReturnType<typeof acquireLock>> = null;
 
     try {
+        lock = await acquireLock(LOCK_KEY, LOCK_TTL);
+        if (!lock) {
+            actionLogger.warn(
+                `[CRON] Bulk stock scraping (${label}) skipped; another scraping job is running.`
+            );
+            return;
+        }
+
+        if (action === 'system') {
+            await setCronRunning('bulk_stock', `Bulk Stock Teknisi (${label})`);
+        }
+
         actionLogger.info(`[CRON] Starting bulk technician stock scraping (${label})...`);
         const result = await bulkScrapeStockTeknisi();
         const resume = `${result.success} sukses, ${result.failed} gagal dari ${result.total} teknisi (${label})`;
@@ -261,12 +280,14 @@ const runBulkStockScraper = async (label: string, action: 'system' | 'manual' = 
                 actionLogger.warn('[CRON] Gagal mencatat log scraper_cronjob_log:', err);
             });
     } finally {
-        if (action === 'system') {
-            await clearCronRunning();
+        if (lock) {
+            if (action === 'system') {
+                await clearCronRunning();
+            }
+            await lock.release();
+            await closeBrowser().catch(() => {});
         }
-        await lock.release();
-        await closeBrowser().catch(() => {});
-        isJobActive = false;
+        browserSlots.release(slotId);
     }
 };
 
@@ -334,40 +355,69 @@ const runWithRetry = async (
 };
 
 const runNightlyWOLensaNikScraper = async (action: 'system' | 'manual' = 'system') => {
-    const LOCK_KEY = 'lock:wo_lensa_nightly_scrape';
-    const LOCK_TTL = 3600; // 1 jam TTL
-
-    const lock = await acquireLock(LOCK_KEY, LOCK_TTL);
-    if (!lock) {
+    const slotId = browserSlots.claim('wo_lensa_nightly', NIGHTLY_WO_JOB_TIMEOUT_MS);
+    if (!slotId) {
         actionLogger.warn(
-            '[CRON] Nightly WO Lensa scraping skipped; another scraping job is running.'
+            '[CRON] Nightly WO Lensa scraping skipped; another browser scraping job is running.'
         );
         return;
     }
 
-    isJobActive = true;
-    if (action === 'system') {
-        await setCronRunning('wo_lensa_nightly', 'Nightly WO Lensa Deep Sweep');
-    }
+    const LOCK_KEY = 'lock:wo_lensa_nightly_scrape';
+    const LOCK_TTL = 3600; // 1 jam TTL
+    let lock: Awaited<ReturnType<typeof acquireLock>> = null;
+    let cronHeartbeat: ReturnType<typeof createCronHeartbeat> | null = null;
+    let timedOut = false;
+    const abortController = new AbortController();
 
     try {
+        lock = await acquireLock(LOCK_KEY, LOCK_TTL);
+        if (!lock) {
+            actionLogger.warn(
+                '[CRON] Nightly WO Lensa scraping skipped; another scraping job is running.'
+            );
+            return;
+        }
+
+        if (action === 'system') {
+            await setCronRunning('wo_lensa_nightly', 'Nightly WO Lensa Deep Sweep');
+            cronHeartbeat = createCronHeartbeat(
+                () => setCronRunning('wo_lensa_nightly', 'Nightly WO Lensa Deep Sweep'),
+                CRON_HEARTBEAT_INTERVAL_MS
+            );
+        }
+
         actionLogger.info(
             '[CRON] Starting WO Lensa deep sweep by technician NIK (22:30 / 02:00 WIB)...'
         );
-        const outcome = await executeNightlyWOLensaScrapingByNik(action);
+        const outcome = await withPromiseTimeout(
+            executeNightlyWOLensaScrapingByNik(action, { signal: abortController.signal }),
+            NIGHTLY_WO_JOB_TIMEOUT_MS,
+            'cron:wo_lensa_nightly'
+        );
         actionLogger.info(`[CRON] WO Lensa deep sweep completed: ${outcome.message}`);
     } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        timedOut = msg.startsWith('Timeout (');
+        if (timedOut) {
+            abortController.abort(new Error(msg));
+        }
         actionLogger.error(
             '[CRON] Error during WO Lensa deep sweep scraping:',
             error instanceof Error ? error : new Error(String(error))
         );
     } finally {
-        if (action === 'system') {
-            await clearCronRunning();
+        if (cronHeartbeat) {
+            await cronHeartbeat.stop();
         }
-        await lock.release();
-        await closeBrowser().catch(() => {});
-        isJobActive = false;
+        if (lock) {
+            if (action === 'system') {
+                await clearCronRunning();
+            }
+            await lock.release();
+            await closeBrowser(timedOut).catch(() => {});
+        }
+        browserSlots.release(slotId);
     }
 };
 
@@ -389,7 +439,7 @@ const scmtNteSchedules: Array<{
 ];
 
 const runScheduledScmtNteSync = async (label: string, mode: 'incremental' | 'full_enrich') => {
-    isJobActive = true;
+    activeNonBrowserJobCount++;
     try {
         const locked = await withLock(
             SCMT_NTE_SYNC_LOCK_KEY,
@@ -425,7 +475,7 @@ const runScheduledScmtNteSync = async (label: string, mode: 'incremental' | 'ful
             error instanceof Error ? error : new Error(String(error))
         );
     } finally {
-        isJobActive = false;
+        activeNonBrowserJobCount = Math.max(0, activeNonBrowserJobCount - 1);
     }
 };
 
@@ -510,34 +560,35 @@ void runWithWorkerRlsContext(() => runWithRetry('STARTUP'), 'scraper-startup');
 // ----------------------------------------------------
 const handleWorkerJob = async (job: WorkerJob) => {
     const requiresBrowser = isBrowserDependentJob(job.type);
+    const lockKey = JOB_LOCK_KEY_BY_TYPE[job.type];
+    let slotId: symbol | null = null;
 
-    // Check if any scheduled cronjob is currently active (only blocks browser-dependent Lensa jobs)
     if (requiresBrowser) {
-        const activeCron = await getCronRunningStatus();
-        if (activeCron) {
+        slotId = browserSlots.claim(`job:${job.type}(${job.id})`, JOB_TIMEOUT_MS_BY_TYPE[job.type]);
+        const activeCron = slotId ? await getCronRunningStatus() : null;
+        if (!slotId || activeCron) {
+            browserSlots.release(slotId);
+            const reason = activeCron?.label ?? 'job Lensa in-process lain';
             actionLogger.warn(
-                `[MTMS-WORKER] Job ${job.id} ditolak karena cronjob sedang berjalan: ${activeCron.label}`
+                `[MTMS-WORKER] Job ${job.id} ditolak karena proses aktif sedang berjalan: ${reason}`
             );
             await redis.set(
                 `job:${job.id}`,
                 JSON.stringify({
                     status: 'error',
-                    error: `Scraping manual dibatalkan karena cronjob (${activeCron.label}) sedang berjalan. Silakan coba lagi setelah cronjob selesai.`,
+                    error: `Scraping manual dibatalkan karena cronjob (${reason}) sedang berjalan. Silakan coba lagi setelah proses selesai.`,
                 }),
                 'EX',
                 3600
             );
-            if (job.type === 'scrape:out-lensa') {
-                await releaseOwnedLock('lock:out_lensa_scrape', job.id).catch(() => {});
-            } else if (job.type === 'scrape:wo-lensa') {
-                await releaseOwnedLock('lock:wo_lensa_scrape', job.id).catch(() => {});
+            if (lockKey) {
+                await releaseOwnedLock(lockKey, job.id).catch(() => {});
             }
             return;
         }
+    } else {
+        activeNonBrowserJobCount++;
     }
-
-    isJobActive = true;
-    activeJobStartedAt = Date.now();
     actionLogger.info(`[MTMS-WORKER] Executing job: ${job.id} (${job.type})`);
 
     try {
@@ -769,8 +820,11 @@ const handleWorkerJob = async (job: WorkerJob) => {
             },
         });
     } finally {
-        isJobActive = false;
-        activeJobStartedAt = null;
+        if (requiresBrowser) {
+            browserSlots.release(slotId);
+        } else {
+            activeNonBrowserJobCount = Math.max(0, activeNonBrowserJobCount - 1);
+        }
     }
 };
 
@@ -818,17 +872,23 @@ const runWatchdog = async () => {
         const health = getLensaBrowserHealth();
         const activeOps = getActiveOperationsCount();
 
+        const { startedAt, maxDurationMs } = browserSlots.getTiming();
         const watchdogState = await detectAndRecoverStalledBrowser({
-            isJobActive,
-            activeJobStartedAt,
+            isJobActive: isBrowserJobActive(),
+            activeJobStartedAt: startedAt,
             activeCronLabel: activeCron?.label ?? null,
             health,
             closeBrowser,
+            maxJobMs:
+                maxDurationMs ??
+                (activeCron?.label?.includes('Nightly WO Lensa Deep Sweep')
+                    ? NIGHTLY_WO_JOB_TIMEOUT_MS
+                    : undefined),
         });
 
         if (watchdogState === 'healthy_active') {
             actionLogger.info(
-                `[WATCHDOG] Sistem sedang aktif (job=${isJobActive}, cron=${activeCron?.label || 'none'}, ops=${activeOps}). Watchdog lewati.`
+                `[WATCHDOG] Sistem sedang aktif (job=${isBrowserJobActive()}, cron=${activeCron?.label || 'none'}, ops=${activeOps}). Watchdog lewati.`
             );
             return;
         }
@@ -883,7 +943,7 @@ const gracefulShutdown = async (signal: string) => {
     try {
         // Wait up to 25 seconds if a job is currently active
         const startWait = Date.now();
-        while (isJobActive && Date.now() - startWait < 25000) {
+        while (isAnyJobActive() && Date.now() - startWait < 25000) {
             actionLogger.info('[MTMS-WORKER] Waiting for active job to complete...');
             await new Promise((resolve) => setTimeout(resolve, 1000));
         }
