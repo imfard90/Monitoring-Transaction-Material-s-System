@@ -15,10 +15,10 @@ interface StockOpnameClientProps {
         role: string;
         warehouseIds?: number[];
     };
-    masterWarehouses?: Array<{ id: number; name: string }>;
+    initialLogs?: StockOpnameLog[];
 }
 
-export function StockOpnameClient({ user, masterWarehouses }: StockOpnameClientProps) {
+export function StockOpnameClient({ user, initialLogs }: StockOpnameClientProps) {
     const [showResultDialog, setShowResultDialog] = useState(false);
     const [warehouseId, setWarehouseId] = useState<number>(0);
     const [warehouseName, setWarehouseName] = useState<string>('');
@@ -127,7 +127,11 @@ export function StockOpnameClient({ user, masterWarehouses }: StockOpnameClientP
             <StockOpnameUploadZone onFileSelected={handlePdfSelected} disabled={isMatching} />
 
             {/* Riwayat Log Table */}
-            <StockOpnameLogTable onViewDetail={handleViewDetail} refreshTrigger={refreshTrigger} />
+            <StockOpnameLogTable
+                onViewDetail={handleViewDetail}
+                refreshTrigger={refreshTrigger}
+                initialLogs={initialLogs}
+            />
 
             {/* Dialog Hasil Parsing & Rekonsiliasi */}
             <StockOpnameResultDialog

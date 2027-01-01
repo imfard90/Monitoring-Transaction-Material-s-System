@@ -2,8 +2,8 @@ import type { Metadata } from 'next';
 import BreadcrumbComp from '@/app/(DashboardLayout)/layout/shared/breadcrumb/BreadcrumbComp';
 import { AccessDeniedState } from '@/components/auth/AccessDeniedState';
 import { getPageSessionUser } from '@/lib/auth-server';
-import { db } from '@/lib/db/db';
 import { hasPermission } from '@/lib/policies';
+import { getStockOpnameLogs } from './_actions/stock-opname-actions';
 import { StockOpnameClient } from './_components/StockOpnameClient';
 
 export const dynamic = 'force-dynamic';
@@ -23,12 +23,7 @@ export default async function StockOpnamePage() {
         );
     }
 
-    const masterWarehouses = await db
-        .selectFrom('inventory.mas_wh')
-        .select(['id', 'name'])
-        .orderBy('name', 'asc')
-        .execute()
-        .catch(() => []);
+    const logsRes = await getStockOpnameLogs();
 
     return (
         <div className="flex flex-col gap-4">
@@ -42,7 +37,7 @@ export default async function StockOpnamePage() {
                     role: user.role ?? 'staff',
                     warehouseIds: user.warehouseIds,
                 }}
-                masterWarehouses={masterWarehouses}
+                initialLogs={logsRes.success ? logsRes.data : undefined}
             />
         </div>
     );

@@ -48,19 +48,18 @@ export async function getStockBalances() {
                 'sb.qty_stock',
                 sql<number | null>`sp.average_demand_weekly`.as('average_demand_weekly'),
                 'sp.updated_at as policy_updated_at',
+                sql<boolean>`EXISTS (
+                    SELECT 1
+                    FROM inventory.stock_movement sm
+                    WHERE sm.warehouse_id = sb.warehouse_id
+                      AND sm.designator_id = sb.designator_id
+                      AND sm.movement_type IN (
+                          'material_used'::inventory.enum_stock_movement,
+                          'sap_out'::inventory.enum_stock_movement,
+                          'transfer_out'::inventory.enum_stock_movement
+                      )
+                )`.as('has_out_material_history'),
             ])
-            .select((eb) =>
-                sql<boolean>`CASE WHEN ${eb.exists(
-                    eb
-                        .selectFrom('inventory.stock_movement as sm')
-                        .select('sm.id')
-                        .whereRef('sm.warehouse_id', '=', 'sb.warehouse_id')
-                        .whereRef('sm.designator_id', '=', 'sb.designator_id')
-                        .where(
-                            sql<boolean>`${sql.ref('sm.movement_type')}::text = ANY(${['material_used', 'sap_out', 'transfer_out']}::text[])`
-                        )
-                )} THEN TRUE ELSE FALSE END`.as('has_out_material_history')
-            )
             .orderBy('w.name', 'asc')
             .orderBy('m.code', 'asc')
             .execute();

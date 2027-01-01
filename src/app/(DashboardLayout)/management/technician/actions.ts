@@ -74,6 +74,22 @@ export async function getWarehouses() {
     }
 }
 
+async function invalidateTechnicianCaches() {
+    invalidateMasterData('hr:');
+    try {
+        await redis.del(
+            'dashboard:warehouse_leaderboard_global',
+            'dashboard:intech_lensa_perf:warehouse',
+            'dashboard:intech_lensa_perf:service_area'
+        );
+    } catch (cacheError: unknown) {
+        actionLogger.warn(
+            'Failed to invalidate dashboard caches after technician update',
+            cacheError instanceof Error ? cacheError : new Error(String(cacheError))
+        );
+    }
+}
+
 export async function toggleTechnicianStatus(id: string | number, isActive: boolean) {
     try {
         await requireTechnicianManagementAccess();
@@ -84,8 +100,9 @@ export async function toggleTechnicianStatus(id: string | number, isActive: bool
             .where('id', '=', String(id))
             .execute();
 
-        invalidateMasterData('hr:');
+        await invalidateTechnicianCaches();
         revalidatePath('/management/technician');
+        revalidatePath('/');
         return { success: true };
     } catch (error: unknown) {
         actionLogger.error(
@@ -158,8 +175,9 @@ export async function upsertTechnician(data: {
                 .execute();
         }
 
-        invalidateMasterData('hr:');
+        await invalidateTechnicianCaches();
         revalidatePath('/management/technician');
+        revalidatePath('/');
         return { success: true };
     } catch (error: unknown) {
         actionLogger.error(
@@ -250,16 +268,10 @@ export async function updateTechnicianExclude(data: {
             .where('id', '=', String(id))
             .execute();
 
-        invalidateMasterData('hr:');
+        await invalidateTechnicianCaches();
         revalidatePath('/management/technician');
         revalidatePath('/reference/stock-comparison');
         revalidatePath('/');
-
-        try {
-            await redis.del('dashboard:warehouse_leaderboard_global');
-        } catch {
-            // Ignore Redis invalidation errors
-        }
 
         return {
             success: true,

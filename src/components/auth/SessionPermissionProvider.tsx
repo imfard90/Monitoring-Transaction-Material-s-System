@@ -11,6 +11,9 @@ import {
 
 export interface SessionPermissionState {
     nik: string;
+    name?: string | null;
+    email?: string | null;
+    image?: string | null;
     isSuperUser: boolean;
     roleKey: RoleKey | null;
     hierarchyLevel: number;
@@ -21,6 +24,9 @@ export interface SessionPermissionState {
 
 const DEFAULT_STATE: SessionPermissionState = {
     nik: '',
+    name: null,
+    email: null,
+    image: null,
     isSuperUser: false,
     roleKey: null,
     hierarchyLevel: 99,

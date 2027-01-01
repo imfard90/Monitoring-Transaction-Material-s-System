@@ -258,37 +258,45 @@ export async function getInOutTagsPaginated(options: GetInOutTagsPaginatedOption
             )
         `;
 
-        const staffWhere =
+        const staffInoutWhere =
             scope.kind === 'scoped'
-                ? sql`WHERE (wh_from_id = ANY(${scope.ids}) OR wh_to_id = ANY(${scope.ids}))`
+                ? sql`WHERE (h.from_wh_id = ANY(${scope.ids}::int[]) OR h.to_wh_id = ANY(${scope.ids}::int[]))`
                 : sql``;
+        const staffReturnWhere =
+            scope.kind === 'scoped' ? sql`WHERE r.warehouse_id = ANY(${scope.ids}::int[])` : sql``;
 
+        // Direct status counts without the 8 presentation JOINs used by dataQuery.
         const countsQuery = sql<{
             requested: string;
             in_transit: string;
             closed: string;
             cancel: string;
         }>`
-            ${baseCte}
-            SELECT 
+            SELECT
                 count(*) filter (where end_status = 'requested') as requested,
                 count(*) filter (where end_status = 'in_transit') as in_transit,
                 count(*) filter (where end_status = 'closed') as closed,
                 count(*) filter (where end_status = 'cancel') as cancel
-            FROM combined
-            ${staffWhere}
+            FROM (
+                SELECT h.end_status::text as end_status
+                FROM inventory.inout_tag_header h
+                ${staffInoutWhere}
+                UNION ALL
+                SELECT CASE
+                    WHEN r.end_status IN ('pending', 'wait_approve') THEN 'requested'
+                    WHEN r.end_status = 'accepted' THEN 'closed'
+                    ELSE r.end_status
+                END::text as end_status
+                FROM inventory.return_material_header r
+                ${staffReturnWhere}
+            ) status_combined
         `;
-        const countsRes = await countsQuery.execute(db);
-        const counts = {
-            requested: Number(countsRes.rows[0]?.requested ?? 0),
-            in_transit: Number(countsRes.rows[0]?.in_transit ?? 0),
-            closed: Number(countsRes.rows[0]?.closed ?? 0),
-            cancel: Number(countsRes.rows[0]?.cancel ?? 0),
-        };
 
         const conditions: ReturnType<typeof sql>[] = [];
         if (scope.kind === 'scoped') {
-            conditions.push(sql`(wh_from_id = ANY(${scope.ids}) OR wh_to_id = ANY(${scope.ids}))`);
+            conditions.push(
+                sql`(wh_from_id = ANY(${scope.ids}::int[]) OR wh_to_id = ANY(${scope.ids}::int[]))`
+            );
         }
 
         if (options.status && options.status !== 'all') {
@@ -356,7 +364,16 @@ export async function getInOutTagsPaginated(options: GetInOutTagsPaginatedOption
             ORDER BY request_time DESC
             LIMIT ${pageSize} OFFSET ${offset}
         `;
-        const dataRes = await dataQuery.execute(db);
+        const [countsRes, dataRes] = await Promise.all([
+            countsQuery.execute(db),
+            dataQuery.execute(db),
+        ]);
+        const counts = {
+            requested: Number(countsRes.rows[0]?.requested ?? 0),
+            in_transit: Number(countsRes.rows[0]?.in_transit ?? 0),
+            closed: Number(countsRes.rows[0]?.closed ?? 0),
+            cancel: Number(countsRes.rows[0]?.cancel ?? 0),
+        };
 
         let total = 0;
         if (dataRes.rows.length > 0) {

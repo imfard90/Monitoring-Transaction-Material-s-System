@@ -3,7 +3,9 @@ import BreadcrumbComp from '@/app/(DashboardLayout)/layout/shared/breadcrumb/Bre
 import { StaggerContainer } from '@/components/ui/motion/stagger-container';
 import { StaggerItem } from '@/components/ui/motion/stagger-item';
 import { getPageSessionUser } from '@/lib/auth-server';
+import { canSyncStock } from '@/lib/policies';
 import StockBalanceOverview from '../../components/dashboard/StockBalanceOverview';
+import { getStockBalances } from '../_actions/dashboard-actions';
 
 export const dynamic = 'force-dynamic';
 
@@ -23,7 +25,8 @@ const BCrumb = [
 ];
 
 export default async function StockInventoryPage() {
-    await getPageSessionUser();
+    const user = await getPageSessionUser();
+    const balancesRes = await getStockBalances();
 
     return (
         <StaggerContainer className="flex flex-col flex-1 w-full min-w-0 max-w-full h-full min-h-0">
@@ -31,7 +34,10 @@ export default async function StockInventoryPage() {
                 <BreadcrumbComp title="Saldo Stok" items={BCrumb} />
             </StaggerItem>
             <StaggerItem className="flex flex-col flex-1 min-h-0 w-full min-w-0 max-w-full">
-                <StockBalanceOverview />
+                <StockBalanceOverview
+                    initialData={balancesRes.success ? balancesRes.data : undefined}
+                    initialCanSync={canSyncStock(user)}
+                />
             </StaggerItem>
         </StaggerContainer>
     );

@@ -5,7 +5,6 @@ import { AnimatePresence, motion } from 'framer-motion';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useState } from 'react';
-import SimpleBar from 'simplebar-react';
 import { useAuthPermissions } from '@/components/auth/SessionPermissionProvider';
 import { cn } from '@/lib/utils';
 import FullLogo from '../shared/logo/FullLogo';
@@ -251,7 +250,7 @@ const SidebarLayout = ({
 
                 {/* Sidebar Navigation Items */}
                 <div className="flex-1 min-h-0 overflow-hidden">
-                    <SimpleBar className="h-full">
+                    <div className="h-full overflow-y-auto [scrollbar-width:thin]">
                         <nav aria-label="Menu navigasi" className="px-3.5 py-3">
                             {filteredSidebarContent.map((section, index) => (
                                 <SidebarSection
@@ -262,7 +261,7 @@ const SidebarLayout = ({
                                 />
                             ))}
                         </nav>
-                    </SimpleBar>
+                    </div>
                 </div>
 
                 {/* Widgets (Juara Gudang & Announcement) - Pinned at the bottom */}

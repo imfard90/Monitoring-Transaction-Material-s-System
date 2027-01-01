@@ -2,8 +2,10 @@
 
 import { sql } from 'kysely';
 import { getSessionUser } from '@/lib/auth-server';
+import { getOrSetLru, masterDataLru } from '@/lib/cache/lru-cache';
 import { db } from '@/lib/db/db';
 import { actionLogger } from '@/lib/logger';
+import { resolveWarehouseScope, warehouseScopeCacheKey } from '@/lib/policies';
 import { parsePaginationParams } from '@/lib/utils/pagination';
 
 export interface GetStockMovementsOptions {
@@ -209,39 +211,54 @@ export async function getStockMovementsPaginated(options: GetStockMovementsOptio
 
 export async function getStockMovementFilterOptions() {
     try {
-        const { isStaff, warehouseIds } = await getSessionUser();
+        const user = await getSessionUser();
+        const scope = resolveWarehouseScope(user);
 
-        if (isStaff && warehouseIds.length === 0) {
+        if (scope.kind === 'none') {
             return { warehouses: [], materials: [], types: [] };
         }
-        let whQuery = db
-            .selectFrom('inventory.stock_movement as sm')
-            .innerJoin('inventory.mas_wh as w', 'w.id', 'sm.warehouse_id')
-            .select('w.name')
-            .distinct()
-            .orderBy('w.name', 'asc');
-        if (isStaff) {
-            whQuery = whQuery.where(
-                sql<boolean>`${sql.ref('sm.warehouse_id')} = ANY(${warehouseIds as number[]}::int[])`
-            );
-        }
-        const [whs, mats, types] = await Promise.all([
-            whQuery.execute(),
-            db.selectFrom('inventory.materials').select('code').orderBy('code', 'asc').execute(),
-            db
-                .selectFrom('inventory.stock_movement')
-                .select('movement_type')
-                .distinct()
-                .orderBy('movement_type', 'asc')
-                .execute(),
-        ]);
-        const warehouses = Array.from(new Set(whs.map((w) => w.name).filter(Boolean))) as string[];
+        const cacheKey = `filter:stock_movement:${warehouseScopeCacheKey(scope)}`;
+        return await getOrSetLru(
+            masterDataLru,
+            cacheKey,
+            async () => {
+                let whQuery = db
+                    .selectFrom('inventory.stock_movement as sm')
+                    .innerJoin('inventory.mas_wh as w', 'w.id', 'sm.warehouse_id')
+                    .select('w.name')
+                    .distinct()
+                    .orderBy('w.name', 'asc');
+                if (scope.kind === 'scoped') {
+                    whQuery = whQuery.where(
+                        sql<boolean>`${sql.ref('sm.warehouse_id')} = ANY(${scope.ids}::int[])`
+                    );
+                }
+                const [whs, mats, types] = await Promise.all([
+                    whQuery.execute(),
+                    db
+                        .selectFrom('inventory.materials')
+                        .select('code')
+                        .orderBy('code', 'asc')
+                        .execute(),
+                    db
+                        .selectFrom('inventory.stock_movement')
+                        .select('movement_type')
+                        .distinct()
+                        .orderBy('movement_type', 'asc')
+                        .execute(),
+                ]);
+                const warehouses = Array.from(
+                    new Set(whs.map((w) => w.name).filter(Boolean))
+                ) as string[];
 
-        return {
-            warehouses,
-            materials: mats.map((m) => m.code).filter(Boolean) as string[],
-            types: types.map((t) => t.movement_type).filter(Boolean) as string[],
-        };
+                return {
+                    warehouses,
+                    materials: mats.map((m) => m.code).filter(Boolean) as string[],
+                    types: types.map((t) => t.movement_type).filter(Boolean) as string[],
+                };
+            },
+            120 * 1000
+        );
     } catch (error) {
         actionLogger.error(
             'Error fetching stock movement filter options:',

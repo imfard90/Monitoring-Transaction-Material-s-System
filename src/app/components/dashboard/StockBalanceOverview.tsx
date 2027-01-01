@@ -49,7 +49,15 @@ interface StockBalanceData {
 
 const columnHelper = createColumnHelper<StockBalanceData>();
 
-export default function StockBalanceOverview() {
+export interface StockBalanceOverviewProps {
+    initialData?: StockBalanceData[];
+    initialCanSync?: boolean;
+}
+
+export default function StockBalanceOverview({
+    initialData,
+    initialCanSync,
+}: StockBalanceOverviewProps = {}) {
     const [searchQuery, setSearchQuery] = useState('');
     const [whFilter, setWhFilter] = useState<string>('all');
     const [openCombo, setOpenCombo] = useState(false);
@@ -69,10 +77,11 @@ export default function StockBalanceOverview() {
         code: string;
         name: string;
     } | null>(null);
-    const [canTriggerSync, setCanTriggerSync] = useState(false);
+    const [canTriggerSync, setCanTriggerSync] = useState(initialCanSync ?? false);
     const queryClient = useQueryClient();
 
     React.useEffect(() => {
+        if (initialCanSync !== undefined) return;
         let isMounted = true;
         getSidebarUserAccess()
             .then((access) => {
@@ -84,7 +93,7 @@ export default function StockBalanceOverview() {
         return () => {
             isMounted = false;
         };
-    }, []);
+    }, [initialCanSync]);
 
     const syncMutation = useMutation({
         mutationFn: () => triggerOtherStockSync(),
@@ -113,6 +122,7 @@ export default function StockBalanceOverview() {
             if (!res.success) throw new Error('Failed to fetch stock balances');
             return res.data;
         },
+        initialData,
         staleTime: 1000 * 60, // 1 minute
     });
 
@@ -192,7 +202,7 @@ export default function StockBalanceOverview() {
                 return (
                     <div className="text-right font-medium">
                         <span className={qty <= 0 ? 'text-error' : 'text-foreground'}>
-                            {qty.toLocaleString()}
+                            {qty.toLocaleString('id-ID')}
                         </span>
                     </div>
                 );
@@ -234,7 +244,7 @@ export default function StockBalanceOverview() {
                                     </div>
                                     <div className="text-xs text-muted-foreground">
                                         Rata-rata{' '}
-                                        {averageWeekly.toLocaleString(undefined, {
+                                        {averageWeekly.toLocaleString('id-ID', {
                                             maximumFractionDigits: 2,
                                         })}{' '}
                                         / minggu

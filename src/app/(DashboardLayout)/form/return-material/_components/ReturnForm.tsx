@@ -60,7 +60,11 @@ const returnFormSchema = z.object({
 
 type ReturnFormValues = z.infer<typeof returnFormSchema>;
 
-export default function ReturnForm() {
+export default function ReturnForm({
+    initialSapOuts,
+}: {
+    initialSapOuts?: ReturnSapOutOption[];
+} = {}) {
     const router = useRouter();
     const queryClient = useQueryClient();
     const [loading, setLoading] = useState(false);
@@ -100,6 +104,8 @@ export default function ReturnForm() {
             const res = await getAvailableSapOuts();
             return res.success ? (res.data as ReturnSapOutOption[]) : [];
         },
+        initialData: initialSapOuts,
+        staleTime: 60 * 1000,
     });
 
     // Query available returnable items for the selected SAP Out

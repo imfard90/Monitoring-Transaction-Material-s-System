@@ -86,7 +86,65 @@ export async function getIntechAgingData(wh_id: string = 'all') {
             );
         }
 
-        const agingRes = await agingQuery.executeTakeFirst();
+        // 2. Top materials query
+        let topMatQuery = db
+            .selectFrom('inventory.sap_out_header as soh')
+            .innerJoin('inventory.sap_out_items as soi', 'soi.header_id', 'soh.id')
+            .innerJoin('inventory.materials as m', 'm.id', 'soi.designator_id')
+            .select([
+                'm.code',
+                'm.description',
+                'm.unit',
+                sql<number>`SUM(soi.qty_req - COALESCE(soi.qty_used, 0))::numeric`.as('qty_intech'),
+                sql<number>`COUNT(DISTINCT soh.id)::int`.as('tx_count'),
+            ])
+            .where('soh.end_status', '=', 'intech')
+            .where(sql`soi.qty_req - COALESCE(soi.qty_used, 0)`, '>', 0);
+
+        if (wh_id !== 'all') {
+            topMatQuery = topMatQuery.where('soh.warehouse_id', '=', Number(wh_id));
+        } else if (scope.kind === 'scoped') {
+            topMatQuery = topMatQuery.where(
+                sql<boolean>`${sql.ref('soh.warehouse_id')} = ANY(${scope.ids}::int[])`
+            );
+        }
+
+        // 3. Top technicians query
+        let topTekQuery = db
+            .selectFrom('inventory.sap_out_header as soh')
+            .innerJoin('inventory.sap_out_items as soi', 'soi.header_id', 'soh.id')
+            .leftJoin('hr.technicians as t', 't.nik', 'soh.nik_teknisi')
+            .select([
+                'soh.nik_teknisi as nik',
+                sql<string>`COALESCE(t.name, soh.nik_teknisi)`.as('name'),
+                sql<number>`SUM(soi.qty_req - COALESCE(soi.qty_used, 0))::numeric`.as('qty_intech'),
+                sql<number>`COUNT(DISTINCT soh.id)::int`.as('tx_count'),
+            ])
+            .where('soh.end_status', '=', 'intech')
+            .where(sql`soi.qty_req - COALESCE(soi.qty_used, 0)`, '>', 0);
+
+        if (wh_id !== 'all') {
+            topTekQuery = topTekQuery.where('soh.warehouse_id', '=', Number(wh_id));
+        } else if (scope.kind === 'scoped') {
+            topTekQuery = topTekQuery.where(
+                sql<boolean>`${sql.ref('soh.warehouse_id')} = ANY(${scope.ids}::int[])`
+            );
+        }
+
+        const [agingRes, topMatRows, topTekRows] = await Promise.all([
+            agingQuery.executeTakeFirst(),
+            topMatQuery
+                .groupBy(['m.code', 'm.description', 'm.unit'])
+                .orderBy(sql`SUM(soi.qty_req - COALESCE(soi.qty_used, 0))`, 'desc')
+                .limit(5)
+                .execute(),
+            topTekQuery
+                .groupBy(['soh.nik_teknisi', 't.name'])
+                .orderBy(sql`SUM(soi.qty_req - COALESCE(soi.qty_used, 0))`, 'desc')
+                .limit(5)
+                .execute(),
+        ]);
+
         const totalRecords = Number(agingRes?.total_records || 0);
         const totalQty = Number(agingRes?.total_qty || 0);
         const under7Count = Number(agingRes?.under_7d_count || 0);
@@ -129,35 +187,6 @@ export async function getIntechAgingData(wh_id: string = 'all') {
             },
         ];
 
-        // 2. Top materials query
-        let topMatQuery = db
-            .selectFrom('inventory.sap_out_header as soh')
-            .innerJoin('inventory.sap_out_items as soi', 'soi.header_id', 'soh.id')
-            .innerJoin('inventory.materials as m', 'm.id', 'soi.designator_id')
-            .select([
-                'm.code',
-                'm.description',
-                'm.unit',
-                sql<number>`SUM(soi.qty_req - COALESCE(soi.qty_used, 0))::numeric`.as('qty_intech'),
-                sql<number>`COUNT(DISTINCT soh.id)::int`.as('tx_count'),
-            ])
-            .where('soh.end_status', '=', 'intech')
-            .where(sql`soi.qty_req - COALESCE(soi.qty_used, 0)`, '>', 0);
-
-        if (wh_id !== 'all') {
-            topMatQuery = topMatQuery.where('soh.warehouse_id', '=', Number(wh_id));
-        } else if (scope.kind === 'scoped') {
-            topMatQuery = topMatQuery.where(
-                sql<boolean>`${sql.ref('soh.warehouse_id')} = ANY(${scope.ids}::int[])`
-            );
-        }
-
-        const topMatRows = await topMatQuery
-            .groupBy(['m.code', 'm.description', 'm.unit'])
-            .orderBy(sql`SUM(soi.qty_req - COALESCE(soi.qty_used, 0))`, 'desc')
-            .limit(5)
-            .execute();
-
         const topMaterials: IntechTopMaterial[] = topMatRows.map((row) => ({
             code: row.code || '-',
             description: row.description || row.code || '-',
@@ -165,34 +194,6 @@ export async function getIntechAgingData(wh_id: string = 'all') {
             qty_intech: Number(row.qty_intech || 0),
             tx_count: Number(row.tx_count || 0),
         }));
-
-        // 3. Top technicians query
-        let topTekQuery = db
-            .selectFrom('inventory.sap_out_header as soh')
-            .innerJoin('inventory.sap_out_items as soi', 'soi.header_id', 'soh.id')
-            .leftJoin('hr.technicians as t', 't.nik', 'soh.nik_teknisi')
-            .select([
-                'soh.nik_teknisi as nik',
-                sql<string>`COALESCE(t.name, soh.nik_teknisi)`.as('name'),
-                sql<number>`SUM(soi.qty_req - COALESCE(soi.qty_used, 0))::numeric`.as('qty_intech'),
-                sql<number>`COUNT(DISTINCT soh.id)::int`.as('tx_count'),
-            ])
-            .where('soh.end_status', '=', 'intech')
-            .where(sql`soi.qty_req - COALESCE(soi.qty_used, 0)`, '>', 0);
-
-        if (wh_id !== 'all') {
-            topTekQuery = topTekQuery.where('soh.warehouse_id', '=', Number(wh_id));
-        } else if (scope.kind === 'scoped') {
-            topTekQuery = topTekQuery.where(
-                sql<boolean>`${sql.ref('soh.warehouse_id')} = ANY(${scope.ids}::int[])`
-            );
-        }
-
-        const topTekRows = await topTekQuery
-            .groupBy(['soh.nik_teknisi', 't.name'])
-            .orderBy(sql`SUM(soi.qty_req - COALESCE(soi.qty_used, 0))`, 'desc')
-            .limit(5)
-            .execute();
 
         const topTechnicians: IntechTopTechnician[] = topTekRows.map((row) => ({
             nik: row.nik,

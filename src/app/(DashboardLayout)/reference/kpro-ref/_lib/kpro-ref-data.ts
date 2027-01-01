@@ -1,3 +1,4 @@
+import { getOrSetLru, masterDataLru } from '@/lib/cache/lru-cache';
 import { pool } from '@/lib/db/db';
 import { kproRepository } from '@/lib/repositories/kpro.repository';
 
@@ -139,14 +140,20 @@ export async function fetchKproRefData(
         ORDER BY p.statusdate DESC NULLS LAST, p.id DESC;
     `;
 
-    const [datelRes, countRes, dataRes, syncInfo] = await Promise.all([
-        pool.query<{ datel_baru: string }>(datelSql),
+    const [datelOptions, countRes, dataRes, syncInfo] = await Promise.all([
+        getOrSetLru(
+            masterDataLru,
+            'kpro:datel_options',
+            async () => {
+                const res = await pool.query<{ datel_baru: string }>(datelSql);
+                return res.rows.map((r) => r.datel_baru);
+            },
+            300 * 1000
+        ),
         pool.query<{ total: string }>(countSql, queryParams),
         pool.query<Omit<KproRefItem, 'nte'>>(dataSql, [...queryParams, safePageSize, offset]),
         kproRepository.getLastSyncInfo({ includeTotal: false }).catch(() => null),
     ]);
-
-    const datelOptions = datelRes.rows.map((r) => r.datel_baru);
     const total = Number(countRes.rows[0]?.total || 0);
     const totalPages = Math.ceil(total / safePageSize);
 

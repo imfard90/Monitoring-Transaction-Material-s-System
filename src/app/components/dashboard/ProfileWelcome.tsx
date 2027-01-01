@@ -1,13 +1,49 @@
-import fs from 'node:fs';
+import { access } from 'node:fs/promises';
 import path from 'node:path';
 import { Icon } from '@iconify/react';
-import { headers } from 'next/headers';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import { auth } from '@/lib/auth';
 import { getPageSessionUser } from '@/lib/auth-server';
 import { getInitials } from '@/lib/avatar';
+import { masterDataLru } from '@/lib/cache/lru-cache';
+import { actionLogger } from '@/lib/logger';
 import { getAttendanceToday } from '@/lib/services/telkomakses-attendance.service';
 import { AttendanceToast } from './AttendanceToast';
+
+const SAFE_NIK_RE = /^[a-zA-Z0-9_-]+$/;
+const REMOTE_AVATAR_PREFIX = 'https://apps.telkomakses.co.id/wimata/photo/crop_';
+
+async function resolveLocalProfileImage(nik?: string | null): Promise<string | null> {
+    if (!nik || !SAFE_NIK_RE.test(nik)) return null;
+    const cacheKey = `avatar:local:${nik}`;
+    const cached = masterDataLru.get(cacheKey) as { src: string | null } | undefined;
+    if (cached !== undefined) return cached.src;
+
+    const publicDir = path.join(process.cwd(), 'public');
+    let hasUnexpectedFsError = false;
+    for (const ext of ['jpg', 'png'] as const) {
+        const candidate = path.join(publicDir, `images/profile/${nik}.${ext}`);
+        try {
+            await access(candidate);
+            const hit = { src: `/images/profile/${nik}.${ext}` };
+            masterDataLru.set(cacheKey, hit, { ttl: 10 * 60 * 1000 });
+            return hit.src;
+        } catch (err: unknown) {
+            const code = (err as NodeJS.ErrnoException | undefined)?.code;
+            if (code && code !== 'ENOENT') {
+                hasUnexpectedFsError = true;
+                actionLogger.warn(
+                    `Unexpected error checking local profile image for ${nik}`,
+                    err instanceof Error ? err : new Error(String(err))
+                );
+            }
+        }
+    }
+    const fallback = { src: `${REMOTE_AVATAR_PREFIX}${nik}.png` };
+    if (!hasUnexpectedFsError) {
+        masterDataLru.set(cacheKey, fallback, { ttl: 10 * 60 * 1000 });
+    }
+    return fallback.src;
+}
 
 function getTimeGreeting(date = new Date()): {
     text: string;
@@ -51,23 +87,13 @@ function getTimeGreeting(date = new Date()): {
 
 export default async function ProfileWelcome() {
     const sessionUser = await getPageSessionUser();
-    const session = await auth.api.getSession({ headers: await headers() });
-    const attendance = await getAttendanceToday(sessionUser.nik);
+    const [attendance, fallbackImage] = await Promise.all([
+        getAttendanceToday(sessionUser.nik),
+        sessionUser.image ? Promise.resolve(null) : resolveLocalProfileImage(sessionUser.nik),
+    ]);
 
-    const name = session?.user?.name ?? 'User';
-
-    const publicDir = path.join(process.cwd(), 'public');
-    const jpgProfile = path.join(publicDir, `images/profile/${sessionUser.nik}.jpg`);
-    const pngProfile = path.join(publicDir, `images/profile/${sessionUser.nik}.png`);
-    const image = session?.user?.image
-        ? session.user.image
-        : fs.existsSync(jpgProfile)
-          ? `/images/profile/${sessionUser.nik}.jpg`
-          : fs.existsSync(pngProfile)
-            ? `/images/profile/${sessionUser.nik}.png`
-            : sessionUser.nik
-              ? `https://apps.telkomakses.co.id/wimata/photo/crop_${sessionUser.nik}.png`
-              : null;
+    const name = sessionUser.name ?? 'User';
+    const image = sessionUser.image || fallbackImage;
 
     const role = sessionUser.role ?? 'User';
     const branch = sessionUser.branchName ?? '';

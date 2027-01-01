@@ -3,8 +3,10 @@
 import { sql } from 'kysely';
 import { z } from 'zod';
 import { getSessionUser } from '@/lib/auth-server';
+import { getOrSetLru, masterDataLru } from '@/lib/cache/lru-cache';
 import { db } from '@/lib/db/db';
 import { actionLogger } from '@/lib/logger';
+import { resolveWarehouseScope, warehouseScopeCacheKey } from '@/lib/policies';
 import type { OutMaterialRow } from '@/lib/types/inventory';
 import { parsePaginationParams } from '@/lib/utils/pagination';
 
@@ -229,25 +231,39 @@ export async function getOutMaterialsPaginated(options: GetOutMaterialsPaginated
 
 export async function getOutMaterialFilterOptions() {
     try {
-        const { isStaff, warehouseIds } = await getSessionUser();
-
-        let whQuery = db
-            .selectFrom('inventory.sap_out_header as h')
-            .innerJoin('inventory.mas_wh as wh', 'wh.id', 'h.warehouse_id')
-            .select('wh.name')
-            .distinct()
-            .orderBy('wh.name', 'asc');
-        if (isStaff) {
-            whQuery = whQuery.where(
-                sql<boolean>`${sql.ref('h.warehouse_id')} = ANY(${warehouseIds as number[]}::int[])`
-            );
+        const user = await getSessionUser();
+        const scope = resolveWarehouseScope(user);
+        if (scope.kind === 'none') {
+            return { warehouses: [] };
         }
-        const whs = await whQuery.execute();
-        const warehouses = Array.from(new Set(whs.map((w) => w.name).filter(Boolean))) as string[];
 
-        return {
-            warehouses,
-        };
+        const cacheKey = `filter:out_material:${warehouseScopeCacheKey(scope)}`;
+        return await getOrSetLru(
+            masterDataLru,
+            cacheKey,
+            async () => {
+                let whQuery = db
+                    .selectFrom('inventory.sap_out_header as h')
+                    .innerJoin('inventory.mas_wh as wh', 'wh.id', 'h.warehouse_id')
+                    .select('wh.name')
+                    .distinct()
+                    .orderBy('wh.name', 'asc');
+                if (scope.kind === 'scoped') {
+                    whQuery = whQuery.where(
+                        sql<boolean>`${sql.ref('h.warehouse_id')} = ANY(${scope.ids}::int[])`
+                    );
+                }
+                const whs = await whQuery.execute();
+                const warehouses = Array.from(
+                    new Set(whs.map((w) => w.name).filter(Boolean))
+                ) as string[];
+
+                return {
+                    warehouses,
+                };
+            },
+            120 * 1000
+        );
     } catch (error) {
         actionLogger.error(
             'Error fetching out material filter options:',

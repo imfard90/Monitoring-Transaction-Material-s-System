@@ -34,21 +34,31 @@ const SalesOverview: React.FC<{ isStaff: boolean; warehouses: WarehouseOption[] 
     const [viewMode, setViewMode] = useState<ViewMode>('stacked');
 
     const { daysCount, endDate, endDateKey } = useMemo(() => {
-        let count = 15;
-        let end = new Date();
-
         if (selectedMonth !== '15days') {
             const [m, y] = selectedMonth.split('-');
             const month = parseInt(m, 10);
             const year = parseInt(y, 10);
-            count = getDaysInMonth(year, month);
-            end = new Date(year, month + 1, 0);
+            const count = getDaysInMonth(year, month);
+            const mm = String(month + 1).padStart(2, '0');
+            const dd = String(count).padStart(2, '0');
+            const endKey = `${year}-${mm}-${dd}`;
+            const end = new Date(`${endKey}T23:59:59.999+07:00`);
+            return {
+                daysCount: count,
+                endDate: end,
+                endDateKey: endKey,
+            };
         }
 
+        const todayWib = new Intl.DateTimeFormat('en-CA', {
+            timeZone: 'Asia/Jakarta',
+        }).format(new Date());
+        const end = new Date(`${todayWib}T23:59:59.999+07:00`);
+
         return {
-            daysCount: count,
+            daysCount: 15,
             endDate: end,
-            endDateKey: end.toISOString().slice(0, 10),
+            endDateKey: todayWib,
         };
     }, [selectedMonth]);
 
@@ -171,18 +181,23 @@ const SalesOverview: React.FC<{ isStaff: boolean; warehouses: WarehouseOption[] 
         [chartData.outMaterial, chartData.hasilRekon, viewMode]
     );
 
-    // Generate options for month filter (last 6 months)
+    // Generate options for month filter (last 6 months anchored to WIB calendar)
     const monthOptions = useMemo(() => {
+        const [curY, curM] = new Intl.DateTimeFormat('en-CA', {
+            timeZone: 'Asia/Jakarta',
+        })
+            .format(new Date())
+            .split('-')
+            .map(Number);
         const options = [];
-        const d = new Date();
         for (let i = 0; i < 6; i++) {
-            const m = d.getMonth();
-            const y = d.getFullYear();
+            const anchor = new Date(Date.UTC(curY, curM - 1 - i, 1));
+            const m = anchor.getUTCMonth();
+            const y = anchor.getUTCFullYear();
             options.push({
                 value: `${m}-${y}`,
-                label: `${d.toLocaleString('id-ID', { month: 'long' })} ${y}`,
+                label: `${anchor.toLocaleString('id-ID', { month: 'long', timeZone: 'UTC' })} ${y}`,
             });
-            d.setMonth(m - 1);
         }
         return options;
     }, []);

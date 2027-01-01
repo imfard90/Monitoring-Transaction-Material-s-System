@@ -2,7 +2,7 @@
 
 import { Icon } from '@iconify/react';
 import Link from 'next/link';
-import SimpleBar from 'simplebar-react';
+import { useAuthPermissions } from '@/components/auth/SessionPermissionProvider';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import {
@@ -12,25 +12,19 @@ import {
     DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { clearStoredWarehouses } from '@/hooks/use-warehouses';
 import { authClient } from '@/lib/auth-client';
 import { getInitials } from '@/lib/avatar';
 import { useProfileAvatar } from '@/lib/avatar-client';
 import * as profileData from './data';
 
-interface ProfileUser {
-    id?: string;
-    name?: string | null;
-    email?: string | null;
-    image?: string | null;
-    nik?: string | null;
-    role?: string | null;
-}
-
 const Profile = () => {
-    const { data: session } = authClient.useSession();
-    const user = session?.user as ProfileUser | undefined;
+    const user = useAuthPermissions();
 
-    const { src: avatarSrc, onError: handleAvatarError } = useProfileAvatar(user?.nik, user?.image);
+    const { src: avatarSrc, onError: handleAvatarError } = useProfileAvatar(
+        user?.nik,
+        user?.image ?? undefined
+    );
     const profileFallback = getInitials(user?.name);
 
     const renderAvatar = (size: number) => (
@@ -80,7 +74,7 @@ const Profile = () => {
 
                     <DropdownMenuSeparator className="my-1" />
 
-                    <SimpleBar>
+                    <div className="max-h-72 overflow-y-auto [scrollbar-width:thin]">
                         {profileData.profileDD.map((item, index) => (
                             <DropdownMenuItem
                                 key={item.title || index}
@@ -103,7 +97,7 @@ const Profile = () => {
                                 </Link>
                             </DropdownMenuItem>
                         ))}
-                    </SimpleBar>
+                    </div>
 
                     <DropdownMenuSeparator className="my-2" />
 
@@ -112,6 +106,7 @@ const Profile = () => {
                             variant="destructive"
                             className="w-full rounded-lg shadow-sm hover:shadow-md transition-all duration-200"
                             onClick={async () => {
+                                clearStoredWarehouses();
                                 try {
                                     const { logoutUser } = await import(
                                         '@/app/auth/login/_actions/login-actions'

@@ -2,6 +2,7 @@
 
 import { sql } from 'kysely';
 import { getSessionUser, type SessionUser } from '@/lib/auth-server';
+import { getOrSetLru, masterDataLru } from '@/lib/cache/lru-cache';
 import { db } from '@/lib/db/db';
 import { actionLogger } from '@/lib/logger';
 import {
@@ -11,7 +12,9 @@ import {
     canViewInOutTag,
     hasPermission,
     resolveWarehouseScope,
+    warehouseScopeCacheKey,
 } from '@/lib/policies';
+import { inventoryRepository } from '@/lib/repositories/inventory.repository';
 import type { InOutTagItem } from '@/lib/types/inventory';
 
 async function canReadTagHeader(
@@ -129,7 +132,7 @@ export async function getWarehouses() {
             return { success: false, data: [] };
         }
 
-        const whs = await db.selectFrom('inventory.mas_wh').selectAll().execute();
+        const whs = await inventoryRepository.listWarehouses();
         return { success: true, data: whs };
     } catch (error) {
         actionLogger.error(
@@ -147,7 +150,7 @@ export async function getMaterials() {
             return { success: false, data: [] };
         }
 
-        const mats = await db.selectFrom('inventory.materials').selectAll().execute();
+        const mats = await inventoryRepository.listMaterials();
         return { success: true, data: mats };
     } catch (error) {
         actionLogger.error(
@@ -162,7 +165,11 @@ export async function getMaterialsWithStock(fromWhId?: number | null) {
     try {
         const user = await getSessionUser();
         if (!canCreateInOutTag(user)) {
-            if (!canViewInOutTag(user) || !fromWhId || !canAccessWarehouse(user, Number(fromWhId))) {
+            if (
+                !canViewInOutTag(user) ||
+                !fromWhId ||
+                !canAccessWarehouse(user, Number(fromWhId))
+            ) {
                 return { success: false, data: [] };
             }
         }
@@ -282,19 +289,26 @@ export async function getInOutTagFilterOptions() {
         if (!canViewInOutTag(user)) return { toWhOptions: [] };
         const scope = resolveWarehouseScope(user);
         if (scope.kind === 'none') return { toWhOptions: [] };
-        let whQuery = db
-            .selectFrom('inventory.inout_tag_header as h')
-            .innerJoin('inventory.mas_wh as wh', 'wh.id', 'h.to_wh_id')
-            .select('wh.name')
-            .distinct()
-            .orderBy('wh.name', 'asc');
-        if (scope.kind === 'scoped') {
-            whQuery = whQuery.where(
-                sql<boolean>`${sql.ref('h.to_wh_id')} = ANY(${scope.ids}::int[])`
-            );
-        }
-        const whs = await whQuery.execute();
-        const toWhOptions = Array.from(new Set(whs.map((w) => w.name).filter(Boolean))) as string[];
+        const toWhOptions = await getOrSetLru(
+            masterDataLru,
+            `filter:inout_tag:${warehouseScopeCacheKey(scope)}`,
+            async () => {
+                let whQuery = db
+                    .selectFrom('inventory.inout_tag_header as h')
+                    .innerJoin('inventory.mas_wh as wh', 'wh.id', 'h.to_wh_id')
+                    .select('wh.name')
+                    .distinct()
+                    .orderBy('wh.name', 'asc');
+                if (scope.kind === 'scoped') {
+                    whQuery = whQuery.where(
+                        sql<boolean>`${sql.ref('h.to_wh_id')} = ANY(${scope.ids}::int[])`
+                    );
+                }
+                const whs = await whQuery.execute();
+                return Array.from(new Set(whs.map((w) => w.name).filter(Boolean))) as string[];
+            },
+            120 * 1000
+        );
         return { toWhOptions };
     } catch (error) {
         actionLogger.error(

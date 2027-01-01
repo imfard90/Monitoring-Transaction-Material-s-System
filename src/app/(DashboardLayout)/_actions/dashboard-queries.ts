@@ -4,6 +4,7 @@ import { sql } from 'kysely';
 import { z } from 'zod';
 import { getSessionUser, type SessionUser } from '@/lib/auth-server';
 import { encryptedCache } from '@/lib/cache/encryptedCache';
+import { getOrSetLru, masterDataLru } from '@/lib/cache/lru-cache';
 import { db } from '@/lib/db/db';
 import { actionLogger } from '@/lib/logger';
 import { canAccessWarehouse, resolveWarehouseScope, warehouseScopeCacheKey } from '@/lib/policies';
@@ -12,16 +13,24 @@ import { countActiveOnlineUsers } from '@/lib/presence';
 export async function getWarehouses(currentUser?: SessionUser) {
     try {
         const user = currentUser ?? (await getSessionUser());
-        let query = db
-            .selectFrom('inventory.mas_wh')
-            .select(['id', 'name', 'branch'])
-            .orderBy('name', 'asc');
         const scope = resolveWarehouseScope(user);
         if (scope.kind === 'none') return { success: true, data: [] };
-        if (scope.kind === 'scoped') {
-            query = query.where(sql<boolean>`${sql.ref('id')} = ANY(${scope.ids}::int[])`);
-        }
-        const data = await query.execute();
+
+        const data = await getOrSetLru(
+            masterDataLru,
+            `wh:dropdown:${warehouseScopeCacheKey(scope)}`,
+            () => {
+                let query = db
+                    .selectFrom('inventory.mas_wh')
+                    .select(['id', 'name', 'branch'])
+                    .orderBy('name', 'asc');
+                if (scope.kind === 'scoped') {
+                    query = query.where(sql<boolean>`${sql.ref('id')} = ANY(${scope.ids}::int[])`);
+                }
+                return query.execute();
+            },
+            5 * 60 * 1000
+        );
 
         return { success: true, data };
     } catch (error: unknown) {

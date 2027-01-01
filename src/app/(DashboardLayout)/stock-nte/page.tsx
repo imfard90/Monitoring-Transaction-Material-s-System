@@ -7,6 +7,8 @@ import { StaggerContainer } from '@/components/ui/motion/stagger-container';
 import { StaggerItem } from '@/components/ui/motion/stagger-item';
 import { getPageSessionUser } from '@/lib/auth-server';
 import type { NteScopeBucket, NteTabKey, NteViewMode } from '@/lib/nte-stock-presentation';
+import { resolveNteWarehouseAccess } from '@/lib/nte-stock-scope';
+import { createEmptyOverview } from '@/lib/repositories/nte-stock.repository';
 import {
     getNteStockModelsAction,
     getNteStockOverviewAction,
@@ -38,23 +40,31 @@ function parseView(raw: unknown): NteViewMode {
 }
 
 export default async function StockNtePage({ searchParams }: { searchParams: SearchParams }) {
-    await getPageSessionUser();
-    const params = await searchParams;
+    const [user, params] = await Promise.all([getPageSessionUser(), searchParams]);
 
     const initialTab = parseTab(params.tab);
     const initialScope = parseScope(params.scope);
     const initialView = parseView(params.view);
 
-    const overviewRes = await getNteStockOverviewAction({
-        tab: initialTab,
-        scope: initialScope,
-    });
-
+    const access = resolveNteWarehouseAccess(user);
     const emptyPage = { rows: [], total: 0, page: 1, pageSize: 20, totalPages: 1 };
 
-    const [modelsRes, serialsRes] =
-        overviewRes.success && overviewRes.hasAccess
-            ? await Promise.all([
+    const [overviewRes, modelsRes, serialsRes] =
+        access.kind === 'none'
+            ? [
+                  {
+                      success: true as const,
+                      hasAccess: false,
+                      data: createEmptyOverview(initialTab, initialScope),
+                  },
+                  { success: true as const, data: emptyPage },
+                  { success: true as const, data: emptyPage },
+              ]
+            : await Promise.all([
+                  getNteStockOverviewAction({
+                      tab: initialTab,
+                      scope: initialScope,
+                  }),
                   initialView === 'summary'
                       ? getNteStockModelsAction({
                             tab: initialTab,
@@ -71,11 +81,7 @@ export default async function StockNtePage({ searchParams }: { searchParams: Sea
                             pageSize: 20,
                         })
                       : Promise.resolve({ success: true as const, data: emptyPage }),
-              ])
-            : [
-                  { success: true as const, data: emptyPage },
-                  { success: true as const, data: emptyPage },
-              ];
+              ]);
 
     return (
         <StaggerContainer className="flex flex-col flex-1 w-full min-w-0 max-w-full h-full min-h-0">

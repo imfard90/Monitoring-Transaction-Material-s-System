@@ -7,6 +7,7 @@
 
 import type { Kysely, Transaction } from 'kysely';
 import { sql } from 'kysely';
+import { getOrSetLru, masterDataLru } from '@/lib/cache/lru-cache';
 import { getWibDayBounds } from '@/lib/date-wib';
 import type { DB } from '@/lib/db/database.types';
 import { parsePaginationParams } from '@/lib/utils/pagination';
@@ -370,72 +371,82 @@ export const createHasilRekonRepository = (dbClient: Kysely<DB> | Transaction<DB
             return { warehouses: [], materials: [], types: [] };
         }
 
-        const whFilterRekon =
-            warehouseIds === undefined
-                ? sql``
-                : sql`AND soh.warehouse_id = ANY(${warehouseIds as number[]}::int[])`;
-        const whFilterTuh =
-            warehouseIds === undefined
-                ? sql``
-                : sql`AND soh.warehouse_id = ANY(${warehouseIds as number[]}::int[])`;
+        const normalizedIds =
+            warehouseIds === undefined ? undefined : [...warehouseIds].sort((a, b) => a - b);
+        const cacheKey = `filter:hasil_rekon:${normalizedIds === undefined ? 'all' : normalizedIds.join(',')}`;
+        return getOrSetLru(
+            masterDataLru,
+            cacheKey,
+            async () => {
+                const whFilterRekon =
+                    normalizedIds === undefined
+                        ? sql``
+                        : sql`AND soh.warehouse_id = ANY(${normalizedIds}::int[])`;
+                const whFilterTuh =
+                    normalizedIds === undefined
+                        ? sql``
+                        : sql`AND soh.warehouse_id = ANY(${normalizedIds}::int[])`;
 
-        const [whRes, typeRes, mats] = await Promise.all([
-            sql<{ name: string | null }>`
-                SELECT DISTINCT name
-                FROM (
-                    SELECT NULLIF(TRIM(ruh.name_gudang), '') AS name
-                    FROM inventory.rekon_used_header ruh
-                    ${
-                        warehouseIds === undefined
-                            ? sql``
-                            : sql`JOIN inventory.rekon_used_list rul ON rul.rekon_used_id = ruh.id
-                                  JOIN inventory.sap_out_header soh ON soh.sap_number = TRIM(rul.out_sap)`
-                    }
-                    WHERE NULLIF(TRIM(ruh.name_gudang), '') IS NOT NULL
-                    ${whFilterRekon}
-                    UNION
-                    SELECT NULLIF(TRIM(tuh.name_wh), '') AS name
-                    FROM inventory.transaction_used_header tuh
-                    JOIN inventory.sap_out_header soh ON soh.id = tuh.sap_out_id
-                    WHERE NULLIF(TRIM(tuh.name_wh), '') IS NOT NULL
-                    ${whFilterTuh}
-                ) wh
-                ORDER BY name ASC
-            `.execute(dbClient),
-            sql<{ wo_type: string | null }>`
-                SELECT DISTINCT wo_type
-                FROM (
-                    SELECT NULLIF(TRIM(ruh.wo_type::text), '') AS wo_type
-                    FROM inventory.rekon_used_header ruh
-                    ${
-                        warehouseIds === undefined
-                            ? sql``
-                            : sql`JOIN inventory.rekon_used_list rul ON rul.rekon_used_id = ruh.id
-                                  JOIN inventory.sap_out_header soh ON soh.sap_number = TRIM(rul.out_sap)`
-                    }
-                    WHERE NULLIF(TRIM(ruh.wo_type::text), '') IS NOT NULL
-                    ${whFilterRekon}
-                    UNION
-                    SELECT NULLIF(TRIM(tuh.wo_type::text), '') AS wo_type
-                    FROM inventory.transaction_used_header tuh
-                    JOIN inventory.sap_out_header soh ON soh.id = tuh.sap_out_id
-                    WHERE NULLIF(TRIM(tuh.wo_type::text), '') IS NOT NULL
-                    ${whFilterTuh}
-                ) tp
-                ORDER BY wo_type ASC
-            `.execute(dbClient),
-            dbClient
-                .selectFrom('inventory.materials')
-                .select('code')
-                .orderBy('code', 'asc')
-                .execute(),
-        ]);
+                const [whRes, typeRes, mats] = await Promise.all([
+                    sql<{ name: string | null }>`
+                        SELECT DISTINCT name
+                        FROM (
+                            SELECT NULLIF(TRIM(ruh.name_gudang), '') AS name
+                            FROM inventory.rekon_used_header ruh
+                            ${
+                                warehouseIds === undefined
+                                    ? sql``
+                                    : sql`JOIN inventory.rekon_used_list rul ON rul.rekon_used_id = ruh.id
+                                          JOIN inventory.sap_out_header soh ON soh.sap_number = TRIM(rul.out_sap)`
+                            }
+                            WHERE NULLIF(TRIM(ruh.name_gudang), '') IS NOT NULL
+                            ${whFilterRekon}
+                            UNION
+                            SELECT NULLIF(TRIM(tuh.name_wh), '') AS name
+                            FROM inventory.transaction_used_header tuh
+                            JOIN inventory.sap_out_header soh ON soh.id = tuh.sap_out_id
+                            WHERE NULLIF(TRIM(tuh.name_wh), '') IS NOT NULL
+                            ${whFilterTuh}
+                        ) wh
+                        ORDER BY name ASC
+                    `.execute(dbClient),
+                    sql<{ wo_type: string | null }>`
+                        SELECT DISTINCT wo_type
+                        FROM (
+                            SELECT NULLIF(TRIM(ruh.wo_type::text), '') AS wo_type
+                            FROM inventory.rekon_used_header ruh
+                            ${
+                                warehouseIds === undefined
+                                    ? sql``
+                                    : sql`JOIN inventory.rekon_used_list rul ON rul.rekon_used_id = ruh.id
+                                          JOIN inventory.sap_out_header soh ON soh.sap_number = TRIM(rul.out_sap)`
+                            }
+                            WHERE NULLIF(TRIM(ruh.wo_type::text), '') IS NOT NULL
+                            ${whFilterRekon}
+                            UNION
+                            SELECT NULLIF(TRIM(tuh.wo_type::text), '') AS wo_type
+                            FROM inventory.transaction_used_header tuh
+                            JOIN inventory.sap_out_header soh ON soh.id = tuh.sap_out_id
+                            WHERE NULLIF(TRIM(tuh.wo_type::text), '') IS NOT NULL
+                            ${whFilterTuh}
+                        ) tp
+                        ORDER BY wo_type ASC
+                    `.execute(dbClient),
+                    dbClient
+                        .selectFrom('inventory.materials')
+                        .select('code')
+                        .orderBy('code', 'asc')
+                        .execute(),
+                ]);
 
-        return {
-            warehouses: whRes.rows.map((w) => w.name).filter(Boolean) as string[],
-            materials: mats.map((m) => m.code).filter(Boolean) as string[],
-            types: typeRes.rows.map((t) => t.wo_type).filter(Boolean) as string[],
-        };
+                return {
+                    warehouses: whRes.rows.map((w) => w.name).filter(Boolean) as string[],
+                    materials: mats.map((m) => m.code).filter(Boolean) as string[],
+                    types: typeRes.rows.map((t) => t.wo_type).filter(Boolean) as string[],
+                };
+            },
+            120 * 1000
+        );
     },
 
     /**

@@ -3,7 +3,6 @@ import { Icon } from '@iconify/react';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 
-import SimpleBar from 'simplebar-react';
 import { Input } from '@/components/ui/input';
 import SidebarContent, { type ChildItem, type MenuItem } from '../sidebar/sidebaritems';
 
@@ -98,7 +97,7 @@ function Search() {
                     query ? 'block' : 'hidden'
                 }`}
             >
-                <SimpleBar className="h-72 p-4 custom-scroll">
+                <div className="max-h-72 overflow-y-auto p-4 [scrollbar-width:thin]">
                     {results.length > 0 ? (
                         results.map((item, i) => (
                             <Link
@@ -129,7 +128,7 @@ function Search() {
                             Tidak ada halaman yang cocok.
                         </p>
                     ) : null}
-                </SimpleBar>
+                </div>
             </div>
         </div>
     );

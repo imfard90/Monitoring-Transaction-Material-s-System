@@ -75,6 +75,8 @@ export async function getSessionNik(): Promise<string> {
 export type SessionUser = AuthorizationUser & {
     userId?: string;
     email?: string;
+    name?: string | null;
+    image?: string | null;
     isSuperUser: boolean;
     roleKey: RoleKey | null;
     hierarchyLevel: number;
@@ -120,10 +122,20 @@ const resolveSessionUserUncached = async (): Promise<SessionUser> => {
             headers: reqHeaders,
         });
 
-        const user = session?.user as { id?: string; nik?: string; email?: string } | undefined;
+        const user = session?.user as
+            | {
+                  id?: string;
+                  nik?: string;
+                  email?: string;
+                  name?: string | null;
+                  image?: string | null;
+              }
+            | undefined;
         const nik: string = user?.nik ?? '';
         const userId: string | undefined = user?.id;
         const email: string | undefined = user?.email;
+        const name: string | null = user?.name ?? null;
+        const image: string | null = user?.image ?? null;
 
         if (!nik) {
             throw errors.auth();
@@ -168,6 +180,8 @@ const resolveSessionUserUncached = async (): Promise<SessionUser> => {
             return {
                 userId,
                 email,
+                name,
+                image,
                 nik,
                 ...l1Cached,
             };
@@ -192,6 +206,8 @@ const resolveSessionUserUncached = async (): Promise<SessionUser> => {
             return {
                 userId,
                 email,
+                name,
+                image,
                 nik,
                 ...cachedMeta,
             };
@@ -274,6 +290,8 @@ const resolveSessionUserUncached = async (): Promise<SessionUser> => {
         return {
             userId,
             email,
+            name,
+            image,
             nik,
             ...sessionMeta,
         };

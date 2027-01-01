@@ -20,7 +20,7 @@ import {
     useReactTable,
 } from '@/lib/table';
 
-interface StockIntechItem {
+export interface StockIntechItem {
     branch: string | null;
     wh_name: string | null;
     teknisi: string | null;
@@ -33,10 +33,24 @@ interface StockIntechItem {
 
 const columnHelper = createColumnHelper<StockIntechItem>();
 
-export const StockIntechOverview = () => {
+export const StockIntechOverview = ({
+    initialData,
+    initialReferenceDate,
+}: {
+    initialData?: StockIntechItem[];
+    initialReferenceDate?: string;
+} = {}) => {
     const [searchQuery, setSearchQuery] = useState('');
     const [whFilter, setWhFilter] = useState<string>('all');
     const [openCombo, setOpenCombo] = useState(false);
+
+    const referenceToday = useMemo(
+        () =>
+            initialReferenceDate
+                ? new Date(`${initialReferenceDate}T12:00:00.000+07:00`)
+                : new Date(),
+        [initialReferenceDate]
+    );
 
     const hasActiveFilters = Boolean(searchQuery.trim() || whFilter !== 'all');
 
@@ -51,10 +65,16 @@ export const StockIntechOverview = () => {
     });
     const { data, isLoading } = useQuery({
         queryKey: queryKeys.dashboard.stockIntech(),
-        queryFn: getDashboardStockIntech,
+        queryFn: async () => {
+            const res = await getDashboardStockIntech();
+            if (!res.success) throw new Error(res.error ?? 'Gagal memuat stok intech');
+            return (res.data ?? []) as StockIntechItem[];
+        },
+        initialData,
+        staleTime: 1000 * 60,
     });
 
-    const stockData = (data?.data as StockIntechItem[]) || [];
+    const stockData = data || [];
 
     const uniqueWhs = useMemo(() => {
         const set = new Set(stockData.map((item: StockIntechItem) => item.wh_name).filter(Boolean));
@@ -116,7 +136,7 @@ export const StockIntechOverview = () => {
             header: 'Usia',
             cell: (info) => (
                 <span className="whitespace-nowrap text-muted-foreground">
-                    {formatStockAge(info.getValue())}
+                    {formatStockAge(info.getValue(), referenceToday)}
                 </span>
             ),
         }),

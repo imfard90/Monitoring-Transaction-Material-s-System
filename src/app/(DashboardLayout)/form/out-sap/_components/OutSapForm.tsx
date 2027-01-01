@@ -12,7 +12,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { StaggerContainer } from '@/components/ui/motion/stagger-container';
 import { StaggerItem } from '@/components/ui/motion/stagger-item';
-import { useWarehouses } from '@/hooks/use-warehouses';
+import { useWarehouses, type WarehouseActionResult } from '@/hooks/use-warehouses';
 import { queryKeys } from '@/lib/query-keys';
 import { generateIdempotencyKey, setIdempotencyKey } from '@/lib/security/idempotency-client';
 import type { OutSapFormItem } from '@/lib/types/inventory';
@@ -30,7 +30,12 @@ import { OutSapConfirmModal } from './OutSapConfirmModal';
 import { type OutSapFormData, OutSapHeaderFields } from './OutSapHeaderFields';
 import { OutSapMaterialList } from './OutSapMaterialList';
 
-export default function OutSapForm() {
+export interface OutSapFormProps {
+    initialWarehouses?: WarehouseActionResult;
+    initialBranches?: Awaited<ReturnType<typeof getBranches>>;
+}
+
+export default function OutSapForm({ initialWarehouses, initialBranches }: OutSapFormProps = {}) {
     const router = useRouter();
     const queryClient = useQueryClient();
     const [loading, setLoading] = useState(false);
@@ -54,7 +59,7 @@ export default function OutSapForm() {
         enabled: !!formData.name_sa,
     });
 
-    const { warehouses } = useWarehouses(getWarehouses);
+    const { warehouses } = useWarehouses(getWarehouses, { initialData: initialWarehouses });
 
     const { data: matData, isFetching: isFetchingMaterials } = useQuery({
         queryKey: queryKeys.materials.byWarehouse(formData.warehouse_id),
@@ -65,6 +70,8 @@ export default function OutSapForm() {
     const { data: branchData } = useQuery({
         queryKey: queryKeys.branches.all,
         queryFn: getBranches,
+        initialData: initialBranches,
+        staleTime: 5 * 60 * 1000,
     });
 
     const technicians = techData?.data || [];

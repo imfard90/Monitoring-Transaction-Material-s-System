@@ -1,16 +1,6 @@
 /* MTMS Sidebar Custom Styling */
 
-/* Smooth scrolling for sidebar content */
-aside[aria-label="Navigasi sidebar"] .simplebar-content-wrapper {
+/* Smooth native thin scrollbar for sidebar content */
+aside[aria-label="Navigasi sidebar"] nav {
     scrollbar-width: thin;
-}
-
-aside[aria-label="Navigasi sidebar"] .simplebar-scrollbar:before {
-    background-color: var(--color-muted-foreground);
-    opacity: 0.25;
-    border-radius: 9999px;
-}
-
-aside[aria-label="Navigasi sidebar"] .simplebar-scrollbar.simplebar-visible:before {
-    opacity: 0.45;
 }

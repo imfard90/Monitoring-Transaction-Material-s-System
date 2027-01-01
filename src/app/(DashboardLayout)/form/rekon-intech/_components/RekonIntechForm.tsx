@@ -72,7 +72,16 @@ function extractDataArray<T>(value: unknown): T[] {
     return [];
 }
 
-export default function RekonIntechForm() {
+export interface IntechTechnicianOption {
+    nik: string;
+    nama_teknisi: string;
+}
+
+export default function RekonIntechForm({
+    initialTechnicians,
+}: {
+    initialTechnicians?: IntechTechnicianOption[];
+} = {}) {
     const router = useRouter();
     const queryClient = useQueryClient();
     const [loading, setLoading] = useState(false);
@@ -99,6 +108,8 @@ export default function RekonIntechForm() {
             if (!res.success) throw new Error(res.error);
             return res.data;
         },
+        initialData: initialTechnicians,
+        staleTime: 60 * 1000,
     });
 
     const technicians = extractDataArray<{ nik: string; nama_teknisi: string }>(techData);

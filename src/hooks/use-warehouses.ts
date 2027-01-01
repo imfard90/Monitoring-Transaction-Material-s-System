@@ -1,6 +1,7 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect } from 'react';
 import { queryKeys } from '@/lib/query-keys';
 
 export interface WarehouseItem {
@@ -52,15 +53,41 @@ export function setStoredWarehouses(data: WarehouseActionResult): void {
 }
 
 /**
+ * Menghapus cache master gudang di localStorage (misal saat logout).
+ */
+export function clearStoredWarehouses(): void {
+    if (typeof window === 'undefined') return;
+    try {
+        localStorage.removeItem(WAREHOUSE_STORAGE_KEY);
+    } catch {
+        // Abaikan jika storage dibatasi
+    }
+}
+
+/**
  * Hook kustom untuk mengambil data Master Gudang (mas_wh) dengan strategi Stale-While-Revalidate (SWR):
- * 1. Mengembalikan data dari localStorage secara instan saat inisialisasi (initialData).
+ * 1. Menghindari hydration mismatch dengan membiarkan SSR/render awal memakai options.initialData,
+ *    lalu melakukan hidrasi fallback dari localStorage setelah mount.
  * 2. Menjalankan revalidasi server di latar belakang melalui TanStack Query untuk memastikan data tetap 100% real-time.
  * 3. Menyimpan hasil terbaru kembali ke localStorage agar bertahan sampai pengguna menghapus cache browser.
  */
 export function useWarehouses(
     fetcher: () => Promise<WarehouseActionResult>,
-    options?: { enabled?: boolean }
+    options?: { enabled?: boolean; initialData?: WarehouseActionResult }
 ) {
+    const queryClient = useQueryClient();
+    const enabled = options?.enabled ?? true;
+
+    useEffect(() => {
+        if (!enabled || options?.initialData) return;
+        const existing = queryClient.getQueryData<WarehouseActionResult>(queryKeys.warehouses.all);
+        if (existing) return;
+        const stored = getStoredWarehouses();
+        if (stored) {
+            queryClient.setQueryData(queryKeys.warehouses.all, stored);
+        }
+    }, [enabled, options?.initialData, queryClient]);
+
     const query = useQuery({
         queryKey: queryKeys.warehouses.all,
         queryFn: async () => {
@@ -70,10 +97,10 @@ export function useWarehouses(
             }
             return result;
         },
-        initialData: () => getStoredWarehouses(),
+        initialData: options?.initialData,
         staleTime: 5 * 60 * 1000, // 5 menit dianggap segar di memori
         gcTime: 24 * 60 * 60 * 1000, // Disimpan dalam cache query hingga 24 jam
-        enabled: options?.enabled ?? true,
+        enabled,
     });
 
     const warehouses: WarehouseItem[] = query.data?.data || [];

@@ -20,46 +20,36 @@ export function registerBundledIcons(): void {
         return;
     }
 
-    // 1. Coba baca dari cache localStorage di browser jika tersedia
-    if (typeof window !== 'undefined') {
-        try {
-            // Bersihkan versi cache icon lama jika bundle telah diperbarui
-            for (let i = localStorage.length - 1; i >= 0; i--) {
-                const key = localStorage.key(i);
-                if (key?.startsWith('mtms_static_icons_') && key !== STORAGE_KEY) {
-                    localStorage.removeItem(key);
-                }
-            }
-
-            const cached = localStorage.getItem(STORAGE_KEY);
-            if (cached) {
-                const parsed = JSON.parse(cached) as IconifyJSON[];
-                for (const col of parsed) {
-                    addCollection(col);
-                }
-                isRegistered = true;
-                return;
-            }
-        } catch {
-            // Fallback graceful jika storage bermasalah
-        }
-    }
-
-    // 2. Daftarkan dari bundle lokal
+    // Daftarkan langsung dari modul yang sudah ter-parse di memori (hindari JSON.parse ulang dari localStorage)
     for (const collection of bundledCollections) {
         addCollection(collection as unknown as IconifyJSON);
     }
+    isRegistered = true;
 
-    // 3. Simpan ke localStorage browser agar bertahan sampai user membersihkan cache
+    // Sinkronisasi localStorage dijalankan saat idle agar tidak memblokir thread awal / hydration
     if (typeof window !== 'undefined') {
-        try {
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(bundledCollections));
-        } catch {
-            // Abaikan jika quota penyimpanan terbatas
+        const persistCache = () => {
+            try {
+                for (let i = localStorage.length - 1; i >= 0; i--) {
+                    const key = localStorage.key(i);
+                    if (key?.startsWith('mtms_static_icons_') && key !== STORAGE_KEY) {
+                        localStorage.removeItem(key);
+                    }
+                }
+                if (!localStorage.getItem(STORAGE_KEY)) {
+                    localStorage.setItem(STORAGE_KEY, JSON.stringify(bundledCollections));
+                }
+            } catch {
+                // Abaikan jika quota penyimpanan terbatas
+            }
+        };
+
+        if (typeof window.requestIdleCallback === 'function') {
+            window.requestIdleCallback(persistCache);
+        } else {
+            setTimeout(persistCache, 0);
         }
     }
-
-    isRegistered = true;
 }
 
 // Auto-register upon import

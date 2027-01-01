@@ -1,11 +1,34 @@
 'use server';
 
+import { z } from 'zod';
 import { getSessionUser } from '@/lib/auth-server';
 import { db } from '@/lib/db/db';
 import { actionLogger } from '@/lib/logger';
 import { redis } from '@/lib/redis';
 import { analyticsRepository } from '@/lib/repositories/analytics.repository';
 import { inventoryRepository } from '@/lib/repositories/inventory.repository';
+
+const performanceGroupBySchema = z.enum(['warehouse', 'service_area']).default('warehouse');
+
+type LensaPerformanceData = {
+    outLensa: Array<{ key: number | string; name: string; total: number; completed: number }>;
+    rekonLensa: Array<{ key: number | string; name: string; total: number; completed: number }>;
+    slaRekon: Array<{ key: number | string; name: string; total: number; completed: number }>;
+};
+
+function isLensaPerformanceData(value: unknown): value is LensaPerformanceData {
+    if (!value || typeof value !== 'object') return false;
+    const obj = value as Record<string, unknown>;
+    return (
+        Array.isArray(obj.outLensa) && Array.isArray(obj.rekonLensa) && Array.isArray(obj.slaRekon)
+    );
+}
+
+function isWarehouseChampionResponse(value: unknown): value is WarehouseChampionResponse {
+    if (!value || typeof value !== 'object') return false;
+    const obj = value as Record<string, unknown>;
+    return Array.isArray(obj.leaderboard) && typeof obj.updatedAt === 'string';
+}
 
 export type IntechLensaWarehouseMetric = {
     key: number | string;
@@ -42,10 +65,37 @@ export async function getLensaWarehousePerformance(
 ) {
     try {
         await getSessionUser();
+        const parsedGroup = performanceGroupBySchema.safeParse(groupBy);
+        if (!parsedGroup.success) {
+            actionLogger.warn('Invalid groupBy for getLensaWarehousePerformance', {
+                issues: parsedGroup.error.issues,
+            });
+            return { success: false, data: null };
+        }
+        const validGroupBy = parsedGroup.data;
+
+        const cacheKey = `dashboard:lensa_warehouse_perf:${validGroupBy}`;
+        try {
+            const cached = await redis.get(cacheKey);
+            if (cached) {
+                const parsed: unknown = JSON.parse(cached);
+                if (isLensaPerformanceData(parsed)) {
+                    return { success: true, data: parsed };
+                }
+                actionLogger.warn('Ignoring malformed Lensa performance cache entry', {
+                    cacheKey,
+                });
+            }
+        } catch (cacheError: unknown) {
+            actionLogger.warn(
+                'Failed to read Lensa performance cache',
+                cacheError instanceof Error ? cacheError : new Error(String(cacheError))
+            );
+        }
 
         const [outLensa, { rekon: rekonLensa, slaRekon }] = await Promise.all([
-            analyticsRepository.getLensaOutPerformance(30, groupBy),
-            analyticsRepository.getLensaRekonPerformance(30, groupBy),
+            analyticsRepository.getLensaOutPerformance(30, validGroupBy),
+            analyticsRepository.getLensaRekonPerformance(30, validGroupBy),
         ]);
 
         const sortByCompletion = <
@@ -61,17 +111,24 @@ export async function getLensaWarehousePerformance(
                 return rightPercent - leftPercent || left.name.localeCompare(right.name);
             });
 
-        const sortedOutLensa = sortByCompletion(outLensa);
-        const sortedRekonLensa = sortByCompletion(rekonLensa);
-        const sortedSlaRekon = sortByCompletion(slaRekon);
+        const data = {
+            outLensa: sortByCompletion(outLensa),
+            rekonLensa: sortByCompletion(rekonLensa),
+            slaRekon: sortByCompletion(slaRekon),
+        };
+
+        try {
+            await redis.set(cacheKey, JSON.stringify(data), 'EX', 60);
+        } catch (cacheError: unknown) {
+            actionLogger.warn(
+                'Failed to cache Lensa performance data',
+                cacheError instanceof Error ? cacheError : new Error(String(cacheError))
+            );
+        }
 
         return {
             success: true,
-            data: {
-                outLensa: sortedOutLensa,
-                rekonLensa: sortedRekonLensa,
-                slaRekon: sortedSlaRekon,
-            },
+            data,
         };
     } catch (error: unknown) {
         actionLogger.error(
@@ -91,6 +148,33 @@ export async function getIntechLensaWarehousePerformance(
 }> {
     try {
         await getSessionUser();
+        const parsedGroup = performanceGroupBySchema.safeParse(groupBy);
+        if (!parsedGroup.success) {
+            actionLogger.warn('Invalid groupBy for getIntechLensaWarehousePerformance', {
+                issues: parsedGroup.error.issues,
+            });
+            return { success: false, data: null, error: 'Parameter groupBy tidak valid' };
+        }
+        const validGroupBy = parsedGroup.data;
+
+        const cacheKey = `dashboard:intech_lensa_perf:${validGroupBy}`;
+        try {
+            const cached = await redis.get(cacheKey);
+            if (cached) {
+                const parsed: unknown = JSON.parse(cached);
+                if (Array.isArray(parsed)) {
+                    return { success: true, data: parsed as IntechLensaWarehouseMetric[] };
+                }
+                actionLogger.warn('Ignoring malformed Intech Lensa performance cache entry', {
+                    cacheKey,
+                });
+            }
+        } catch (cacheError: unknown) {
+            actionLogger.warn(
+                'Failed to read Intech Lensa performance cache',
+                cacheError instanceof Error ? cacheError : new Error(String(cacheError))
+            );
+        }
 
         // For dashboard & champions leaderboard, Intech Lensa performance represents
         // the competition across all warehouses or service areas (no PIC filter).
@@ -135,7 +219,7 @@ export async function getIntechLensaWarehousePerformance(
             techMap.set(matCode, Number(row.qty_intech ?? 0));
         }
 
-        const isServiceArea = groupBy === 'service_area';
+        const isServiceArea = validGroupBy === 'service_area';
         const groupMap = new Map<
             number | string,
             { key: number | string; name: string; total: number; completed: number }
@@ -217,6 +301,15 @@ export async function getIntechLensaWarehousePerformance(
             return rightPercent - leftPercent || left.name.localeCompare(right.name);
         });
 
+        try {
+            await redis.set(cacheKey, JSON.stringify(sorted), 'EX', 60);
+        } catch (cacheError: unknown) {
+            actionLogger.warn(
+                'Failed to cache Intech Lensa performance data',
+                cacheError instanceof Error ? cacheError : new Error(String(cacheError))
+            );
+        }
+
         return { success: true, data: sorted };
     } catch (error: unknown) {
         actionLogger.error(
@@ -243,10 +336,19 @@ export async function getWarehouseLeaderboard(): Promise<{
         try {
             const cached = await redis.get(cacheKey);
             if (cached) {
-                return { success: true, data: JSON.parse(cached) };
+                const parsed: unknown = JSON.parse(cached);
+                if (isWarehouseChampionResponse(parsed)) {
+                    return { success: true, data: parsed };
+                }
+                actionLogger.warn('Ignoring malformed warehouse leaderboard cache entry', {
+                    cacheKey,
+                });
             }
-        } catch {
-            // Redis error fallback
+        } catch (cacheError: unknown) {
+            actionLogger.warn(
+                'Failed to read warehouse leaderboard cache',
+                cacheError instanceof Error ? cacheError : new Error(String(cacheError))
+            );
         }
 
         const [lensaResult, intechResult] = await Promise.all([
@@ -377,8 +479,11 @@ export async function getWarehouseLeaderboard(): Promise<{
 
         try {
             await redis.set(cacheKey, JSON.stringify(responseData), 'EX', 60);
-        } catch {
-            // Ignore Redis cache errors
+        } catch (cacheError: unknown) {
+            actionLogger.warn(
+                'Failed to cache warehouse leaderboard',
+                cacheError instanceof Error ? cacheError : new Error(String(cacheError))
+            );
         }
 
         return { success: true, data: responseData };

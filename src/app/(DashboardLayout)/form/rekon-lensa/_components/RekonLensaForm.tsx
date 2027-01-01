@@ -50,7 +50,11 @@ function extractDataArray<T>(value: unknown): T[] {
     return [];
 }
 
-export default function RekonLensaForm() {
+export default function RekonLensaForm({
+    initialTechnicians,
+}: {
+    initialTechnicians?: Array<{ nik: string; nama_teknisi: string }>;
+} = {}) {
     const router = useRouter();
     const queryClient = useQueryClient();
     const [loading, setLoading] = useState(false);
@@ -67,6 +71,8 @@ export default function RekonLensaForm() {
             if (!res.success) throw new Error(res.error);
             return res.data;
         },
+        initialData: initialTechnicians,
+        staleTime: 60 * 1000,
     });
 
     const { data: materialsData, isLoading: materialsLoading } = useQuery({

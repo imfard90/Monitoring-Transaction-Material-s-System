@@ -16,6 +16,9 @@ export default async function Layout({
     const session = await getPageSessionUser();
     const permissionState: SessionPermissionState = {
         nik: session.nik,
+        name: session.name ?? null,
+        email: session.email ?? null,
+        image: session.image ?? null,
         isSuperUser: session.isSuperUser,
         roleKey: session.roleKey,
         hierarchyLevel: session.hierarchyLevel,

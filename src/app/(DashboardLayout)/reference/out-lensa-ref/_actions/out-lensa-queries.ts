@@ -3,7 +3,9 @@
 import { sql } from 'kysely';
 import { revalidatePath } from 'next/cache';
 import { getSessionUser } from '@/lib/auth-server';
+import { getOrSetLru, masterDataLru } from '@/lib/cache/lru-cache';
 import { db } from '@/lib/db/db';
+import { resolveWarehouseScope, warehouseScopeCacheKey } from '@/lib/policies';
 import { redis } from '@/lib/redis';
 import { scraperLogRepository } from '@/lib/repositories/scraper-log.repository';
 import { parsePaginationParams } from '@/lib/utils/pagination';
@@ -71,14 +73,39 @@ export async function getOutLensaRefList(options: GetOutLensaRefListOptions = {}
     const { warehouseFilter, search } = options;
 
     try {
-        const [{ isStaff, warehouseIds }, aliasDir] = await Promise.all([
+        const [user, aliasDir] = await Promise.all([
             getSessionUser(),
             getWarehouseAliasDirectory(),
         ]);
+        const scope = resolveWarehouseScope(user);
+
+        if (scope.kind === 'none') {
+            return {
+                success: true,
+                data: {
+                    headers: [],
+                    warehouses: [],
+                    total: 0,
+                    page: 1,
+                    pageSize,
+                    totalPages: 0,
+                    lastUpdate: null,
+                },
+            };
+        }
 
         let whNames: string[] = [];
-        if (isStaff) {
-            if (warehouseIds.length === 0) {
+        if (scope.kind === 'scoped') {
+            const whs = await db
+                .selectFrom('inventory.mas_wh')
+                .select('name')
+                .where(sql<boolean>`${sql.ref('id')} = ANY(${scope.ids}::int[])`)
+                .execute();
+            whNames = expandWarehouseAliases(
+                whs.map((w) => w.name as string).filter(Boolean),
+                aliasDir.groups
+            );
+            if (whNames.length === 0) {
                 return {
                     success: true,
                     data: {
@@ -92,29 +119,33 @@ export async function getOutLensaRefList(options: GetOutLensaRefListOptions = {}
                     },
                 };
             }
-            const whs = await db
-                .selectFrom('inventory.mas_wh')
-                .select('name')
-                .where(sql<boolean>`${sql.ref('id')} = ANY(${warehouseIds}::int[])`)
-                .execute();
-            whNames = expandWarehouseAliases(
-                whs.map((w) => w.name as string).filter(Boolean),
-                aliasDir.groups
-            );
         }
 
-        if (isStaff && whNames.length === 0) {
-            return {
-                success: true,
-                data: { headers: [], warehouses: [], total: 0, page: 1, pageSize, totalPages: 0 },
-            };
-        }
-
-        // Determine warehouse filter (staff warehouse list or custom filter)
+        // Determine warehouse filter (scoped warehouse list or custom filter)
         let filterWarehouse: string[] | undefined;
         if (warehouseFilter && warehouseFilter !== 'all') {
-            filterWarehouse = expandWarehouseAliases(warehouseFilter, aliasDir.groups);
-        } else if (isStaff && whNames.length > 0) {
+            const expanded = expandWarehouseAliases(warehouseFilter, aliasDir.groups);
+            if (scope.kind === 'scoped') {
+                const allowedSet = new Set(whNames);
+                filterWarehouse = expanded.filter((name) => allowedSet.has(name));
+                if (filterWarehouse.length === 0) {
+                    return {
+                        success: true,
+                        data: {
+                            headers: [],
+                            warehouses: Array.from(new Set(whNames)).sort(),
+                            total: 0,
+                            page,
+                            pageSize,
+                            totalPages: 0,
+                            lastUpdate: null,
+                        },
+                    };
+                }
+            } else {
+                filterWarehouse = expanded;
+            }
+        } else if (scope.kind === 'scoped' && whNames.length > 0) {
             filterWarehouse = whNames;
         }
 
@@ -153,7 +184,7 @@ export async function getOutLensaRefList(options: GetOutLensaRefListOptions = {}
             .select('nama_gudang')
             .distinct()
             .orderBy('nama_gudang', 'asc');
-        if (isStaff && whNames.length > 0) {
+        if (scope.kind === 'scoped' && whNames.length > 0) {
             warehouseOptionsQuery = warehouseOptionsQuery.where(
                 sql<boolean>`${sql.ref('nama_gudang')} = ANY(${whNames}::text[])`
             );
@@ -208,9 +239,15 @@ export async function getOutLensaRefList(options: GetOutLensaRefListOptions = {}
             );
         }
 
+        const warehouseCacheKey = `filter:out_lensa_wh:${warehouseScopeCacheKey(scope)}`;
         const [countResult, warehouseRows, headers, lastLog] = await Promise.all([
             countQuery.executeTakeFirst(),
-            warehouseOptionsQuery.execute(),
+            getOrSetLru(
+                masterDataLru,
+                warehouseCacheKey,
+                () => warehouseOptionsQuery.execute(),
+                120 * 1000
+            ),
             headerQuery.execute(),
             scraperLogRepository.getLatestLog('out_lensa'),
         ]);

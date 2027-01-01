@@ -68,10 +68,6 @@ export async function getStockValueComparison(wh_id: string = 'all') {
             );
         }
 
-        const invResult = await invQuery.executeTakeFirst();
-        const stockInventoryRp = Number(invResult?.total_rp || 0);
-        const totalInventoryQty = Number(invResult?.total_qty || 0);
-
         // 2. Stock Intech Query (Technicians)
         let intechQuery = db
             .selectFrom('inventory.sap_out_header as soh')
@@ -96,7 +92,12 @@ export async function getStockValueComparison(wh_id: string = 'all') {
             );
         }
 
-        const intechResult = await intechQuery.executeTakeFirst();
+        const [invResult, intechResult] = await Promise.all([
+            invQuery.executeTakeFirst(),
+            intechQuery.executeTakeFirst(),
+        ]);
+        const stockInventoryRp = Number(invResult?.total_rp || 0);
+        const totalInventoryQty = Number(invResult?.total_qty || 0);
         const stockIntechRp = Number(intechResult?.total_rp || 0);
         const totalIntechQty = Number(intechResult?.total_qty || 0);
 

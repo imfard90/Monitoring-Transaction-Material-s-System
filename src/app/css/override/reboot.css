@@ -2,10 +2,6 @@
     transform: translateY(38px);
 }
 
-.simplebar-scrollbar:before {
-    background: var(--color-border);
-}
-
 .translate {
     transform: translate(-88%, 40px);
     transition: 0.5s;
@@ -51,16 +47,6 @@
     -webkit-columns: 4;
     -moz-columns: 4;
     columns: 4;
-}
-
-[data-simplebar],
-.simplebar-offset,
-.simplebar-content,
-.simplebar-wrapper,
-.simplebar-mask,
-.simplebar-content-wrapper {
-    outline: none;
-    border: none;
 }
 
 select {

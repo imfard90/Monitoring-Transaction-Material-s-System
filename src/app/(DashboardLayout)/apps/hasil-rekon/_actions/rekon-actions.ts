@@ -2,11 +2,18 @@
 
 import { getSessionUser } from '@/lib/auth-server';
 import { actionLogger } from '@/lib/logger';
+import { resolveWarehouseScope } from '@/lib/policies';
 import {
     type HasilRekonItem,
     type HasilRekonPaginatedFilter,
     inventoryRepository,
 } from '@/lib/repositories/inventory.repository';
+
+function resolveFilterWarehouseIds(
+    scope: ReturnType<typeof resolveWarehouseScope>
+): number[] | undefined {
+    return scope.kind === 'scoped' ? scope.ids : undefined;
+}
 
 export type HasilRekonData = HasilRekonItem;
 
@@ -31,9 +38,10 @@ export async function getNewHasilRekon(
     limitMonths = 5
 ): Promise<NewHasilRekonData[]> {
     try {
-        const { isStaff, warehouseIds } = await getSessionUser();
+        const user = await getSessionUser();
+        const scope = resolveWarehouseScope(user);
 
-        if (isStaff && warehouseIds.length === 0) {
+        if (scope.kind === 'none') {
             return [];
         }
 
@@ -46,7 +54,7 @@ export async function getNewHasilRekon(
         return await inventoryRepository.getNewHasilRekon({
             startDate,
             endDate,
-            warehouseIds: isStaff ? warehouseIds : undefined,
+            warehouseIds: resolveFilterWarehouseIds(scope),
         });
     } catch (error) {
         actionLogger.error(
@@ -59,9 +67,10 @@ export async function getNewHasilRekon(
 
 export async function getHasilRekon(offsetMonths = 0, limitMonths = 5): Promise<HasilRekonData[]> {
     try {
-        const { isStaff, warehouseIds } = await getSessionUser();
+        const user = await getSessionUser();
+        const scope = resolveWarehouseScope(user);
 
-        if (isStaff && warehouseIds.length === 0) {
+        if (scope.kind === 'none') {
             return [];
         }
 
@@ -74,7 +83,7 @@ export async function getHasilRekon(offsetMonths = 0, limitMonths = 5): Promise<
         return await inventoryRepository.getOldHasilRekon({
             startDate,
             endDate,
-            warehouseIds: isStaff ? warehouseIds : undefined,
+            warehouseIds: resolveFilterWarehouseIds(scope),
         });
     } catch (error) {
         actionLogger.error(
@@ -98,11 +107,12 @@ export interface GetHasilRekonPaginatedOptions {
 
 export async function getHasilRekonPaginated(options: GetHasilRekonPaginatedOptions = {}) {
     try {
-        const { isStaff, warehouseIds } = await getSessionUser();
+        const user = await getSessionUser();
+        const scope = resolveWarehouseScope(user);
         const page = Math.max(1, options.page ?? 1);
         const pageSize = Math.min(100, Math.max(10, options.pageSize ?? 20));
 
-        if (isStaff && warehouseIds.length === 0) {
+        if (scope.kind === 'none') {
             return {
                 success: true,
                 data: {
@@ -119,7 +129,7 @@ export async function getHasilRekonPaginated(options: GetHasilRekonPaginatedOpti
             ...options,
             page,
             pageSize,
-            warehouseIds: isStaff ? warehouseIds : undefined,
+            warehouseIds: resolveFilterWarehouseIds(scope),
         };
 
         const result = await inventoryRepository.getHasilRekonPaginated(filterParams);
@@ -149,9 +159,10 @@ export async function getHasilRekonPaginated(options: GetHasilRekonPaginatedOpti
 
 export async function getHasilRekonFilterOptions() {
     try {
-        const { isStaff, warehouseIds } = await getSessionUser();
+        const user = await getSessionUser();
+        const scope = resolveWarehouseScope(user);
 
-        if (isStaff && warehouseIds.length === 0) {
+        if (scope.kind === 'none') {
             return {
                 warehouses: [],
                 materials: [],
@@ -160,7 +171,7 @@ export async function getHasilRekonFilterOptions() {
         }
 
         return await inventoryRepository.getHasilRekonFilterOptions(
-            isStaff ? warehouseIds : undefined
+            resolveFilterWarehouseIds(scope)
         );
     } catch (error) {
         actionLogger.error(

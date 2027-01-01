@@ -98,12 +98,23 @@ const OutMaterialLineChart: React.FC<{ isStaff: boolean; warehouses: WarehouseOp
             };
 
             if (result.success && resData?.topMats) {
+                const startYmd =
+                    typeof resData.startDate === 'string' &&
+                    /^\d{4}-\d{2}-\d{2}$/.test(resData.startDate)
+                        ? resData.startDate
+                        : new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(
+                              new Date(resData.startDate)
+                          );
+                const startAnchor = new Date(`${startYmd}T00:00:00.000Z`);
                 const dates: string[] = [];
-                const startDate = new Date(resData.startDate);
+                const dateKeys: string[] = [];
                 for (let i = 0; i < 30; i++) {
-                    const d = new Date(startDate);
-                    d.setDate(startDate.getDate() + i);
-                    dates.push(`${d.getDate()} ${d.toLocaleString('id-ID', { month: 'short' })}`);
+                    const d = new Date(startAnchor);
+                    d.setUTCDate(startAnchor.getUTCDate() + i);
+                    dateKeys.push(d.toISOString().slice(0, 10));
+                    dates.push(
+                        `${d.getUTCDate()} ${d.toLocaleString('id-ID', { month: 'short', timeZone: 'UTC' })}`
+                    );
                 }
 
                 const dailyQtyByMaterialAndDate = new Map<string, number>();
@@ -138,21 +149,13 @@ const OutMaterialLineChart: React.FC<{ isStaff: boolean; warehouses: WarehouseOp
                     const matCode = mat.code;
                     const realData: number[] = [];
                     const data: number[] = [];
-                    const startDateObj = new Date(resData.startDate);
-                    for (let i = 0; i < 30; i++) {
-                        const yyyy = startDateObj.getFullYear();
-                        const mm = String(startDateObj.getMonth() + 1).padStart(2, '0');
-                        const dd = String(startDateObj.getDate()).padStart(2, '0');
-                        const dateStr = `${yyyy}-${mm}-${dd}`;
-
+                    for (const dateStr of dateKeys) {
                         const realVal = dailyQtyByMaterialAndDate.get(`${matCode}|${dateStr}`) ?? 0;
                         realData.push(realVal);
 
                         // Skalakan AC-OF-SM-1-3SL visual 1:10 agar tidak mendominasi garis komparasi lain
                         const visualVal = matCode === 'AC-OF-SM-1-3SL' ? realVal / 10 : realVal;
                         data.push(visualVal);
-
-                        startDateObj.setDate(startDateObj.getDate() + 1);
                     }
                     const displayName =
                         matCode === 'AC-OF-SM-1-3SL' ? `${mat.label} (x10)` : mat.label;
