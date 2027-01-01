@@ -11,15 +11,12 @@
 import { sql } from 'kysely';
 import type { BrowserContext } from 'playwright';
 import { db } from '@/lib/db/db';
-import {
-    isLensaAccountLockedError,
-    isLensaAuthError,
-} from '@/lib/lensa-scraper/lensa-auth-guard';
+import { isLensaAccountLockedError, isLensaAuthError } from '@/lib/lensa-scraper/lensa-auth-guard';
 import {
     runIntechBatchWithWinFallback,
+    type StockTeknisiLensa,
     scrapeStockTeknisiOnPage,
     setupContext,
-    type StockTeknisiLensa,
 } from '@/lib/lensa-scraper/lensa-scraper';
 import { actionLogger } from '@/lib/logger';
 import { redis } from '@/lib/redis';

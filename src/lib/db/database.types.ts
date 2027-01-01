@@ -68,6 +68,18 @@ export interface AuthAccount {
     userId: string;
 }
 
+export type LensaAuthIssueCode =
+    | 'LENSA_INVALID_CREDENTIALS'
+    | 'LENSA_ACCOUNT_LOCKED'
+    | 'LENSA_AUTH_COOLDOWN'
+    | 'LENSA_DECRYPT_FAILED';
+
+export interface LensaAccountAuthError {
+    code: LensaAuthIssueCode;
+    message: string;
+    occurred_at: string;
+}
+
 /** Encrypted Lensa portal credentials stored in `auth.user.lensa_acount`. */
 export interface LensaAccount {
     username: string;
@@ -75,6 +87,8 @@ export interface LensaAccount {
     password: string;
     /** ISO timestamp when credentials were last saved in user profile. */
     updated_at?: string;
+    /** Persisted auth/decrypt failure metadata; cleared on profile save or login success. */
+    auth_error?: LensaAccountAuthError | null;
 }
 
 export interface AuthUser {

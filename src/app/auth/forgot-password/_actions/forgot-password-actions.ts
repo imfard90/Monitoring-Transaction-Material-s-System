@@ -4,8 +4,8 @@ import { headers } from 'next/headers';
 import { z } from 'zod';
 import { auth } from '@/lib/auth';
 import { actionLogger, securityLogger } from '@/lib/logger';
-import { rateLimit } from '@/lib/security/rate-limit';
 import { logAuthEvent } from '@/lib/security/auth-audit.service';
+import { rateLimit } from '@/lib/security/rate-limit';
 import { verifyTurnstileToken } from '@/lib/security/turnstile';
 
 const forgotPasswordSchema = z.object({

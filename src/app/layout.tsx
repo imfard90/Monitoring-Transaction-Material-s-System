@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { Plus_Jakarta_Sans } from 'next/font/google';
+import { JetBrains_Mono, Plus_Jakarta_Sans } from 'next/font/google';
 import { headers } from 'next/headers';
 import type React from 'react';
 import './css/globals.css';
@@ -14,6 +14,12 @@ const plusJakarta = Plus_Jakarta_Sans({
     subsets: ['latin'],
     display: 'swap',
     variable: '--font-plus-jakarta',
+});
+
+const jetbrainsMono = JetBrains_Mono({
+    subsets: ['latin'],
+    display: 'swap',
+    variable: '--font-jetbrains-mono',
 });
 
 export const metadata: Metadata = {
@@ -40,7 +46,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                 <meta name="theme-color" content="#1e40af" media="(prefers-color-scheme: light)" />
                 <meta name="theme-color" content="#020617" media="(prefers-color-scheme: dark)" />
             </head>
-            <body className={`${plusJakarta.className} antialiased`}>
+            <body
+                className={`${plusJakarta.className} ${plusJakarta.variable} ${jetbrainsMono.variable} antialiased`}
+            >
                 <Providers>
                     <A11yAuditor />
                     <ServiceWorkerRegister />

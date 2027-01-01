@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { getSessionUser } from '@/lib/auth-server';
+import { invalidateNotificationCache } from '@/lib/cache/lru-cache';
 import { encryptLensaPassword } from '@/lib/crypto/lensa-credential';
 import { clearLensaAuthGuards } from '@/lib/lensa-scraper/lensa-auth-guard';
 import { userRepository } from '@/lib/repositories/user.repository';
@@ -60,6 +61,7 @@ export async function saveLensaAccount(
         });
 
         await clearLensaAuthGuards(parsed.data.username, parsed.data.passwordRaw);
+        invalidateNotificationCache();
 
         revalidatePath('/management/user-profile');
         return { success: true };
@@ -88,6 +90,7 @@ export async function deleteLensaAccount(): Promise<LensAccountResult> {
         }
 
         await userRepository.setLensaAccountByUserId(userId, null);
+        invalidateNotificationCache();
 
         revalidatePath('/management/user-profile');
         return { success: true };

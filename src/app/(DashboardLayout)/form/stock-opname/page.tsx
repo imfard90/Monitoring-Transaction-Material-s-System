@@ -26,7 +26,7 @@ export default async function StockOpnamePage() {
     const logsRes = await getStockOpnameLogs();
 
     return (
-        <div className="flex flex-col gap-4">
+        <div className="flex flex-col">
             <BreadcrumbComp
                 title="Stock Opname"
                 items={[{ to: '/', title: 'Home' }, { title: 'Form' }, { title: 'Stock Opname' }]}

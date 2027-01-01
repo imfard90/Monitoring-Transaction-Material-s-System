@@ -1,7 +1,7 @@
 'use client';
 import { Icon } from '@iconify/react';
 import Link from 'next/link';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { Input } from '@/components/ui/input';
 import SidebarContent, { type ChildItem, type MenuItem } from '../sidebar/sidebaritems';
@@ -41,6 +41,26 @@ function searchItems(items: (MenuItem | ChildItem)[], q: string, parentPath = ''
 
 function Search() {
     const [query, setQuery] = useState('');
+    const inputRef = useRef<HTMLInputElement>(null);
+
+    useEffect(() => {
+        const handleGlobalKey = (e: KeyboardEvent) => {
+            if (
+                e.key === '/' &&
+                !e.metaKey &&
+                !e.ctrlKey &&
+                !e.altKey &&
+                !(e.target instanceof HTMLInputElement) &&
+                !(e.target instanceof HTMLTextAreaElement) &&
+                !(e.target as HTMLElement | null)?.isContentEditable
+            ) {
+                e.preventDefault();
+                inputRef.current?.focus();
+            }
+        };
+        window.addEventListener('keydown', handleGlobalKey);
+        return () => window.removeEventListener('keydown', handleGlobalKey);
+    }, []);
 
     // Memoize filtered results
     const results = useMemo(() => {
@@ -57,69 +77,76 @@ function Search() {
             e.preventDefault();
             e.stopPropagation();
             setQuery('');
+            inputRef.current?.blur();
         }
     };
 
     return (
         <div className="relative w-full">
-            <div className="flex items-center relative lg:w-xs mx-auto ">
+            <div className="flex items-center relative lg:w-xs mx-auto">
                 <Icon
                     icon="solar:magnifer-linear"
-                    width="18"
-                    height="18"
+                    width="16"
+                    height="16"
                     className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none"
                 />
 
                 <Input
+                    ref={inputRef}
                     aria-label="Cari menu atau transaksi"
-                    placeholder="Search...."
-                    className="rounded-xl pl-10 pr-9"
-                    required
+                    placeholder="Cari menu atau transaksi..."
+                    className="h-9 rounded-lg bg-muted/50 border-border/80 pl-9 pr-9 text-sm focus:bg-background"
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                     onKeyDown={handleKeyDown}
                 />
 
-                {query && (
+                {query ? (
                     <button
                         type="button"
                         aria-label="Hapus pencarian (Esc)"
                         title="Hapus pencarian (Esc)"
                         onClick={handleClear}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer transition-colors p-0.5 rounded-full"
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer transition-colors p-0.5 rounded-full"
                     >
-                        <Icon icon="solar:close-circle-linear" width="18" height="18" />
+                        <Icon icon="solar:close-circle-linear" width="16" height="16" />
                     </button>
+                ) : (
+                    <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 hidden lg:inline-flex h-5 items-center rounded border border-border bg-background px-1.5 font-mono text-[10px] font-medium text-muted-foreground"
+                    >
+                        /
+                    </span>
                 )}
             </div>
             <div
-                className={`absolute w-full bg-background rounded-md top-11 z-10 start-0 shadow-md border border-border ${
+                className={`absolute w-full bg-popover rounded-lg top-10.5 z-20 start-0 shadow-lg border border-border ${
                     query ? 'block' : 'hidden'
                 }`}
             >
-                <div className="max-h-72 overflow-y-auto p-4 [scrollbar-width:thin]">
+                <div className="max-h-72 overflow-y-auto p-1.5 [scrollbar-width:thin]">
                     {results.length > 0 ? (
                         results.map((item, i) => (
                             <Link
                                 key={item.url || i}
                                 href={item.url}
                                 onClick={() => setQuery('')}
-                                className="p-2 mb-1.5 last:mb-0 flex items-center bg-input/30 gap-2 text-sm font-medium rounded-md hover:bg-primary/20 hover:text-primary w-full"
+                                className="px-2.5 py-2 flex items-center gap-2.5 text-sm font-medium rounded-md hover:bg-muted transition-colors w-full"
                             >
-                                <div className="flex items-center">
-                                    <Icon
-                                        icon="solar:square-bottom-down-linear"
-                                        width={20}
-                                        height={20}
-                                    />
-                                    <div className="ps-3">
-                                        <h5 className="mb-1 text-sm group-hover/link:text-primary">
-                                            {item.name}
-                                        </h5>
-                                        <span className="text-xs block truncate text-muted-foreground">
-                                            {item.path}
-                                        </span>
+                                <Icon
+                                    icon="solar:square-bottom-down-linear"
+                                    width={17}
+                                    height={17}
+                                    className="text-muted-foreground shrink-0"
+                                />
+                                <div className="min-w-0 flex-1">
+                                    <div className="text-sm font-medium text-foreground truncate">
+                                        {item.name}
                                     </div>
+                                    <span className="text-[11px] block truncate text-muted-foreground">
+                                        {item.path}
+                                    </span>
                                 </div>
                             </Link>
                         ))

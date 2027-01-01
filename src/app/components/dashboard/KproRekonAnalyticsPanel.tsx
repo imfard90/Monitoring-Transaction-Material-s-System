@@ -232,13 +232,19 @@ export const KproRekonAnalyticsPanel: React.FC = () => {
         return 'text-rose-700 dark:text-rose-300 bg-rose-500/10 border-rose-500/30';
     }, [summary.persentaseRekon]);
 
+    const districtLabel = useMemo(() => {
+        const raw = (data.district || '').trim();
+        if (!raw) return 'Cakupan Aktif';
+        return `Distrik ${raw.charAt(0).toUpperCase()}${raw.slice(1).toLowerCase()}`;
+    }, [data.district]);
+
     return (
-        <Card className="p-4 sm:p-5 border-border/80 bg-card rounded-2xl shadow-sm flex flex-col gap-4">
+        <Card className="p-3.5 sm:p-4 border-border/80 bg-card text-card-foreground rounded-xl shadow-xs transition-shadow duration-200 hover:shadow-sm motion-reduce:transition-none flex flex-col gap-3.5">
             {/* Header: Title, Controls, and Actions */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border/60 pb-3.5">
-                <div className="flex items-start sm:items-center gap-3">
-                    <div className="p-2.5 rounded-xl bg-primary/10 text-primary shrink-0">
-                        <Icon icon="solar:chart-square-bold-duotone" width={22} />
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border-b border-border/60 pb-3">
+                <div className="flex items-start sm:items-center gap-2.5">
+                    <div className="p-2 rounded-lg bg-primary/10 text-primary shrink-0">
+                        <Icon icon="solar:chart-square-bold-duotone" width={20} />
                     </div>
                     <div>
                         <div className="flex items-center gap-2 flex-wrap">
@@ -247,18 +253,18 @@ export const KproRekonAnalyticsPanel: React.FC = () => {
                             </h2>
                             <Badge
                                 variant="outline"
-                                className="text-[11px] h-5 px-1.5 font-medium border-blue-500/30 text-blue-700 dark:text-blue-400 bg-blue-500/5"
+                                className="text-[11px] h-5 px-1.5 font-medium border-blue-500/30 text-blue-700 dark:text-blue-400 bg-blue-500/5 whitespace-nowrap"
                             >
-                                Distrik Lamongan
+                                {districtLabel}
                             </Badge>
                             <Badge
                                 variant="outline"
-                                className="text-[11px] h-5 px-1.5 font-normal border-primary/30 text-primary bg-primary/5"
+                                className="text-[11px] h-5 px-1.5 font-normal border-primary/30 text-primary bg-primary/5 whitespace-nowrap"
                             >
                                 OLAP Data Mart
                             </Badge>
                         </div>
-                        <p className="text-xs text-muted-foreground mt-0.5">
+                        <p className="text-xs text-muted-foreground mt-0.5 text-pretty">
                             Monitoring sinkronisasi Work Order K-PRO terhadap Material Lensa Rekon
                         </p>
                     </div>
@@ -272,7 +278,7 @@ export const KproRekonAnalyticsPanel: React.FC = () => {
                     >
                         <SelectTrigger
                             aria-label="Pilih rentang waktu analisa K-PRO"
-                            className="h-8 text-xs w-32 border-border/80"
+                            className="h-8 text-xs w-36 border-border/80"
                         >
                             <SelectValue placeholder="Rentang Waktu" />
                         </SelectTrigger>
@@ -349,7 +355,7 @@ export const KproRekonAnalyticsPanel: React.FC = () => {
                             <span className="text-lg font-bold font-mono tabular-nums text-foreground">
                                 {summary.totalOrders.toLocaleString('id-ID')}
                             </span>
-                            <span className="text-[11px] text-muted-foreground">order</span>
+                            <span className="text-xs text-muted-foreground">order</span>
                         </div>
                         <span className="text-[11px] text-muted-foreground mt-0.5 truncate">
                             {activeWarehouseLabel}
@@ -366,7 +372,7 @@ export const KproRekonAnalyticsPanel: React.FC = () => {
                             <span className="text-lg font-bold font-mono tabular-nums text-foreground">
                                 {summary.totalRekonLensa.toLocaleString('id-ID')}
                             </span>
-                            <span className="text-[11px] text-muted-foreground">order</span>
+                            <span className="text-xs text-muted-foreground">order</span>
                         </div>
                         <span className="text-xs text-emerald-700 dark:text-emerald-300 mt-0.5 font-medium">
                             Terekonsiliasi material
@@ -383,7 +389,7 @@ export const KproRekonAnalyticsPanel: React.FC = () => {
                             <span className="text-lg font-bold font-mono tabular-nums text-foreground">
                                 {summary.totalBelumRekon.toLocaleString('id-ID')}
                             </span>
-                            <span className="text-[11px] text-muted-foreground">order</span>
+                            <span className="text-xs text-muted-foreground">order</span>
                         </div>
                         <span className="text-xs text-muted-foreground mt-0.5">
                             Menunggu penyelesaian
@@ -403,7 +409,7 @@ export const KproRekonAnalyticsPanel: React.FC = () => {
                                 {summary.persentaseRekon}%
                             </span>
                             <span
-                                className={`text-[11px] font-mono font-semibold px-2 py-0.5 rounded-full border ${complianceBadgeColor}`}
+                                className={`text-xs font-mono font-semibold px-2 py-0.5 rounded-full border ${complianceBadgeColor}`}
                             >
                                 {summary.persentaseRekon >= 80
                                     ? 'Tinggi'
@@ -440,7 +446,7 @@ export const KproRekonAnalyticsPanel: React.FC = () => {
                                 Tren Harian Order vs Rekon ({activeWarehouseLabel})
                             </h3>
                         </div>
-                        <span className="text-[11px] font-mono text-muted-foreground">
+                        <span className="text-xs font-mono text-muted-foreground">
                             {dailyTrend.length} hari terdata
                         </span>
                     </div>
@@ -474,15 +480,15 @@ export const KproRekonAnalyticsPanel: React.FC = () => {
                                 Peringkat Gudang ({selectedDays} Hari)
                             </h3>
                         </div>
-                        <span className="text-[11px] text-muted-foreground">
+                        <span className="text-xs text-muted-foreground">
                             Klik gudang untuk filter
                         </span>
                     </div>
 
                     <div className="flex-1 flex flex-col gap-2 overflow-y-auto max-h-72.5 pr-1">
                         {isLoading ? (
-                            Array.from({ length: 5 }).map((_, i) => (
-                                <Skeleton key={`skel-row-${i}`} className="h-11 rounded-lg" />
+                            ['r1', 'r2', 'r3', 'r4', 'r5'].map((rowKey) => (
+                                <Skeleton key={rowKey} className="h-11 rounded-lg" />
                             ))
                         ) : warehouseRollup.length === 0 ? (
                             <div className="flex flex-col items-center justify-center h-full min-h-50 text-muted-foreground text-xs gap-2">

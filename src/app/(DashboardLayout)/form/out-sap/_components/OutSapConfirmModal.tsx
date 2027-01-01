@@ -127,7 +127,7 @@ export function OutSapConfirmModal({
                     <div className="border border-border/70 rounded-xl overflow-hidden shadow-xs">
                         <div className="max-h-65 overflow-y-auto">
                             <Table>
-                                <TableHeader className="bg-muted/80 backdrop-blur-xs sticky top-0 z-10 border-b border-border">
+                                <TableHeader className="border-b border-border">
                                     <TableRow className="hover:bg-transparent">
                                         <TableHead className="w-12 text-center text-[11px] font-semibold uppercase tracking-wider">
                                             No
@@ -156,7 +156,7 @@ export function OutSapConfirmModal({
                                                 </TableCell>
                                                 <TableCell className="py-2.5">
                                                     <div className="flex flex-col gap-0.5">
-                                                        <span className="font-mono text-xs font-semibold text-primary">
+                                                        <span className="font-mono text-xs font-semibold text-primary dark:text-blue-400">
                                                             {String(mat?.code ?? '-')}
                                                         </span>
                                                         <span
@@ -167,8 +167,8 @@ export function OutSapConfirmModal({
                                                         </span>
                                                     </div>
                                                 </TableCell>
-                                                <TableCell className="text-center font-mono font-bold text-sm text-foreground">
-                                                    <span className="inline-block px-2 py-0.5 rounded bg-primary/10 text-primary border border-primary/20">
+                                                <TableCell className="text-center font-mono font-bold text-sm tabular-nums text-foreground">
+                                                    <span className="inline-block px-2 py-0.5 rounded bg-primary/10 text-primary dark:text-blue-400 border border-primary/20">
                                                         {item.qty_req}
                                                     </span>
                                                 </TableCell>
@@ -184,7 +184,7 @@ export function OutSapConfirmModal({
                                         >
                                             Total Unit Kuantitas:
                                         </TableCell>
-                                        <TableCell className="text-center font-mono font-bold text-sm text-primary">
+                                        <TableCell className="text-center font-mono font-bold text-sm tabular-nums text-primary dark:text-blue-400">
                                             {totalQty}
                                         </TableCell>
                                     </TableRow>

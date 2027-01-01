@@ -3,13 +3,14 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Loader2, Plus, Trash2 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
-import { useFieldArray, useForm } from 'react-hook-form';
+import { useEffect, useId, useState } from 'react';
+import { Controller, useFieldArray, useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ModalDialog } from '@/components/ui/modal-dialog';
+import { sanitizeDigits } from '@/lib/utils';
 import { getRekonEditData, submitEditRekon } from '../_actions/edit-rekon-actions';
 import type { HasilRekonData } from '../_actions/rekon-actions';
 
@@ -47,6 +48,7 @@ interface EditRekonModalProps {
 
 export default function EditRekonModal({ isOpen, onClose, rowData }: EditRekonModalProps) {
     const router = useRouter();
+    const formId = useId();
     const [isLoading, setIsLoading] = useState(false);
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [availableSapItems, setAvailableSapItems] = useState<
@@ -183,7 +185,7 @@ export default function EditRekonModal({ isOpen, onClose, rowData }: EditRekonMo
             item_id: undefined,
             designator_id: Number(firstAvailable.designator_id),
             sap_out_item_id: String(firstAvailable.sap_out_item_id),
-            new_qty: 1,
+            new_qty: 0,
             old_qty: 0,
             max_qty: max_qty,
             material_code: firstAvailable.code || '',
@@ -196,63 +198,112 @@ export default function EditRekonModal({ isOpen, onClose, rowData }: EditRekonMo
             isOpen={isOpen}
             onClose={onClose}
             title={`Edit Rekon: ${rowData?.trx_id}`}
+            description="Sesuaikan kuantitas material yang direkonsiliasi sesuai batas sisa SAP Out."
             className="sm:max-w-175"
+            preventOutsideClose
+            footer={
+                isLoading ? undefined : (
+                    <>
+                        <Button
+                            type="button"
+                            variant="outline"
+                            onClick={onClose}
+                            disabled={isSubmitting}
+                        >
+                            Batal
+                        </Button>
+                        <Button type="submit" form={formId} disabled={isSubmitting}>
+                            {isSubmitting ? (
+                                <>
+                                    <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                                    Menyimpan...
+                                </>
+                            ) : (
+                                'Simpan Perubahan'
+                            )}
+                        </Button>
+                    </>
+                )
+            }
         >
             {isLoading ? (
-                <div className="py-8 flex justify-center">
+                <div className="py-10 flex justify-center">
                     <Loader2 className="w-8 h-8 animate-spin text-primary" />
                 </div>
             ) : (
-                <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
-                    <div className="space-y-4 max-h-[60vh] overflow-y-auto pr-2">
+                <form id={formId} onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+                    <div className="space-y-3">
                         {fields.map((field, index) => {
                             const err = form.formState.errors.items?.[index]?.new_qty;
                             return (
                                 <div
                                     key={field.id}
-                                    className="flex items-start gap-4 p-4 border rounded-lg bg-muted/50"
+                                    className="flex flex-col sm:flex-row sm:items-start gap-3 p-4 border border-border/70 rounded-xl bg-muted/40"
                                 >
-                                    <div className="flex-1 space-y-2">
-                                        <div className="font-medium text-sm">
-                                            {field.material_code} - {field.material_name}
+                                    <div className="flex-1 min-w-0 space-y-1">
+                                        <div className="font-medium text-sm text-foreground">
+                                            <span className="font-mono text-primary dark:text-blue-400 font-semibold">
+                                                {field.material_code}
+                                            </span>{' '}
+                                            - {field.material_name}
                                         </div>
-                                        <div className="text-xs text-muted-foreground">
-                                            Maksimal Qty: {field.max_qty}
+                                        <div className="text-xs text-muted-foreground tabular-nums">
+                                            Maksimal Kuantitas: {field.max_qty}
                                         </div>
                                     </div>
 
-                                    <div className="w-32 flex flex-col gap-1">
-                                        <Input
-                                            id={`rekon_new_qty_${index}`}
-                                            aria-label={`Kuantitas baru untuk ${field.material_name}`}
-                                            type="number"
-                                            min="1"
-                                            step="1"
-                                            placeholder="0"
-                                            {...form.register(`items.${index}.new_qty`, {
-                                                setValueAs: (value: string) =>
-                                                    value === '' ? Number.NaN : Number(value),
-                                            })}
-                                        />
-                                        {err && (
-                                            <span className="text-xs text-destructive">
-                                                {err.message}
-                                            </span>
+                                    <div className="flex items-start gap-2 shrink-0">
+                                        <div className="w-28 flex flex-col gap-1">
+                                            <Controller
+                                                control={form.control}
+                                                name={`items.${index}.new_qty`}
+                                                render={({ field: qtyField }) => (
+                                                    <Input
+                                                        id={`rekon_new_qty_${index}`}
+                                                        aria-label={`Kuantitas baru untuk ${field.material_name}`}
+                                                        type="text"
+                                                        inputMode="numeric"
+                                                        placeholder="0"
+                                                        className="text-right font-mono tabular-nums"
+                                                        value={
+                                                            qtyField.value === 0 ||
+                                                            Number.isNaN(qtyField.value)
+                                                                ? ''
+                                                                : String(qtyField.value)
+                                                        }
+                                                        onChange={(e) => {
+                                                            const digits = sanitizeDigits(
+                                                                e.target.value
+                                                            );
+                                                            qtyField.onChange(
+                                                                digits === ''
+                                                                    ? Number.NaN
+                                                                    : Number(digits)
+                                                            );
+                                                        }}
+                                                    />
+                                                )}
+                                            />
+                                            {err && (
+                                                <span className="text-xs text-destructive">
+                                                    {err.message}
+                                                </span>
+                                            )}
+                                        </div>
+
+                                        {!field.item_id && (
+                                            <Button
+                                                type="button"
+                                                variant="ghost"
+                                                size="icon"
+                                                aria-label="Hapus baris item"
+                                                className="text-destructive hover:text-destructive hover:bg-destructive/10 shrink-0"
+                                                onClick={() => remove(index)}
+                                            >
+                                                <Trash2 className="w-4 h-4" />
+                                            </Button>
                                         )}
                                     </div>
-
-                                    {!field.item_id && (
-                                        <Button
-                                            type="button"
-                                            variant="ghost"
-                                            size="icon"
-                                            aria-label="Hapus baris item"
-                                            className="text-destructive hover:text-destructive hover:bg-destructive/10 mt-1"
-                                            onClick={() => remove(index)}
-                                        >
-                                            <Trash2 className="w-4 h-4" />
-                                        </Button>
-                                    )}
                                 </div>
                             );
                         })}
@@ -267,22 +318,6 @@ export default function EditRekonModal({ isOpen, onClose, rowData }: EditRekonMo
                         <Plus className="w-4 h-4 mr-2" />
                         Tambah Material
                     </Button>
-
-                    <div className="flex justify-end gap-2 mt-4 pt-4 border-t">
-                        <Button type="button" variant="ghost" onClick={onClose}>
-                            Batal
-                        </Button>
-                        <Button type="submit" disabled={isSubmitting}>
-                            {isSubmitting ? (
-                                <>
-                                    <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                                    Menyimpan...
-                                </>
-                            ) : (
-                                'Simpan Perubahan'
-                            )}
-                        </Button>
-                    </div>
                 </form>
             )}
         </ModalDialog>

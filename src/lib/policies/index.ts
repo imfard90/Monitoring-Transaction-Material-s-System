@@ -265,8 +265,8 @@ export function canAccessInOutTagHeaderScope(
     if (scope.kind === 'all') return true;
     if (scope.kind === 'none') return false;
 
-    const fromId = fromWhId !== null ? Number(fromWhId) : null;
-    const toId = toWhId !== null ? Number(toWhId) : null;
+    const fromId = fromWhId === null ? null : Number(fromWhId);
+    const toId = toWhId === null ? null : Number(toWhId);
 
     return (
         (fromId !== null && !Number.isNaN(fromId) && scope.ids.includes(fromId)) ||

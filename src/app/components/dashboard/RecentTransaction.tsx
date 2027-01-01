@@ -188,7 +188,7 @@ const RecentTransaction: React.FC<{ isStaff: boolean; warehouses: WarehouseOptio
     );
 
     return (
-        <Card className="border border-border/80 bg-card text-card-foreground shadow-xs rounded-xl transition-shadow duration-200 hover:shadow-sm p-3.5 sm:p-4 pb-1 motion-reduce:transition-none h-full w-full relative overflow-hidden flex flex-col justify-between">
+        <Card className="border border-border/80 bg-card text-card-foreground shadow-xs rounded-xl transition-shadow duration-200 hover:shadow-sm p-3.5 sm:p-4 motion-reduce:transition-none h-full w-full relative overflow-hidden flex flex-col justify-between">
             <div
                 className="absolute top-0 right-0 w-32 h-32 bg-linear-to-bl from-primary/5 to-transparent pointer-events-none"
                 aria-hidden="true"
@@ -211,7 +211,7 @@ const RecentTransaction: React.FC<{ isStaff: boolean; warehouses: WarehouseOptio
                         <button
                             type="button"
                             onClick={() => setCategoryFilter('all')}
-                            className={`px-2.5 py-1 min-h-6 text-[11px] font-medium rounded-sm transition-colors ${
+                            className={`px-2.5 py-1 min-h-7 text-[11px] font-medium rounded-sm transition-colors ${
                                 categoryFilter === 'all'
                                     ? 'bg-primary text-primary-foreground shadow-xs'
                                     : 'text-muted-foreground hover:text-foreground'
@@ -222,7 +222,7 @@ const RecentTransaction: React.FC<{ isStaff: boolean; warehouses: WarehouseOptio
                         <button
                             type="button"
                             onClick={() => setCategoryFilter('cable')}
-                            className={`px-2.5 py-1 min-h-6 text-[11px] font-medium rounded-sm transition-colors ${
+                            className={`px-2.5 py-1 min-h-7 text-[11px] font-medium rounded-sm transition-colors ${
                                 categoryFilter === 'cable'
                                     ? 'bg-primary text-primary-foreground shadow-xs'
                                     : 'text-muted-foreground hover:text-foreground'
@@ -233,7 +233,7 @@ const RecentTransaction: React.FC<{ isStaff: boolean; warehouses: WarehouseOptio
                         <button
                             type="button"
                             onClick={() => setCategoryFilter('accessories')}
-                            className={`px-2.5 py-1 min-h-6 text-[11px] font-medium rounded-sm transition-colors ${
+                            className={`px-2.5 py-1 min-h-7 text-[11px] font-medium rounded-sm transition-colors ${
                                 categoryFilter === 'accessories'
                                     ? 'bg-primary text-primary-foreground shadow-xs'
                                     : 'text-muted-foreground hover:text-foreground'

@@ -2,7 +2,7 @@
 
 import { format } from 'date-fns';
 import { id as localeId } from 'date-fns/locale';
-import { Check, Filter, Search, XCircle } from 'lucide-react';
+import { Check, Filter, XCircle } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { ConfirmDialog } from '@/app/components/shared/ConfirmDialog';
@@ -16,7 +16,15 @@ import {
     DialogHeader,
     DialogTitle,
 } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
+import { SearchField } from '@/components/ui/search-field';
+import {
+    Table,
+    TableBody,
+    TableCell,
+    TableHead,
+    TableHeader,
+    TableRow,
+} from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
 import type { StockOpnameLog } from '@/lib/repositories/stock-opname.repository';
 import { approveStockOpname, rejectStockOpname } from '../_actions/stock-opname-actions';
@@ -99,11 +107,11 @@ export function StockOpnameDetailPane({ open, onOpenChange, log, isStaff, onUpda
     return (
         <>
             <Dialog open={open} onOpenChange={onOpenChange}>
-                <DialogContent className="max-w-6xl max-h-[90vh] flex flex-col p-0 overflow-hidden border border-border">
-                    <DialogHeader className="p-6 pb-4 border-b border-border bg-muted/30">
-                        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-                            <div>
-                                <DialogTitle className="text-xl font-semibold">
+                <DialogContent className="sm:max-w-6xl max-h-[90dvh] flex flex-col p-0 gap-0 overflow-hidden border border-border">
+                    <DialogHeader className="shrink-0 p-5 sm:p-6 pr-12 pb-4 border-b border-border bg-muted/30">
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                            <div className="min-w-0">
+                                <DialogTitle className="text-lg sm:text-xl font-semibold">
                                     Detail Berita Acara Stock Opname #{log.id}
                                 </DialogTitle>
                                 <DialogDescription className="text-xs text-muted-foreground mt-0.5">
@@ -111,43 +119,43 @@ export function StockOpnameDetailPane({ open, onOpenChange, log, isStaff, onUpda
                                     {log.warehouse_name}
                                 </DialogDescription>
                             </div>
-                            <div>
-                                <StatusBadge status={log.status} />
-                            </div>
+                            <StatusBadge status={log.status} />
                         </div>
                     </DialogHeader>
 
-                    {/* Metadata Overview Card */}
-                    <div className="p-6 pb-2 grid grid-cols-2 sm:grid-cols-4 gap-3">
-                        <div className="rounded-lg border bg-card p-3">
-                            <span className="text-[11px] text-muted-foreground uppercase font-medium">
+                    {/* Metadata Overview Strip */}
+                    <div className="shrink-0 px-5 sm:px-6 pt-4 pb-2 grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
+                        <div className="rounded-lg border border-border/70 bg-muted/30 px-3 py-2">
+                            <span className="text-[11px] text-muted-foreground uppercase font-medium block">
                                 Gudang
                             </span>
-                            <p className="font-semibold text-sm mt-0.5">{log.warehouse_name}</p>
+                            <p className="font-semibold text-sm mt-0.5 truncate">
+                                {log.warehouse_name}
+                            </p>
                         </div>
-                        <div className="rounded-lg border bg-card p-3">
-                            <span className="text-[11px] text-muted-foreground uppercase font-medium">
+                        <div className="rounded-lg border border-border/70 bg-muted/30 px-3 py-2">
+                            <span className="text-[11px] text-muted-foreground uppercase font-medium block">
                                 Dibuat Oleh
                             </span>
                             <p className="font-mono text-sm mt-0.5">{log.created_by}</p>
-                            <span className="text-[10px] text-muted-foreground">
+                            <span className="text-[10px] text-muted-foreground block">
                                 {format(log.created_at, 'dd MMM yyyy HH:mm', { locale: localeId })}
                             </span>
                         </div>
-                        <div className="rounded-lg border bg-card p-3">
-                            <span className="text-[11px] text-muted-foreground uppercase font-medium">
+                        <div className="rounded-lg border border-border/70 bg-muted/30 px-3 py-2">
+                            <span className="text-[11px] text-muted-foreground uppercase font-medium block">
                                 Total Item
                             </span>
-                            <p className="font-mono font-semibold text-sm mt-0.5">
+                            <p className="font-mono font-semibold text-sm tabular-nums mt-0.5">
                                 {log.total_items} Material
                             </p>
                         </div>
-                        <div className="rounded-lg border bg-card p-3">
-                            <span className="text-[11px] text-muted-foreground uppercase font-medium">
+                        <div className="rounded-lg border border-border/70 bg-muted/30 px-3 py-2">
+                            <span className="text-[11px] text-muted-foreground uppercase font-medium block">
                                 Total Selisih
                             </span>
                             <p
-                                className={`font-mono font-semibold text-sm mt-0.5 ${log.total_difference > 0 ? 'text-destructive' : 'text-muted-foreground'}`}
+                                className={`font-mono font-semibold text-sm tabular-nums mt-0.5 ${log.total_difference > 0 ? 'text-destructive' : 'text-muted-foreground'}`}
                             >
                                 {log.total_difference} Unit
                             </p>
@@ -156,7 +164,7 @@ export function StockOpnameDetailPane({ open, onOpenChange, log, isStaff, onUpda
 
                     {/* Approver / Rejection note banner if available */}
                     {log.approved_by && (
-                        <div className="mx-6 p-3 rounded-lg border bg-muted/30 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                        <div className="shrink-0 mx-5 sm:mx-6 mt-1 p-3 rounded-lg border bg-muted/30 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-1">
                             <div>
                                 <span className="font-medium text-foreground">
                                     {log.status === 'approved'
@@ -182,17 +190,16 @@ export function StockOpnameDetailPane({ open, onOpenChange, log, isStaff, onUpda
                     )}
 
                     {/* Table Toolbar */}
-                    <div className="px-6 py-2 flex flex-col sm:flex-row items-center justify-between gap-3">
-                        <div className="relative w-full sm:w-72">
-                            <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-                            <Input
-                                aria-label="Cari kode atau nama material"
-                                placeholder="Cari kode atau nama material..."
-                                value={searchQuery}
-                                onChange={(e) => setSearchQuery(e.target.value)}
-                                className="pl-9 h-9 text-xs"
-                            />
-                        </div>
+                    <div className="shrink-0 px-5 sm:px-6 py-2 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
+                        <SearchField
+                            wrapperClassName="w-full sm:w-72"
+                            aria-label="Cari kode atau nama material"
+                            placeholder="Cari kode atau nama material..."
+                            value={searchQuery}
+                            onValueChange={setSearchQuery}
+                            onClear={() => setSearchQuery('')}
+                            className="h-9 text-xs"
+                        />
 
                         <Button
                             type="button"
@@ -207,52 +214,52 @@ export function StockOpnameDetailPane({ open, onOpenChange, log, isStaff, onUpda
                     </div>
 
                     {/* Materials Table */}
-                    <div className="flex-1 overflow-auto mx-6 mb-4 rounded-lg border border-border">
-                        <table className="w-full text-sm text-left">
-                            <thead className="sticky top-0 bg-muted/80 backdrop-blur-xs border-b border-border z-10 text-xs font-semibold uppercase text-muted-foreground">
-                                <tr>
-                                    <th className="px-4 py-3">Kode Material</th>
-                                    <th className="px-4 py-3">Deskripsi Material</th>
-                                    <th className="px-4 py-3 text-right">Qty Sistem MTMS</th>
-                                    <th className="px-4 py-3 text-right">Qty Fisik (SAP)</th>
-                                    <th className="px-4 py-3 text-right">Selisih</th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-border/40">
+                    <div className="flex-1 min-h-0 overflow-auto mx-5 sm:mx-6 mb-4 rounded-lg border border-border [&_[data-slot=table-container]]:overflow-visible">
+                        <Table>
+                            <TableHeader className="border-b border-border">
+                                <TableRow className="hover:bg-transparent">
+                                    <TableHead>Kode Material</TableHead>
+                                    <TableHead>Deskripsi Material</TableHead>
+                                    <TableHead className="text-right">Qty Sistem MTMS</TableHead>
+                                    <TableHead className="text-right">Qty Fisik (SAP)</TableHead>
+                                    <TableHead className="text-right">Selisih</TableHead>
+                                </TableRow>
+                            </TableHeader>
+                            <TableBody>
                                 {filteredDetails.length === 0 ? (
-                                    <tr>
-                                        <td
+                                    <TableRow>
+                                        <TableCell
                                             colSpan={5}
                                             className="py-8 text-center text-muted-foreground text-xs"
                                         >
                                             Tidak ada material yang sesuai kriteria pencarian.
-                                        </td>
-                                    </tr>
+                                        </TableCell>
+                                    </TableRow>
                                 ) : (
                                     filteredDetails.map((item) => (
-                                        <tr
+                                        <TableRow
                                             key={item.material_code}
                                             className="hover:bg-muted/40 transition-colors"
                                         >
-                                            <td className="px-4 py-2.5 font-mono text-xs font-medium">
+                                            <TableCell className="font-mono text-xs font-medium">
                                                 {item.material_code}
-                                            </td>
-                                            <td
-                                                className="px-4 py-2.5 text-xs text-foreground/90 max-w-xs truncate"
+                                            </TableCell>
+                                            <TableCell
+                                                className="text-xs text-foreground max-w-xs truncate"
                                                 title={item.material_name}
                                             >
                                                 {item.material_name || '-'}
-                                            </td>
-                                            <td className="px-4 py-2.5 text-xs text-right font-mono">
+                                            </TableCell>
+                                            <TableCell className="text-xs text-right font-mono tabular-nums">
                                                 {item.qty_system}
-                                            </td>
-                                            <td className="px-4 py-2.5 text-xs text-right font-mono font-medium">
+                                            </TableCell>
+                                            <TableCell className="text-xs text-right font-mono font-medium tabular-nums">
                                                 {item.qty_opname}
-                                            </td>
-                                            <td
-                                                className={`px-4 py-2.5 text-xs text-right font-mono font-bold ${
+                                            </TableCell>
+                                            <TableCell
+                                                className={`text-xs text-right font-mono font-bold tabular-nums ${
                                                     item.difference > 0
-                                                        ? 'text-emerald-600 dark:text-emerald-400'
+                                                        ? 'text-emerald-700 dark:text-emerald-400'
                                                         : item.difference < 0
                                                           ? 'text-destructive'
                                                           : 'text-muted-foreground'
@@ -261,20 +268,20 @@ export function StockOpnameDetailPane({ open, onOpenChange, log, isStaff, onUpda
                                                 {item.difference > 0
                                                     ? `+${item.difference}`
                                                     : item.difference}
-                                            </td>
-                                        </tr>
+                                            </TableCell>
+                                        </TableRow>
                                     ))
                                 )}
-                            </tbody>
-                        </table>
+                            </TableBody>
+                        </Table>
                     </div>
 
                     {/* Footer Actions */}
-                    <DialogFooter className="p-4 border-t border-border bg-muted/20 flex items-center justify-between sm:justify-between">
-                        <span className="text-xs text-muted-foreground">
+                    <DialogFooter className="shrink-0 mt-0 p-4 sm:px-6 border-t border-border bg-muted/30 flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-3">
+                        <span className="text-xs text-muted-foreground tabular-nums text-center sm:text-left">
                             Menampilkan {filteredDetails.length} dari {log.details.length} material
                         </span>
-                        <div className="flex gap-2">
+                        <div className="flex flex-wrap justify-end gap-2">
                             <Button
                                 variant="outline"
                                 onClick={() => onOpenChange(false)}
@@ -323,8 +330,8 @@ export function StockOpnameDetailPane({ open, onOpenChange, log, isStaff, onUpda
 
             {/* Reject Reason Dialog */}
             <Dialog open={showRejectDialog} onOpenChange={setShowRejectDialog}>
-                <DialogContent className="sm:max-w-md border border-border">
-                    <DialogHeader>
+                <DialogContent className="sm:max-w-md p-0 gap-0 overflow-hidden border border-border rounded-xl">
+                    <DialogHeader className="shrink-0 p-5 sm:p-6 pr-12 bg-muted/40 border-b border-border">
                         <DialogTitle className="text-lg font-semibold">
                             Alasan Penolakan
                         </DialogTitle>
@@ -333,7 +340,7 @@ export function StockOpnameDetailPane({ open, onOpenChange, log, isStaff, onUpda
                             gudang dapat melakukan verifikasi ulang.
                         </DialogDescription>
                     </DialogHeader>
-                    <div className="space-y-3 py-2">
+                    <div className="space-y-3 p-5 sm:p-6">
                         <Textarea
                             placeholder="Tuliskan catatan atau alasan penolakan (minimal 5 karakter)..."
                             value={rejectReason}
@@ -342,11 +349,11 @@ export function StockOpnameDetailPane({ open, onOpenChange, log, isStaff, onUpda
                             className="resize-none text-sm"
                             autoFocus
                         />
-                        <div className="flex justify-between items-center text-xs text-muted-foreground">
+                        <div className="flex justify-between items-center text-xs text-muted-foreground tabular-nums">
                             <span>{rejectReason.trim().length} / 5 karakter minimal</span>
                         </div>
                     </div>
-                    <DialogFooter className="gap-2 sm:gap-0">
+                    <DialogFooter className="shrink-0 mt-0 p-4 sm:px-6 bg-muted/30 border-t border-border">
                         <Button
                             variant="outline"
                             onClick={() => setShowRejectDialog(false)}

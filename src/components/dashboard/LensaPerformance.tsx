@@ -86,42 +86,40 @@ function MetricCard({
     const groupLabel = groupBy === 'service_area' ? 'Service Area' : 'Gudang';
 
     return (
-        <Card className="border border-border bg-card text-card-foreground shadow-sm rounded-xl transition-shadow duration-200 hover:shadow-md p-4 motion-reduce:transition-none w-full relative overflow-hidden flex flex-col">
+        <Card className="border border-border/80 bg-card text-card-foreground shadow-xs rounded-xl transition-shadow duration-200 hover:shadow-sm p-3.5 sm:p-4 motion-reduce:transition-none w-full relative overflow-hidden flex flex-col">
             <div
                 className="pointer-events-none absolute right-0 top-0 h-28 w-28 bg-linear-to-bl from-primary/5 to-transparent"
                 aria-hidden="true"
             />
 
-            {/* Header with Title, Description, and GroupBy Segmented Control */}
-            <div className="relative z-10 mb-3 flex items-start justify-between gap-2">
-                <div className="min-w-0 pr-1">
-                    <div className="flex items-center gap-2 flex-wrap">
-                        <h2 className="text-lg font-semibold tracking-tight text-foreground truncate">
-                            {title}
-                        </h2>
-                        {isOlap && (
-                            <Badge
-                                variant="outline"
-                                className="text-[11px] h-5 px-1.5 font-normal border-primary/30 text-primary bg-primary/5 shrink-0"
-                            >
-                                OLAP Data Mart
-                            </Badge>
-                        )}
-                    </div>
-                    <p className="text-xs text-muted-foreground font-normal mt-0.5">
-                        {description}
-                    </p>
+            {/* Header with full-width Title, Description, and GroupBy Segmented Control */}
+            <div className="relative z-10 mb-3 space-y-2">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <h2 className="text-base font-semibold tracking-tight text-foreground">
+                        {title}
+                    </h2>
+                    {isOlap && (
+                        <Badge
+                            variant="outline"
+                            className="text-[11px] h-5 px-1.5 font-normal border-primary/30 text-primary bg-primary/5 shrink-0"
+                        >
+                            OLAP Data Mart
+                        </Badge>
+                    )}
                 </div>
+                <p className="text-xs text-muted-foreground font-normal text-pretty">
+                    {description}
+                </p>
                 {onGroupByChange && (
                     <fieldset
-                        className="inline-flex items-center rounded-lg bg-muted/60 p-0.5 border border-border/80 text-[11px] font-medium shrink-0"
+                        className="inline-flex items-center rounded-lg bg-muted/60 p-0.5 text-[11px] font-medium"
                         aria-label={`Pilih pengelompokan untuk ${title}`}
                     >
                         <button
                             type="button"
                             onClick={() => onGroupByChange('warehouse')}
                             className={cn(
-                                'px-2 py-0.5 rounded-md transition-all duration-150 cursor-pointer',
+                                'px-2.5 py-1 min-h-7 rounded-md transition-all duration-150 cursor-pointer',
                                 groupBy === 'warehouse'
                                     ? 'bg-background text-foreground shadow-xs font-semibold'
                                     : 'text-muted-foreground hover:text-foreground'
@@ -134,7 +132,7 @@ function MetricCard({
                             type="button"
                             onClick={() => onGroupByChange('service_area')}
                             className={cn(
-                                'px-2 py-0.5 rounded-md transition-all duration-150 cursor-pointer',
+                                'px-2.5 py-1 min-h-7 rounded-md transition-all duration-150 cursor-pointer',
                                 groupBy === 'service_area'
                                     ? 'bg-background text-foreground shadow-xs font-semibold'
                                     : 'text-muted-foreground hover:text-foreground'
@@ -154,7 +152,12 @@ function MetricCard({
             </div>
 
             {/* Content List */}
-            <div className="relative z-10 mt-3 space-y-3 max-h-70 overflow-y-auto pr-1">
+            <section
+                aria-label={`Daftar ${title}`}
+                // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard users need focus to scroll overflowing data region (axe scrollable-region-focusable)
+                tabIndex={0}
+                className="relative z-10 mt-2.5 space-y-2.5 max-h-70 overflow-y-auto px-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-lg"
+            >
                 {isLoading ? (
                     <div className="space-y-3 py-1" role="status" aria-label={`Memuat ${title}`}>
                         {['lensa-skel-1', 'lensa-skel-2', 'lensa-skel-3'].map((skelId) => (
@@ -245,7 +248,7 @@ function MetricCard({
                         );
                     })
                 )}
-            </div>
+            </section>
         </Card>
     );
 }

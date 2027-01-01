@@ -1,6 +1,6 @@
 'use client';
 
-import { Check, CheckCircle2, Filter, Search } from 'lucide-react';
+import { Check, CheckCircle2, Filter } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { ConfirmDialog } from '@/app/components/shared/ConfirmDialog';
@@ -13,7 +13,15 @@ import {
     DialogHeader,
     DialogTitle,
 } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
+import { SearchField } from '@/components/ui/search-field';
+import {
+    Table,
+    TableBody,
+    TableCell,
+    TableHead,
+    TableHeader,
+    TableRow,
+} from '@/components/ui/table';
 import { saveStockOpname } from '../_actions/stock-opname-actions';
 
 export interface StockResult {
@@ -124,9 +132,9 @@ export function StockOpnameResultDialog({
     return (
         <>
             <Dialog open={open} onOpenChange={onOpenChange}>
-                <DialogContent className="max-w-5xl max-h-[90vh] flex flex-col p-0 overflow-hidden border border-border">
-                    <DialogHeader className="p-6 pb-4 border-b border-border bg-muted/30">
-                        <DialogTitle className="text-xl font-semibold">
+                <DialogContent className="sm:max-w-5xl max-h-[90dvh] flex flex-col p-0 gap-0 overflow-hidden border border-border">
+                    <DialogHeader className="shrink-0 p-5 sm:p-6 pr-12 pb-4 border-b border-border bg-muted/30">
+                        <DialogTitle className="text-lg sm:text-xl font-semibold">
                             Hasil Rekonsiliasi Stock Opname
                         </DialogTitle>
                         <DialogDescription className="text-sm text-muted-foreground">
@@ -134,7 +142,7 @@ export function StockOpnameResultDialog({
                             gudang{' '}
                             <span className="font-semibold text-foreground">{warehouseName}</span>.
                             {isStaff && (
-                                <span className="block mt-1 text-xs text-amber-600 dark:text-amber-400 font-medium">
+                                <span className="block mt-1 text-xs text-amber-700 dark:text-amber-400 font-medium">
                                     Hasil rekonsiliasi telah otomatis disimpan ke sistem sebagai
                                     pengajuan (Pending) dan menunggu peninjauan supervisor/admin.
                                 </span>
@@ -142,52 +150,53 @@ export function StockOpnameResultDialog({
                         </DialogDescription>
                     </DialogHeader>
 
-                    {/* Summary Cards */}
-                    <div className="p-6 pb-3 grid grid-cols-2 sm:grid-cols-4 gap-3">
-                        <div className="rounded-lg border bg-card p-3">
-                            <span className="text-xs text-muted-foreground uppercase font-medium">
+                    {/* Summary Strip */}
+                    <div className="shrink-0 px-5 sm:px-6 pt-4 pb-2 grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
+                        <div className="rounded-lg border border-border/70 bg-muted/30 px-3 py-2.5">
+                            <span className="text-[11px] text-muted-foreground uppercase font-medium block">
                                 Total Item
                             </span>
-                            <p className="text-xl font-bold font-mono mt-0.5">{stats.total}</p>
+                            <p className="text-lg sm:text-xl font-bold font-mono tabular-nums mt-0.5">
+                                {stats.total}
+                            </p>
                         </div>
-                        <div className="rounded-lg border bg-card p-3">
-                            <span className="text-xs text-muted-foreground uppercase font-medium">
+                        <div className="rounded-lg border border-border/70 bg-muted/30 px-3 py-2.5">
+                            <span className="text-[11px] text-muted-foreground uppercase font-medium block">
                                 Sesuai (Cocok)
                             </span>
-                            <p className="text-xl font-bold font-mono text-emerald-600 dark:text-emerald-400 mt-0.5">
+                            <p className="text-lg sm:text-xl font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-400 mt-0.5">
                                 {stats.matchCount}
                             </p>
                         </div>
-                        <div className="rounded-lg border bg-card p-3">
-                            <span className="text-xs text-muted-foreground uppercase font-medium">
+                        <div className="rounded-lg border border-border/70 bg-muted/30 px-3 py-2.5">
+                            <span className="text-[11px] text-muted-foreground uppercase font-medium block">
                                 Selisih Fisik (+)
                             </span>
-                            <p className="text-xl font-bold font-mono text-blue-600 dark:text-blue-400 mt-0.5">
+                            <p className="text-lg sm:text-xl font-bold font-mono tabular-nums text-blue-700 dark:text-blue-400 mt-0.5">
                                 +{stats.plusCount}
                             </p>
                         </div>
-                        <div className="rounded-lg border bg-card p-3">
-                            <span className="text-xs text-muted-foreground uppercase font-medium">
+                        <div className="rounded-lg border border-border/70 bg-muted/30 px-3 py-2.5">
+                            <span className="text-[11px] text-muted-foreground uppercase font-medium block">
                                 Selisih Fisik (-)
                             </span>
-                            <p className="text-xl font-bold font-mono text-destructive mt-0.5">
+                            <p className="text-lg sm:text-xl font-bold font-mono tabular-nums text-destructive mt-0.5">
                                 -{stats.minusCount}
                             </p>
                         </div>
                     </div>
 
                     {/* Table Filters */}
-                    <div className="px-6 py-2 flex flex-col sm:flex-row items-center justify-between gap-3">
-                        <div className="relative w-full sm:w-72">
-                            <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-                            <Input
-                                aria-label="Cari kode atau nama material"
-                                placeholder="Cari kode atau nama material..."
-                                value={searchQuery}
-                                onChange={(e) => setSearchQuery(e.target.value)}
-                                className="pl-9 h-9 text-xs"
-                            />
-                        </div>
+                    <div className="shrink-0 px-5 sm:px-6 py-2 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
+                        <SearchField
+                            wrapperClassName="w-full sm:w-72"
+                            aria-label="Cari kode atau nama material"
+                            placeholder="Cari kode atau nama material..."
+                            value={searchQuery}
+                            onValueChange={setSearchQuery}
+                            onClear={() => setSearchQuery('')}
+                            className="h-9 text-xs"
+                        />
 
                         <Button
                             type="button"
@@ -199,7 +208,7 @@ export function StockOpnameResultDialog({
                             <Filter className="h-3.5 w-3.5" />
                             {onlyDiff ? 'Tampilkan Semua Item' : 'Hanya Yang Berselisih'}
                             {stats.plusCount + stats.minusCount > 0 && (
-                                <span className="ml-1 rounded-full bg-background/20 px-1.5 py-0.2 text-[10px] font-bold">
+                                <span className="ml-1 rounded-full bg-background/20 px-1.5 py-0.2 text-[10px] font-bold tabular-nums">
                                     {stats.plusCount + stats.minusCount}
                                 </span>
                             )}
@@ -207,52 +216,52 @@ export function StockOpnameResultDialog({
                     </div>
 
                     {/* Materials Table */}
-                    <div className="flex-1 overflow-auto mx-6 mb-4 rounded-lg border border-border">
-                        <table className="w-full text-sm text-left">
-                            <thead className="sticky top-0 bg-muted/80 backdrop-blur-xs border-b border-border z-10 text-xs font-semibold uppercase text-muted-foreground">
-                                <tr>
-                                    <th className="px-4 py-3">Kode Material</th>
-                                    <th className="px-4 py-3">Deskripsi Material</th>
-                                    <th className="px-4 py-3 text-right">Saldo MTMS</th>
-                                    <th className="px-4 py-3 text-right">Fisik (SAP)</th>
-                                    <th className="px-4 py-3 text-right">Deviasi (Selisih)</th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-border/40">
+                    <div className="flex-1 min-h-0 overflow-auto mx-5 sm:mx-6 mb-4 rounded-lg border border-border [&_[data-slot=table-container]]:overflow-visible">
+                        <Table>
+                            <TableHeader className="border-b border-border">
+                                <TableRow className="hover:bg-transparent">
+                                    <TableHead>Kode Material</TableHead>
+                                    <TableHead>Deskripsi Material</TableHead>
+                                    <TableHead className="text-right">Saldo MTMS</TableHead>
+                                    <TableHead className="text-right">Fisik (SAP)</TableHead>
+                                    <TableHead className="text-right">Deviasi (Selisih)</TableHead>
+                                </TableRow>
+                            </TableHeader>
+                            <TableBody>
                                 {filteredResults.length === 0 ? (
-                                    <tr>
-                                        <td
+                                    <TableRow>
+                                        <TableCell
                                             colSpan={5}
                                             className="py-8 text-center text-muted-foreground text-xs"
                                         >
                                             Tidak ada material yang sesuai kriteria pencarian.
-                                        </td>
-                                    </tr>
+                                        </TableCell>
+                                    </TableRow>
                                 ) : (
                                     filteredResults.map((item) => (
-                                        <tr
+                                        <TableRow
                                             key={item.material_code}
                                             className="hover:bg-muted/40 transition-colors"
                                         >
-                                            <td className="px-4 py-2.5 font-mono text-xs font-medium">
+                                            <TableCell className="font-mono text-xs font-medium">
                                                 {item.material_code}
-                                            </td>
-                                            <td
-                                                className="px-4 py-2.5 text-xs text-foreground/90 max-w-xs truncate"
+                                            </TableCell>
+                                            <TableCell
+                                                className="text-xs text-foreground max-w-xs truncate"
                                                 title={item.material_name}
                                             >
                                                 {item.material_name || '-'}
-                                            </td>
-                                            <td className="px-4 py-2.5 text-xs text-right font-mono">
+                                            </TableCell>
+                                            <TableCell className="text-xs text-right font-mono tabular-nums">
                                                 {item.qty_system}
-                                            </td>
-                                            <td className="px-4 py-2.5 text-xs text-right font-mono font-medium">
+                                            </TableCell>
+                                            <TableCell className="text-xs text-right font-mono font-medium tabular-nums">
                                                 {item.qty_opname}
-                                            </td>
-                                            <td
-                                                className={`px-4 py-2.5 text-xs text-right font-mono font-bold ${
+                                            </TableCell>
+                                            <TableCell
+                                                className={`text-xs text-right font-mono font-bold tabular-nums ${
                                                     item.difference > 0
-                                                        ? 'text-emerald-600 dark:text-emerald-400'
+                                                        ? 'text-emerald-700 dark:text-emerald-400'
                                                         : item.difference < 0
                                                           ? 'text-destructive'
                                                           : 'text-muted-foreground'
@@ -261,20 +270,20 @@ export function StockOpnameResultDialog({
                                                 {item.difference > 0
                                                     ? `+${item.difference}`
                                                     : item.difference}
-                                            </td>
-                                        </tr>
+                                            </TableCell>
+                                        </TableRow>
                                     ))
                                 )}
-                            </tbody>
-                        </table>
+                            </TableBody>
+                        </Table>
                     </div>
 
                     {/* Actions Footer */}
-                    <DialogFooter className="p-4 border-t border-border bg-muted/20 flex items-center justify-between sm:justify-between">
-                        <span className="text-xs text-muted-foreground">
+                    <DialogFooter className="shrink-0 mt-0 p-4 sm:px-6 border-t border-border bg-muted/30 flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-3">
+                        <span className="text-xs text-muted-foreground tabular-nums text-center sm:text-left">
                             Menampilkan {filteredResults.length} dari {results.length} material
                         </span>
-                        <div className="flex gap-2">
+                        <div className="flex flex-wrap justify-end gap-2">
                             {isStaff ? (
                                 <Button variant="default" onClick={() => onOpenChange(false)}>
                                     Tutup

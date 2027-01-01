@@ -1,4 +1,3 @@
-import { AnimatePresence, motion } from 'framer-motion';
 import { Skeleton } from '@/components/ui/skeleton';
 import { flexRender, type Row, type RowData, type Table } from '@/lib/table';
 import { cn } from '@/lib/utils';
@@ -25,12 +24,14 @@ export function DataTable<TData extends RowData>({
     rowClassName,
 }: DataTableProps<TData>) {
     const rows = table.getRowModel().rows;
-    const shouldAnimate = rows.length > 0 && rows.length <= 25;
 
     return (
-        <div
+        <section
+            // biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard access for horizontally/vertically scrollable table viewport
+            tabIndex={0}
+            aria-label="Tabel data dapat digulir"
             className={cn(
-                'w-full min-w-0 max-w-full overflow-x-auto border-y border-border/70 [overflow-anchor:auto]',
+                'w-full min-w-0 max-w-full overflow-x-auto border-y border-border/70 [overflow-anchor:auto] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
                 className
             )}
             style={maxHeight ? { maxHeight } : undefined}
@@ -43,13 +44,13 @@ export function DataTable<TData extends RowData>({
                     tableClassName
                 )}
             >
-                <thead className="text-sm text-foreground uppercase bg-muted border-b border-border sticky top-0 z-20">
+                <thead className="text-xs text-slate-700 dark:text-slate-200 uppercase tracking-wider bg-slate-200 dark:bg-slate-800 border-b border-border sticky top-0 z-20">
                     {table.getHeaderGroups().map((headerGroup) => (
-                        <tr key={headerGroup.id} className="bg-muted">
+                        <tr key={headerGroup.id}>
                             {headerGroup.headers.map((header) => (
                                 <th
                                     key={header.id}
-                                    className="px-3 py-1.5 font-semibold bg-muted"
+                                    className="px-3 py-2.5 font-semibold bg-slate-200 dark:bg-slate-800 border-b border-border"
                                     style={
                                         header.column.columnDef.size
                                             ? { width: header.column.columnDef.size }
@@ -70,14 +71,15 @@ export function DataTable<TData extends RowData>({
                 </thead>
                 <tbody>
                     {isLoading ? (
-                        Array.from({ length: skeletonRowCount }).map((_, rowIndex) => (
-                            // biome-ignore lint/suspicious/noArrayIndexKey: static skeleton placeholder, never reordered
-                            <tr key={`skeleton-${rowIndex}`} className="bg-background border-b">
-                                {table.getAllColumns().map((column, colIndex) => (
+                        Array.from({ length: skeletonRowCount }, (_, n) => n).map((rowNum) => (
+                            <tr
+                                key={`skeleton-${rowNum}`}
+                                className="bg-background border-b border-border/60"
+                            >
+                                {table.getAllColumns().map((column, colIdx) => (
                                     <td
-                                        // biome-ignore lint/suspicious/noArrayIndexKey: static skeleton placeholder, never reordered
-                                        key={`skeleton-cell-${colIndex}`}
-                                        className="px-3 py-2.5"
+                                        key={column.id}
+                                        className="px-3 py-2"
                                         style={
                                             column.columnDef.size
                                                 ? { width: column.columnDef.size }
@@ -85,7 +87,7 @@ export function DataTable<TData extends RowData>({
                                         }
                                     >
                                         <Skeleton className="h-4 w-full min-w-12.5 max-w-50" />
-                                        {rowIndex === 0 && colIndex === 0 && (
+                                        {rowNum === 0 && colIdx === 0 && (
                                             <span className="sr-only" role="status">
                                                 Memuat data...
                                             </span>
@@ -105,44 +107,32 @@ export function DataTable<TData extends RowData>({
                             </td>
                         </tr>
                     ) : (
-                        <AnimatePresence>
-                            {rows.map((row, i) => (
-                                <motion.tr
-                                    key={row.id}
-                                    initial={shouldAnimate ? { opacity: 0, y: 10 } : false}
-                                    animate={{ opacity: 1, y: 0 }}
-                                    transition={
-                                        shouldAnimate
-                                            ? { duration: 0.2, delay: i * 0.02 }
-                                            : { duration: 0 }
-                                    }
-                                    className={cn(
-                                        'bg-background border-b hover:bg-muted/50 motion-reduce:transition-none',
-                                        rowClassName?.(row)
-                                    )}
-                                >
-                                    {row.getVisibleCells().map((cell) => (
-                                        <td
-                                            key={cell.id}
-                                            className="px-3 py-1.5"
-                                            style={
-                                                cell.column.columnDef.size
-                                                    ? { width: cell.column.columnDef.size }
-                                                    : undefined
-                                            }
-                                        >
-                                            {flexRender(
-                                                cell.column.columnDef.cell,
-                                                cell.getContext()
-                                            )}
-                                        </td>
-                                    ))}
-                                </motion.tr>
-                            ))}
-                        </AnimatePresence>
+                        rows.map((row) => (
+                            <tr
+                                key={row.id}
+                                className={cn(
+                                    'bg-background border-b border-border/60 hover:bg-muted/40 transition-colors motion-reduce:transition-none',
+                                    rowClassName?.(row)
+                                )}
+                            >
+                                {row.getVisibleCells().map((cell) => (
+                                    <td
+                                        key={cell.id}
+                                        className="px-3 py-1.5"
+                                        style={
+                                            cell.column.columnDef.size
+                                                ? { width: cell.column.columnDef.size }
+                                                : undefined
+                                        }
+                                    >
+                                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                                    </td>
+                                ))}
+                            </tr>
+                        ))
                     )}
                 </tbody>
             </table>
-        </div>
+        </section>
     );
 }

@@ -102,9 +102,7 @@ export async function checkWinSyncBridgeHealth(): Promise<WinSyncBridgeHealth> {
                 configured: true,
                 online: false,
                 busy: false,
-                error: authRejected
-                    ? `AUTH_REJECTED: HTTP ${res.status}`
-                    : `HTTP ${res.status}`,
+                error: authRejected ? `AUTH_REJECTED: HTTP ${res.status}` : `HTTP ${res.status}`,
             };
         }
 

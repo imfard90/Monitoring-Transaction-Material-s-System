@@ -99,9 +99,10 @@ export const StockRunoutForecast: React.FC<{
             }),
             dataLabels: {
                 enabled: true,
-                offsetX: 16,
+                textAnchor: 'start',
+                offsetX: 6,
                 style: {
-                    fontSize: '10px',
+                    fontSize: '11px',
                     fontFamily: 'monospace',
                     fontWeight: 600,
                     colors: ['var(--foreground)'],
@@ -118,6 +119,7 @@ export const StockRunoutForecast: React.FC<{
             grid: {
                 borderColor: 'var(--color-border, rgba(0,0,0,0.08))',
                 strokeDashArray: 3,
+                padding: { right: 96 },
                 xaxis: { lines: { show: true } },
                 yaxis: { lines: { show: false } },
             },
@@ -127,7 +129,7 @@ export const StockRunoutForecast: React.FC<{
                 axisTicks: { show: false },
                 title: { text: 'Estimasi Sisa Hari Sebelum Stok Habis (Days of Supply)' },
                 labels: {
-                    style: { fontSize: '10px', fontFamily: 'monospace' },
+                    style: { fontSize: '11px', fontFamily: 'monospace' },
                     formatter: (val) => `${Number(val)}h`,
                 },
             },
@@ -196,14 +198,14 @@ export const StockRunoutForecast: React.FC<{
                         <Icon icon="solar:battery-charge-minimalistic-bold-duotone" width={20} />
                     </div>
                     <div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2 min-w-0">
                             <h2 className="text-base font-semibold tracking-tight text-foreground">
                                 Ketahanan Stok Gudang
                             </h2>
                             {criticalCount > 0 && (
                                 <Badge
                                     variant="outline"
-                                    className="text-[11px] uppercase font-mono px-1.5 py-0 border-rose-500/30 text-rose-800 dark:text-rose-300 bg-rose-500/10"
+                                    className="whitespace-nowrap shrink-0 text-[11px] uppercase font-mono px-1.5 py-0.5 border-rose-500/30 text-rose-800 dark:text-rose-300 bg-rose-500/10"
                                 >
                                     {criticalCount} Kritis
                                 </Badge>

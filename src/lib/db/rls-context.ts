@@ -1,10 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Pool, PoolClient } from 'pg';
-import {
-    type AuthorizationUser,
-    canAccessManagement,
-    resolveWarehouseScope,
-} from '@/lib/policies';
+import { type AuthorizationUser, canAccessManagement, resolveWarehouseScope } from '@/lib/policies';
 
 export interface DbRlsContext {
     strict: boolean;
@@ -130,10 +126,7 @@ export function getDbRlsContext(): DbRlsContext | undefined {
     return rlsStorage.getStore();
 }
 
-export function runWithDbRlsContext<T>(
-    context: DbRlsContextInput | undefined,
-    fn: () => T
-): T {
+export function runWithDbRlsContext<T>(context: DbRlsContextInput | undefined, fn: () => T): T {
     if (context === undefined) {
         return rlsStorage.run(undefined, fn);
     }
@@ -220,7 +213,8 @@ export function installRlsPoolProxy(pool: Pool): Pool {
         if (typeof cb === 'function') {
             prepareClient().then(
                 (client) => cb(undefined, client, (releaseArg) => client.release(releaseArg)),
-                (err) => cb(err instanceof Error ? err : new Error(String(err)), undefined, () => {})
+                (err) =>
+                    cb(err instanceof Error ? err : new Error(String(err)), undefined, () => {})
             );
             return undefined;
         }

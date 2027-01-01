@@ -271,11 +271,20 @@ export function ProfileApiKeyCard({ profileData }: ProfileApiKeyCardProps) {
                 isOpen={!!newlyGeneratedKey}
                 onClose={() => setNewlyGeneratedKey(null)}
                 title="API Key Berhasil Dibuat"
+                footer={
+                    <Button onClick={() => setNewlyGeneratedKey(null)}>
+                        Saya Sudah Menyimpan Kunci Ini
+                    </Button>
+                }
             >
-                <div className="space-y-4 py-2">
-                    <div className="p-3 bg-warning/10 border border-warning/20 rounded-lg text-warning-foreground text-sm space-y-1">
+                <div className="space-y-4">
+                    <div className="p-3 bg-warning/10 border border-warning/30 rounded-lg text-foreground text-sm space-y-1">
                         <div className="flex items-center gap-2 font-medium">
-                            <Icon icon="lucide:alert-triangle" width="16" />
+                            <Icon
+                                icon="lucide:alert-triangle"
+                                width="16"
+                                className="text-warning shrink-0"
+                            />
                             Penting: Simpan Kunci Sekarang
                         </div>
                         <p className="text-xs leading-relaxed text-muted-foreground">
@@ -320,12 +329,6 @@ export function ProfileApiKeyCard({ profileData }: ProfileApiKeyCardProps) {
                         Status approval API akun Anda telah di-reset ke menunggu persetujuan Admin.
                         Kunci ini akan aktif setelah disetujui di Management User.
                     </p>
-
-                    <div className="flex justify-end pt-3 border-t">
-                        <Button onClick={() => setNewlyGeneratedKey(null)}>
-                            Saya Sudah Menyimpan Kunci Ini
-                        </Button>
-                    </div>
                 </div>
             </ModalDialog>
         </StaggerItem>

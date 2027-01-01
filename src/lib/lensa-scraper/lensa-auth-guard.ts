@@ -8,6 +8,12 @@ export type LensaAuthErrorCode =
     | 'LENSA_AUTH_COOLDOWN'
     | 'LENSA_LOGIN_PAGE_ERROR';
 
+export interface LensaAuthGuardIssue {
+    code: 'LENSA_INVALID_CREDENTIALS' | 'LENSA_ACCOUNT_LOCKED' | 'LENSA_AUTH_COOLDOWN';
+    message: string;
+    occurredAt?: string;
+}
+
 export const LENSA_SESSION_KEY_PREFIX = 'lensa_session:';
 const LENSA_CRED_FAIL_KEY_PREFIX = 'lensa_auth_fail:';
 const LENSA_AUTH_STATE_KEY_PREFIX = 'lensa_auth_state:';
@@ -71,7 +77,9 @@ export function computeLensaCredentialDigest(username: string, password: string)
         .slice(0, 16);
 }
 
-export function classifyLensaLoginFailure(detailText: string): 'LENSA_ACCOUNT_LOCKED' | 'LENSA_INVALID_CREDENTIALS' {
+export function classifyLensaLoginFailure(
+    detailText: string
+): 'LENSA_ACCOUNT_LOCKED' | 'LENSA_INVALID_CREDENTIALS' {
     if (/terkunci|locked|terblokir|blocked|suspend|dinonaktifkan/i.test(detailText)) {
         return 'LENSA_ACCOUNT_LOCKED';
     }
@@ -152,7 +160,10 @@ async function readAuthState(username: string): Promise<LensaAuthGuardState | nu
  * 1. Jika username sedang berstatus terkunci atau melewati batas strike aman (< 3x SSO lockout), langsung ditolak tanpa hit SSO.
  * 2. Jika pasangan (username, password) yang sama persis sudah gagal sebelumnya, langsung ditolak (cooldown 24 jam) sehingga failback bisa langsung mencoba kandidat PIC berikutnya.
  */
-export async function assertCanAttemptLensaLogin(username: string, password: string): Promise<void> {
+export async function assertCanAttemptLensaLogin(
+    username: string,
+    password: string
+): Promise<void> {
     const cleanUser = username.trim();
     if (!cleanUser || !password) {
         throw new LensaAuthError(
@@ -217,10 +228,8 @@ export async function recordLensaAuthFailure(params: {
     const prev = await readAuthState(cleanUser);
     const prevDigests = prev?.failedDigests ?? [];
     const alreadyCounted = prevDigests.includes(digest);
-    const nextDigests = alreadyCounted
-        ? prevDigests
-        : [...prevDigests.slice(-9), digest];
-    const nextStrikes = alreadyCounted ? prev?.strikes ?? 1 : (prev?.strikes ?? 0) + 1;
+    const nextDigests = alreadyCounted ? prevDigests : [...prevDigests.slice(-9), digest];
+    const nextStrikes = alreadyCounted ? (prev?.strikes ?? 1) : (prev?.strikes ?? 0) + 1;
 
     if (params.code === 'LENSA_ACCOUNT_LOCKED') {
         const nextState: LensaAuthGuardState = {
@@ -305,4 +314,69 @@ export async function clearLensaAuthGuards(username: string, password?: string):
         ops.push(safeRedisDel(credFailKey(cleanUser, digest)));
     }
     await Promise.all(ops);
+}
+
+/**
+ * Menginspeksi status kendala autentikasi aktif di Redis secara read-only
+ * untuk kredensial Lensa tertentu tanpa memicu login SSO.
+ */
+export async function inspectLensaAuthGuardIssue(
+    username: string,
+    password?: string
+): Promise<LensaAuthGuardIssue | null> {
+    const cleanUser = username.trim();
+    if (!cleanUser) return null;
+
+    const state = await readAuthState(cleanUser);
+    if (state?.lockedUntil && state.lockedUntil > Date.now()) {
+        if (state.explicitSsoLock) {
+            return {
+                code: 'LENSA_ACCOUNT_LOCKED',
+                message:
+                    state.lockReason ||
+                    `Akun Lensa [${cleanUser}] terkunci di SSO. Silakan unlock dan perbarui kredensial di Profil MTMS.`,
+                occurredAt: new Date(state.updatedAt).toISOString(),
+            };
+        }
+        return {
+            code: 'LENSA_AUTH_COOLDOWN',
+            message:
+                state.lockReason ||
+                `Autentikasi akun Lensa [${cleanUser}] sedang cooldown untuk mencegah akun terkunci di SSO.`,
+            occurredAt: new Date(state.updatedAt).toISOString(),
+        };
+    }
+
+    if (password) {
+        const digest = computeLensaCredentialDigest(cleanUser, password);
+        const failedCredRaw = await safeRedisGet(credFailKey(cleanUser, digest));
+        if (failedCredRaw) {
+            const fallbackMsg = `Kredensial Lensa [${cleanUser}] gagal login sebelumnya. Harap perbarui di Profil MTMS.`;
+            try {
+                const parsed: unknown = JSON.parse(failedCredRaw);
+                if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+                    return { code: 'LENSA_INVALID_CREDENTIALS', message: fallbackMsg };
+                }
+                const record = parsed as Record<string, unknown>;
+                const code =
+                    record.code === 'LENSA_ACCOUNT_LOCKED'
+                        ? 'LENSA_ACCOUNT_LOCKED'
+                        : 'LENSA_INVALID_CREDENTIALS';
+                const message =
+                    typeof record.message === 'string' && record.message.trim()
+                        ? record.message
+                        : fallbackMsg;
+                const occurredAt =
+                    typeof record.failedAt === 'string' ? record.failedAt : undefined;
+                return { code, message, occurredAt };
+            } catch {
+                return {
+                    code: 'LENSA_INVALID_CREDENTIALS',
+                    message: fallbackMsg,
+                };
+            }
+        }
+    }
+
+    return null;
 }

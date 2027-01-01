@@ -29,7 +29,7 @@ export default async function Layout({
 
     return (
         <SessionPermissionProvider value={permissionState}>
-            <div className="flex w-full h-[100dvh] overflow-hidden">
+            <div className="flex w-full h-dvh overflow-hidden">
                 <PresenceHeartbeat />
                 {/* Premium UI/UX: skip-to-content link for keyboard & screen-reader users (SKILL §2.3). */}
                 <nav aria-label="Navigasi akses cepat">
@@ -45,19 +45,13 @@ export default async function Layout({
                     <div className="xl:block hidden shrink-0">
                         <Sidebar />
                     </div>
-                    <div className="body-wrapper relative flex-1 min-w-0 w-full max-w-full bg-background flex flex-col h-[100dvh] overflow-hidden">
-                        {/* Fixed watermark background using CSS light-dark() (Baseline 2026) */}
-                        <div
-                            aria-hidden="true"
-                            className="pointer-events-none select-none absolute inset-0 z-0 overflow-hidden bg-watermark-branch transition-opacity duration-300"
-                        />
-
+                    <div className="body-wrapper relative flex-1 min-w-0 w-full max-w-full bg-background flex flex-col h-dvh overflow-hidden">
                         {/* Top Header */}
                         <Header />
                         {/* Body Content */}
                         <main
                             id="main-content"
-                            className="container mx-auto px-4 sm:px-6 lg:px-8 pt-6 lg:pt-8 pb-24 lg:pb-24 flex-1 flex flex-col overflow-y-auto overflow-x-hidden min-w-0 w-full max-w-full relative z-1"
+                            className="container mx-auto px-4 sm:px-5 lg:px-6 pt-4 pb-8 lg:pb-6 flex-1 flex flex-col overflow-y-auto overflow-x-hidden min-w-0 w-full max-w-full relative z-1"
                         >
                             {children}
                         </main>

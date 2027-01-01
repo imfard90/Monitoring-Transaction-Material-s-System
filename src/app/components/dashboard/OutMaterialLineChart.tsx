@@ -63,7 +63,7 @@ const OutMaterialLineChart: React.FC<{ isStaff: boolean; warehouses: WarehouseOp
     warehouses,
 }) => {
     const [selectedWh, setSelectedWh] = useState<string>('all');
-    const [selectedMaterial, setSelectedMaterial] = useState<string>('all');
+    const [selectedMaterial, setSelectedMaterial] = useState<string>('top5');
     const [timeframe, setTimeframe] = useState<TimeframeOption>(30);
 
     const targetWh = isStaff ? 'all' : selectedWh;
@@ -191,9 +191,14 @@ const OutMaterialLineChart: React.FC<{ isStaff: boolean; warehouses: WarehouseOp
         return { slicedDates: dates, slicedSeries: series };
     }, [chartData, timeframe]);
 
+    const isSingle = selectedMaterial !== 'top5' && selectedMaterial !== 'top10';
+
     // Filter series based on selected material code
     const filteredSeries = useMemo(() => {
-        if (selectedMaterial === 'all') {
+        if (selectedMaterial === 'top5') {
+            return slicedSeries.slice(0, 5);
+        }
+        if (selectedMaterial === 'top10') {
             return slicedSeries.slice(0, 10);
         }
         return slicedSeries.filter((s) => s.code === selectedMaterial);
@@ -201,7 +206,7 @@ const OutMaterialLineChart: React.FC<{ isStaff: boolean; warehouses: WarehouseOp
 
     // Ringkasan KPI material aktif
     const activeMaterialStats = useMemo(() => {
-        if (selectedMaterial !== 'all') {
+        if (isSingle) {
             const current = chartData.materials.find((m) => m.code === selectedMaterial);
             if (!current) return null;
             const s = slicedSeries.find((item) => item.code === selectedMaterial);
@@ -231,16 +236,15 @@ const OutMaterialLineChart: React.FC<{ isStaff: boolean; warehouses: WarehouseOp
         }
 
         const top1 = chartData.materials[0];
+        const limit = selectedMaterial === 'top5' ? 5 : 10;
         return {
             mode: 'all' as const,
-            count: Math.min(chartData.series.length, 10),
+            count: Math.min(chartData.series.length, limit),
             top1Name: top1 ? top1.label : '-',
             top1Qty: top1 ? top1.total30d : 0,
             top1Unit: top1 ? top1.unit : 'Unit',
         };
-    }, [selectedMaterial, chartData, slicedSeries, slicedDates, timeframe]);
-
-    const isSingle = selectedMaterial !== 'all';
+    }, [selectedMaterial, isSingle, chartData, slicedSeries, slicedDates, timeframe]);
 
     const ChartOptions: ApexOptions = {
         chart: {
@@ -282,7 +286,7 @@ const OutMaterialLineChart: React.FC<{ isStaff: boolean; warehouses: WarehouseOp
             },
         },
         legend: {
-            show: selectedMaterial === 'all',
+            show: !isSingle,
             position: 'top',
             horizontalAlign: 'right',
             fontSize: '11px',
@@ -371,7 +375,7 @@ const OutMaterialLineChart: React.FC<{ isStaff: boolean; warehouses: WarehouseOp
     };
 
     return (
-        <Card className="border border-border/80 bg-card text-card-foreground shadow-xs rounded-xl transition-shadow duration-200 hover:shadow-sm p-3.5 sm:p-4 motion-reduce:transition-none pb-1 h-full w-full relative overflow-hidden flex flex-col justify-between">
+        <Card className="border border-border/80 bg-card text-card-foreground shadow-xs rounded-xl transition-shadow duration-200 hover:shadow-sm p-3.5 sm:p-4 motion-reduce:transition-none h-full w-full relative overflow-hidden flex flex-col justify-between">
             <div
                 className="absolute top-0 left-0 w-full h-20 bg-linear-to-b from-primary/5 to-transparent pointer-events-none"
                 aria-hidden="true"
@@ -380,10 +384,10 @@ const OutMaterialLineChart: React.FC<{ isStaff: boolean; warehouses: WarehouseOp
             <div className="relative z-10 sm:flex items-center justify-between mb-2 gap-3">
                 <div>
                     <h2 className="text-base font-semibold tracking-tight text-foreground">
-                        Out Material per Hari ({timeframe} Hari Terakhir)
+                        Out Material per Hari
                     </h2>
                     <p className="text-xs text-muted-foreground font-normal mt-0.5">
-                        Tren konsumsi material harian
+                        Tren konsumsi material harian ({timeframe} hari terakhir)
                     </p>
                 </div>
 
@@ -393,7 +397,7 @@ const OutMaterialLineChart: React.FC<{ isStaff: boolean; warehouses: WarehouseOp
                         <button
                             type="button"
                             onClick={() => setTimeframe(7)}
-                            className={`px-2.5 py-1 min-h-6 text-[11px] font-medium rounded-sm transition-colors ${
+                            className={`px-2.5 py-1 min-h-7 text-[11px] font-medium rounded-sm transition-colors ${
                                 timeframe === 7
                                     ? 'bg-primary text-primary-foreground shadow-xs'
                                     : 'text-muted-foreground hover:text-foreground'
@@ -404,7 +408,7 @@ const OutMaterialLineChart: React.FC<{ isStaff: boolean; warehouses: WarehouseOp
                         <button
                             type="button"
                             onClick={() => setTimeframe(14)}
-                            className={`px-2.5 py-1 min-h-6 text-[11px] font-medium rounded-sm transition-colors ${
+                            className={`px-2.5 py-1 min-h-7 text-[11px] font-medium rounded-sm transition-colors ${
                                 timeframe === 14
                                     ? 'bg-primary text-primary-foreground shadow-xs'
                                     : 'text-muted-foreground hover:text-foreground'
@@ -415,7 +419,7 @@ const OutMaterialLineChart: React.FC<{ isStaff: boolean; warehouses: WarehouseOp
                         <button
                             type="button"
                             onClick={() => setTimeframe(30)}
-                            className={`px-2.5 py-1 min-h-6 text-[11px] font-medium rounded-sm transition-colors ${
+                            className={`px-2.5 py-1 min-h-7 text-[11px] font-medium rounded-sm transition-colors ${
                                 timeframe === 30
                                     ? 'bg-primary text-primary-foreground shadow-xs'
                                     : 'text-muted-foreground hover:text-foreground'
@@ -452,7 +456,8 @@ const OutMaterialLineChart: React.FC<{ isStaff: boolean; warehouses: WarehouseOp
                             <SelectValue placeholder="Pilih Material" />
                         </SelectTrigger>
                         <SelectContent>
-                            <SelectItem value="all">10 Material Teratas</SelectItem>
+                            <SelectItem value="top5">5 Material Teratas</SelectItem>
+                            <SelectItem value="top10">10 Material Teratas</SelectItem>
                             {chartData.materials.map((mat) => (
                                 <SelectItem key={mat.code} value={mat.code}>
                                     {mat.label}
@@ -515,20 +520,18 @@ const OutMaterialLineChart: React.FC<{ isStaff: boolean; warehouses: WarehouseOp
                                 </span>
                             </div>
                             <span className="text-border hidden sm:inline">|</span>
-                            <div className="flex items-center gap-1.5">
-                                <span className="text-xs text-muted-foreground">Terbanyak:</span>
+                            <div className="flex items-center gap-1.5 min-w-0">
+                                <span className="text-xs text-muted-foreground shrink-0">
+                                    Terbanyak:
+                                </span>
                                 <span className="font-semibold text-foreground font-mono truncate max-w-50">
                                     {activeMaterialStats.top1Name}
                                 </span>
-                                <span className="text-muted-foreground text-xs">
+                                <span className="text-muted-foreground text-xs shrink-0">
                                     ({activeMaterialStats.top1Qty.toLocaleString('id-ID')}{' '}
                                     {activeMaterialStats.top1Unit})
                                 </span>
                             </div>
-                            <span className="text-border hidden md:inline">|</span>
-                            <span className="text-xs text-muted-foreground italic hidden md:inline">
-                                Sorot titik garis untuk melihat detail per material
-                            </span>
                         </>
                     )}
                 </div>

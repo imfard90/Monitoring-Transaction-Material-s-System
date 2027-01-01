@@ -203,7 +203,7 @@ const SalesOverview: React.FC<{ isStaff: boolean; warehouses: WarehouseOption[] 
     }, []);
 
     return (
-        <Card className="border border-border/80 bg-card text-card-foreground shadow-xs rounded-xl transition-shadow duration-200 hover:shadow-sm p-3.5 sm:p-4 pb-1 h-full w-full relative overflow-hidden flex flex-col justify-between">
+        <Card className="border border-border/80 bg-card text-card-foreground shadow-xs rounded-xl transition-shadow duration-200 hover:shadow-sm p-3.5 sm:p-4 h-full w-full relative overflow-hidden flex flex-col justify-between">
             <div
                 className="absolute top-0 left-0 w-full h-20 bg-linear-to-b from-primary/5 to-transparent pointer-events-none"
                 aria-hidden="true"
@@ -242,7 +242,7 @@ const SalesOverview: React.FC<{ isStaff: boolean; warehouses: WarehouseOption[] 
                             type="button"
                             onClick={() => setViewMode('stacked')}
                             title="Tampilan Batang Bertumpuk"
-                            className={`px-2.5 py-1 min-h-6 text-[11px] font-medium rounded-sm transition-colors ${
+                            className={`px-2.5 py-1 min-h-7 text-[11px] font-medium rounded-sm transition-colors ${
                                 viewMode === 'stacked'
                                     ? 'bg-primary text-primary-foreground shadow-xs'
                                     : 'text-muted-foreground hover:text-foreground'
@@ -254,7 +254,7 @@ const SalesOverview: React.FC<{ isStaff: boolean; warehouses: WarehouseOption[] 
                             type="button"
                             onClick={() => setViewMode('grouped')}
                             title="Tampilan Batang Berdampingan"
-                            className={`px-2.5 py-1 min-h-6 text-[11px] font-medium rounded-sm transition-colors ${
+                            className={`px-2.5 py-1 min-h-7 text-[11px] font-medium rounded-sm transition-colors ${
                                 viewMode === 'grouped'
                                     ? 'bg-primary text-primary-foreground shadow-xs'
                                     : 'text-muted-foreground hover:text-foreground'
@@ -266,7 +266,7 @@ const SalesOverview: React.FC<{ isStaff: boolean; warehouses: WarehouseOption[] 
                             type="button"
                             onClick={() => setViewMode('area')}
                             title="Tampilan Kurva Area"
-                            className={`px-2.5 py-1 min-h-6 text-[11px] font-medium rounded-sm transition-colors ${
+                            className={`px-2.5 py-1 min-h-7 text-[11px] font-medium rounded-sm transition-colors ${
                                 viewMode === 'area'
                                     ? 'bg-primary text-primary-foreground shadow-xs'
                                     : 'text-muted-foreground hover:text-foreground'

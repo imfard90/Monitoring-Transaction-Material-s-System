@@ -1,6 +1,15 @@
 import { useEffect, useState } from 'react';
-import { Badge } from '@/components/ui/badge';
+import { StatusBadge } from '@/app/components/shared/StatusBadge';
+import { Button } from '@/components/ui/button';
 import { ModalDialog } from '@/components/ui/modal-dialog';
+import {
+    Table,
+    TableBody,
+    TableCell,
+    TableHead,
+    TableHeader,
+    TableRow,
+} from '@/components/ui/table';
 import type { OutMaterialItem, OutMaterialRow } from '@/lib/types/inventory';
 import { getOutMaterialItems } from '../_actions/out-material-actions';
 
@@ -36,101 +45,131 @@ export default function OutMaterialDetailModal({
         <ModalDialog
             isOpen={isOpen}
             onClose={onClose}
-            title="Out Material Detail"
+            title="Detail Pengeluaran Material"
+            description="Rincian transaksi dan daftar material yang dialokasikan kepada teknisi."
             className="sm:max-w-175"
+            footer={
+                <Button type="button" variant="outline" onClick={onClose}>
+                    Tutup
+                </Button>
+            }
         >
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4 bg-muted/50 p-4 rounded-md text-sm">
-                <div>
-                    <p className="text-muted-foreground mb-1">NIK Teknisi</p>
-                    <p className="font-medium">{row.nik_teknisi || '-'}</p>
+            <div className="space-y-5 min-w-0">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 bg-muted/40 border border-border/70 p-4 rounded-xl text-sm">
+                    <div>
+                        <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-1">
+                            NIK Teknisi
+                        </p>
+                        <p className="font-mono font-semibold text-foreground">
+                            {row.nik_teknisi || '-'}
+                        </p>
+                    </div>
+                    <div>
+                        <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-1">
+                            Nama Teknisi
+                        </p>
+                        <p className="font-semibold text-foreground">{row.nama_teknisi || '-'}</p>
+                    </div>
+                    <div>
+                        <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-1">
+                            ID Reservasi
+                        </p>
+                        <p className="font-mono font-medium text-foreground">
+                            {row.id_reservasi || '-'}
+                        </p>
+                    </div>
+                    <div>
+                        <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-1">
+                            Nomor SAP
+                        </p>
+                        <p className="font-mono font-medium text-foreground">
+                            {row.sap_number || '-'}
+                        </p>
+                    </div>
                 </div>
-                <div>
-                    <p className="text-muted-foreground mb-1">Nama Teknisi</p>
-                    <p className="font-medium">{row.nama_teknisi || '-'}</p>
-                </div>
-                <div>
-                    <p className="text-muted-foreground mb-1">ID Reservasi</p>
-                    <p className="font-medium">{row.id_reservasi || '-'}</p>
-                </div>
-                <div>
-                    <p className="text-muted-foreground mb-1">Nomor SAP</p>
-                    <p className="font-medium">{row.sap_number || '-'}</p>
-                </div>
-            </div>
 
-            <div className="mt-6">
-                <h4 className="font-semibold mb-3">Daftar Material</h4>
-                <div className="rounded-md border overflow-x-auto">
-                    <table className="w-full text-sm text-left">
-                        <thead className="bg-muted/50 text-foreground">
-                            <tr>
-                                <th className="px-4 py-3 border-b font-medium">No</th>
-                                <th className="px-4 py-3 border-b font-medium">Designator</th>
-                                <th className="px-4 py-3 border-b font-medium">Jumlah Diajukan</th>
-                                <th className="px-4 py-3 border-b font-medium">Jumlah Terpakai</th>
-                                <th className="px-4 py-3 border-b font-medium">Status</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {loading ? (
-                                <tr>
-                                    <td
-                                        colSpan={5}
-                                        className="text-center py-4 text-muted-foreground"
-                                        role="status"
-                                    >
-                                        Memuat data, mohon tunggu...
-                                    </td>
-                                </tr>
-                            ) : items.length === 0 ? (
-                                <tr>
-                                    <td
-                                        colSpan={5}
-                                        className="text-center py-4 text-muted-foreground"
-                                        role="status"
-                                    >
-                                        Tidak ada item yang ditemukan
-                                    </td>
-                                </tr>
-                            ) : (
-                                items.map((item, index) => {
-                                    // status logic: close if qty_req == qty_used else intech
-                                    const qtyReq = Number(item.qty_req) || 0;
-                                    const qtyUsed = Number(item.qty_used) || 0;
-                                    const status = qtyReq === qtyUsed ? 'close' : 'intech';
-
-                                    return (
-                                        <tr
-                                            key={item.id}
-                                            className="border-b last:border-b-0 hover:bg-muted/50"
+                <div className="space-y-2 min-w-0">
+                    <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                        Daftar Material
+                    </h4>
+                    <div className="rounded-lg border border-border overflow-x-auto min-w-0">
+                        <Table>
+                            <TableHeader>
+                                <TableRow>
+                                    <TableHead className="w-12 text-center text-xs uppercase">
+                                        No
+                                    </TableHead>
+                                    <TableHead className="text-xs uppercase">Designator</TableHead>
+                                    <TableHead className="text-right text-xs uppercase">
+                                        Diajukan
+                                    </TableHead>
+                                    <TableHead className="text-right text-xs uppercase">
+                                        Terpakai
+                                    </TableHead>
+                                    <TableHead className="text-center text-xs uppercase">
+                                        Status
+                                    </TableHead>
+                                </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                                {loading ? (
+                                    <TableRow>
+                                        <TableCell
+                                            colSpan={5}
+                                            className="text-center py-6 text-muted-foreground"
+                                            role="status"
                                         >
-                                            <td className="px-4 py-3">{index + 1}</td>
-                                            <td className="px-4 py-3">
-                                                {item.designator_code || '-'} -{' '}
-                                                {item.material_description}
-                                            </td>
-                                            <td className="px-4 py-3">{qtyReq}</td>
-                                            <td className="px-4 py-3">{qtyUsed}</td>
-                                            <td className="px-4 py-3">
-                                                <Badge
-                                                    variant={
-                                                        status === 'close' ? 'default' : 'secondary'
-                                                    }
-                                                    className={
-                                                        status === 'close'
-                                                            ? 'bg-success/10 text-success hover:bg-success/20'
-                                                            : 'bg-secondary/10 text-secondary hover:bg-secondary/20'
-                                                    }
-                                                >
-                                                    {status === 'close' ? 'Close' : 'Intech'}
-                                                </Badge>
-                                            </td>
-                                        </tr>
-                                    );
-                                })
-                            )}
-                        </tbody>
-                    </table>
+                                            Memuat data, mohon tunggu...
+                                        </TableCell>
+                                    </TableRow>
+                                ) : items.length === 0 ? (
+                                    <TableRow>
+                                        <TableCell
+                                            colSpan={5}
+                                            className="text-center py-6 text-muted-foreground"
+                                            role="status"
+                                        >
+                                            Tidak ada item yang ditemukan
+                                        </TableCell>
+                                    </TableRow>
+                                ) : (
+                                    items.map((item, index) => {
+                                        const qtyReq = Number(item.qty_req) || 0;
+                                        const qtyUsed = Number(item.qty_used) || 0;
+                                        const status = qtyReq === qtyUsed ? 'close' : 'intech';
+
+                                        return (
+                                            <TableRow key={item.id}>
+                                                <TableCell className="text-center font-mono text-xs text-muted-foreground">
+                                                    {index + 1}
+                                                </TableCell>
+                                                <TableCell className="text-sm">
+                                                    <span className="font-mono font-semibold text-primary dark:text-blue-400">
+                                                        {item.designator_code || '-'}
+                                                    </span>
+                                                    {item.material_description && (
+                                                        <span className="text-muted-foreground">
+                                                            {' '}
+                                                            - {item.material_description}
+                                                        </span>
+                                                    )}
+                                                </TableCell>
+                                                <TableCell className="text-right font-mono tabular-nums">
+                                                    {qtyReq}
+                                                </TableCell>
+                                                <TableCell className="text-right font-mono tabular-nums">
+                                                    {qtyUsed}
+                                                </TableCell>
+                                                <TableCell className="text-center">
+                                                    <StatusBadge status={status} />
+                                                </TableCell>
+                                            </TableRow>
+                                        );
+                                    })
+                                )}
+                            </TableBody>
+                        </Table>
+                    </div>
                 </div>
             </div>
         </ModalDialog>

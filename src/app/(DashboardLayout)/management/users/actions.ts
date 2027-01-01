@@ -11,10 +11,12 @@ import {
 } from '@/lib/auth-server';
 import { db, pool } from '@/lib/db/db';
 import { errors } from '@/lib/errors';
+import { actionLogger } from '@/lib/logger';
 import { canAssignRole, isSuperUserFromEnv, type RoleKey } from '@/lib/policies';
 import { batchGetUsersOnlineStatus } from '@/lib/presence';
 import { redis } from '@/lib/redis';
 import { rbacRepository } from '@/lib/repositories/rbac.repository';
+import { userRepository } from '@/lib/repositories/user.repository';
 import { logAuthEvent } from '@/lib/security/auth-audit.service';
 import {
     listUserDevices,
@@ -163,12 +165,22 @@ export async function getUsers() {
         .orderBy('auth.user.name', 'asc')
         .execute();
 
-    // Batch-query Redis presence & active RBAC/SBAC scopes
+    // Batch-query Redis presence, active RBAC/SBAC scopes, & Lensa credential issues
     const validNiks = users.map((u) => u.nik).filter((nik): nik is string => Boolean(nik));
-    const [onlineMap, allScopes] = await Promise.all([
+    const [onlineMap, allScopes, lensaIssues] = await Promise.all([
         batchGetUsersOnlineStatus(redis, validNiks),
         rbacRepository.getAllActiveUserScopes(),
+        userRepository.listLensaCredentialIssues().catch((err) => {
+            actionLogger.warn('[ManagementUsers] Gagal memeriksa status kredensial Lensa:', {
+                error: err instanceof Error ? err.message : String(err),
+            });
+            return [];
+        }),
     ]);
+
+    const lensaIssueByUserId = new Map(
+        lensaIssues.map((issue) => [issue.userId, { code: issue.code, message: issue.message }])
+    );
 
     const scopesByNik = new Map<string, typeof allScopes>();
     for (const s of allScopes) {
@@ -184,6 +196,7 @@ export async function getUsers() {
 
         return {
             ...user,
+            lensa_auth_error: lensaIssueByUserId.get(user.id) ?? null,
             twoFactorEnabled: user.twoFactorEnabled === true,
             active_devices_count: Number(user.active_devices_count || 0),
             is_online: user.nik ? (onlineMap.get(user.nik) ?? false) : false,
@@ -390,7 +403,11 @@ export async function revokeDeviceByAdmin(userId: string, deviceId: string) {
     const admin = await requirePermissionAccess('users:manage');
     const parsed = revokeDeviceSchema.safeParse({ userId, deviceId });
     if (!parsed.success) return { success: false, error: 'Parameter tidak valid' };
-    if (await isProtectedSuperUserTarget(Boolean(admin?.isSuperUser), { userId: parsed.data.userId })) {
+    if (
+        await isProtectedSuperUserTarget(Boolean(admin?.isSuperUser), {
+            userId: parsed.data.userId,
+        })
+    ) {
         return {
             success: false,
             error: 'Akses ditolak: Akun SuperUser hanya dapat dikelola oleh SuperUser.',
@@ -465,7 +482,9 @@ export async function toggleUserStatus(userId: string, isActive: boolean) {
     const parsed = userIdSchema.safeParse(userId);
     if (!parsed.success) return;
     if (await isProtectedSuperUserTarget(Boolean(admin?.isSuperUser), { userId: parsed.data })) {
-        throw errors.accessDenied('Akses ditolak: Akun SuperUser hanya dapat dikelola oleh SuperUser.');
+        throw errors.accessDenied(
+            'Akses ditolak: Akun SuperUser hanya dapat dikelola oleh SuperUser.'
+        );
     }
 
     await db
@@ -482,7 +501,9 @@ export async function deleteUser(userId: string) {
     const parsed = userIdSchema.safeParse(userId);
     if (!parsed.success) return;
     if (await isProtectedSuperUserTarget(Boolean(admin?.isSuperUser), { userId: parsed.data })) {
-        throw errors.accessDenied('Akses ditolak: Akun SuperUser hanya dapat dikelola oleh SuperUser.');
+        throw errors.accessDenied(
+            'Akses ditolak: Akun SuperUser hanya dapat dikelola oleh SuperUser.'
+        );
     }
 
     await db.deleteFrom('auth.user').where('id', '=', parsed.data).execute();
@@ -495,7 +516,9 @@ export async function toggleUserApiApproval(userId: string, apprApi: boolean) {
     const parsed = userIdSchema.safeParse(userId);
     if (!parsed.success) return;
     if (await isProtectedSuperUserTarget(Boolean(admin?.isSuperUser), { userId: parsed.data })) {
-        throw errors.accessDenied('Akses ditolak: Akun SuperUser hanya dapat dikelola oleh SuperUser.');
+        throw errors.accessDenied(
+            'Akses ditolak: Akun SuperUser hanya dapat dikelola oleh SuperUser.'
+        );
     }
 
     await db

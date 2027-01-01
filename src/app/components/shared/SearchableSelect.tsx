@@ -25,6 +25,7 @@ interface SearchableSelectProps {
     onValueChange: (value: string) => void;
     placeholder?: string;
     emptyText?: string;
+    ariaLabel?: string;
     className?: string;
     disabled?: boolean;
     modal?: boolean;
@@ -36,6 +37,7 @@ export function SearchableSelect({
     onValueChange,
     placeholder = 'Pilih opsi...',
     emptyText = 'Data tidak ditemukan.',
+    ariaLabel,
     className,
     disabled = false,
     modal = true,
@@ -53,6 +55,7 @@ export function SearchableSelect({
                     variant="outline"
                     role="combobox"
                     aria-expanded={open}
+                    aria-label={ariaLabel || selectedOption?.label || placeholder}
                     className={cn('w-full justify-between font-normal h-9 px-3', className)}
                     disabled={disabled}
                 >

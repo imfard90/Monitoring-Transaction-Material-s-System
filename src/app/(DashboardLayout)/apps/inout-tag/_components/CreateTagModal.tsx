@@ -3,7 +3,7 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, ChevronsUpDown, HelpCircle, Plus, Trash2 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import type { Control } from 'react-hook-form';
 import { Controller, useFieldArray, useForm } from 'react-hook-form';
 import { toast } from 'sonner';
@@ -33,7 +33,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import { useWarehouses } from '@/hooks/use-warehouses';
 import { queryKeys } from '@/lib/query-keys';
 import { generateIdempotencyKey, setIdempotencyKey } from '@/lib/security/idempotency-client';
-import { cn } from '@/lib/utils';
+import { cn, sanitizeDigits } from '@/lib/utils';
 import { createTag, getMaterialsWithStock, getWarehouses } from '../_actions/tag-actions';
 
 interface CreateTagModalProps {
@@ -80,6 +80,7 @@ type CreateTagFormValues = z.infer<typeof createTagSchema>;
 
 export default function CreateTagModal({ isOpen, onClose }: CreateTagModalProps) {
     const queryClient = useQueryClient();
+    const formId = useId();
 
     const [openFrom, setOpenFrom] = useState(false);
     const [openTo, setOpenTo] = useState(false);
@@ -156,12 +157,12 @@ export default function CreateTagModal({ isOpen, onClose }: CreateTagModalProps)
         },
         onSuccess: (res) => {
             if (res.success) {
-                toast.success(`Tag created successfully: ${res.id_trx}`);
+                toast.success(`Tag berhasil dibuat: ${res.id_trx}`);
                 queryClient.invalidateQueries({ queryKey: queryKeys.inoutTag.all });
                 queryClient.invalidateQueries({ queryKey: queryKeys.materials.all });
                 onClose();
             } else {
-                toast.error(res.error || 'Failed to create tag');
+                toast.error(res.error || 'Gagal membuat tag');
             }
         },
         onError: (error: Error) => {
@@ -177,11 +178,31 @@ export default function CreateTagModal({ isOpen, onClose }: CreateTagModalProps)
         <ModalDialog
             isOpen={isOpen}
             onClose={onClose}
-            title="Create New Tag"
+            title="Buat Tag Material"
+            description="Buat permintaan mutasi material antar gudang atau penerimaan vendor."
             className="sm:max-w-225"
             preventOutsideClose
+            footer={
+                <>
+                    <Button
+                        type="button"
+                        variant="outline"
+                        onClick={onClose}
+                        disabled={createMutation.isPending || isSubmitting}
+                    >
+                        Batal
+                    </Button>
+                    <Button
+                        type="submit"
+                        form={formId}
+                        disabled={createMutation.isPending || isSubmitting}
+                    >
+                        {createMutation.isPending || isSubmitting ? 'Menyimpan...' : 'Simpan Tag'}
+                    </Button>
+                </>
+            }
         >
-            <form onSubmit={handleSubmit(onSubmit)} className="space-y-6 py-4">
+            <form id={formId} onSubmit={handleSubmit(onSubmit)} className="space-y-6 min-w-0">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
                     {/* LEFT COLUMN */}
                     <div className="space-y-4">
@@ -192,6 +213,8 @@ export default function CreateTagModal({ isOpen, onClose }: CreateTagModalProps)
                                     <Button
                                         variant="outline"
                                         role="combobox"
+                                        aria-expanded={openFrom}
+                                        aria-label="Pilih gudang asal"
                                         className={cn(
                                             'w-full justify-between font-normal h-9 px-3',
                                             errors.fromWhId && 'border-destructive'
@@ -254,6 +277,8 @@ export default function CreateTagModal({ isOpen, onClose }: CreateTagModalProps)
                                     <Button
                                         variant="outline"
                                         role="combobox"
+                                        aria-expanded={openTo}
+                                        aria-label="Pilih gudang tujuan"
                                         className={cn(
                                             'w-full justify-between font-normal h-9 px-3',
                                             errors.toWhId && 'border-destructive'
@@ -363,16 +388,21 @@ export default function CreateTagModal({ isOpen, onClose }: CreateTagModalProps)
                                     render={({ field }) => (
                                         <Input
                                             id="create_tag_cost"
-                                            type="number"
-                                            min="0"
-                                            value={field.value ?? 0}
-                                            onChange={(e) =>
-                                                field.onChange(
-                                                    e.target.value === ''
-                                                        ? 0
-                                                        : Number(e.target.value)
-                                                )
+                                            type="text"
+                                            inputMode="numeric"
+                                            placeholder="0"
+                                            className="text-right font-mono tabular-nums"
+                                            value={
+                                                field.value === 0 || !field.value
+                                                    ? ''
+                                                    : String(field.value)
                                             }
+                                            onChange={(e) => {
+                                                const digits = sanitizeDigits(e.target.value);
+                                                field.onChange(
+                                                    digits === '' ? 0 : parseInt(digits, 10)
+                                                );
+                                            }}
                                         />
                                     )}
                                 />
@@ -405,16 +435,16 @@ export default function CreateTagModal({ isOpen, onClose }: CreateTagModalProps)
                         <p className="text-xs text-destructive">{errors.items.message}</p>
                     )}
 
-                    <div className="border rounded-md">
+                    <div className="border rounded-md overflow-x-auto min-w-0">
                         <Table>
-                            <TableHeader className="bg-muted/50">
+                            <TableHeader>
                                 <TableRow>
                                     <TableHead className="w-12 text-center">No</TableHead>
                                     <TableHead>Designator / Kode</TableHead>
                                     <TableHead>Deskripsi</TableHead>
                                     <TableHead className="w-24">Satuan</TableHead>
-                                    <TableHead className="w-24">Stok</TableHead>
-                                    <TableHead className="w-32">Jumlah</TableHead>
+                                    <TableHead className="w-24 text-right">Stok</TableHead>
+                                    <TableHead className="w-32 text-right">Jumlah</TableHead>
                                     <TableHead className="w-16 text-center">Aksi</TableHead>
                                 </TableRow>
                             </TableHeader>
@@ -445,20 +475,6 @@ export default function CreateTagModal({ isOpen, onClose }: CreateTagModalProps)
                             </TableBody>
                         </Table>
                     </div>
-                </div>
-
-                <div className="flex justify-end gap-3 border-t pt-4">
-                    <Button
-                        type="button"
-                        variant="outline"
-                        onClick={onClose}
-                        disabled={createMutation.isPending || isSubmitting}
-                    >
-                        Batal
-                    </Button>
-                    <Button type="submit" disabled={createMutation.isPending || isSubmitting}>
-                        {createMutation.isPending || isSubmitting ? 'Menyimpan...' : 'Simpan Tag'}
-                    </Button>
                 </div>
             </form>
         </ModalDialog>
@@ -496,6 +512,7 @@ function MaterialRowItem({
                                         variant="outline"
                                         role="combobox"
                                         aria-expanded={open}
+                                        aria-label={`Pilih kode material baris ${index + 1}`}
                                         className="w-full justify-between font-normal h-8 px-2"
                                     >
                                         <span className="truncate max-w-37.5">
@@ -555,8 +572,8 @@ function MaterialRowItem({
                                 {selectedMat?.description || '-'}
                             </TableCell>
                             <TableCell className="text-sm">{selectedMat?.unit || '-'}</TableCell>
-                            <TableCell className="text-sm font-semibold">
-                                {selectedMat?.qty_stock || '-'}
+                            <TableCell className="text-sm font-mono font-semibold text-right tabular-nums">
+                                {selectedMat?.qty_stock ?? '-'}
                             </TableCell>
                         </>
                     );
@@ -571,15 +588,17 @@ function MaterialRowItem({
                             <Input
                                 id={`create_tag_item_qty_${index}`}
                                 aria-label={`Jumlah kuantitas baris ${index + 1}`}
-                                type="number"
-                                min="1"
+                                type="text"
+                                inputMode="numeric"
                                 placeholder="0"
-                                className={cn('h-8', fieldState.error && 'border-destructive')}
-                                value={field.value ?? ''}
+                                className={cn(
+                                    'h-8 text-right font-mono tabular-nums',
+                                    fieldState.error && 'border-destructive'
+                                )}
+                                value={field.value === 0 || !field.value ? '' : String(field.value)}
                                 onChange={(e) => {
-                                    field.onChange(
-                                        e.target.value === '' ? '' : Number(e.target.value)
-                                    );
+                                    const digits = sanitizeDigits(e.target.value);
+                                    field.onChange(digits === '' ? '' : parseInt(digits, 10));
                                 }}
                             />
                             {fieldState.error && (

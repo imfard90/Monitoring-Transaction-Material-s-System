@@ -235,7 +235,7 @@ export default function TechnicianTable({
                     {/* Filter by WH */}
                     <div className="w-full sm:w-50">
                         <Select value={whFilter} onValueChange={setWhFilter}>
-                            <SelectTrigger>
+                            <SelectTrigger aria-label="Filter area layanan">
                                 <SelectValue placeholder="Filter Area Layanan" />
                             </SelectTrigger>
                             <SelectContent>

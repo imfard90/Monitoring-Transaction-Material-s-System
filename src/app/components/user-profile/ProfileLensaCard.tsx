@@ -1,6 +1,7 @@
 'use client';
 
 import { Icon } from '@iconify/react/dist/iconify.js';
+import { useQueryClient } from '@tanstack/react-query';
 import Image from 'next/image';
 import { useState, useTransition } from 'react';
 import { toast } from 'sonner';
@@ -14,16 +15,24 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { ModalDialog } from '@/components/ui/modal-dialog';
 import { StaggerItem } from '@/components/ui/motion/stagger-item';
+import type { LensaAccountAuthError } from '@/lib/db/database.types';
+import { queryKeys } from '@/lib/query-keys';
 
 interface ProfileLensaCardProps {
     profileData?: UserProfileData;
 }
 
 export function ProfileLensaCard({ profileData }: ProfileLensaCardProps) {
+    const queryClient = useQueryClient();
     const [isLensaDialogOpen, setIsLensaDialogOpen] = useState(false);
     const [lensaUsername, setLensaUsername] = useState('');
     const [lensaPassword, setLensaPassword] = useState('');
     const [isPending, startTransition] = useTransition();
+
+    const authError = (profileData?.lensa_acount?.auth_error ??
+        null) as LensaAccountAuthError | null;
+    const isLinked = Boolean(profileData?.lensa_acount);
+    const hasAuthError = Boolean(isLinked && authError?.code && authError?.message);
 
     const handleSaveLensa = async () => {
         if (!lensaUsername || !lensaPassword) {
@@ -38,6 +47,9 @@ export function ProfileLensaCard({ profileData }: ProfileLensaCardProps) {
                 setIsLensaDialogOpen(false);
                 setLensaUsername('');
                 setLensaPassword('');
+                await queryClient.invalidateQueries({
+                    queryKey: queryKeys.notifications.pending(),
+                });
             } else {
                 toast.error(result.error || 'Gagal menghubungkan akun Lensa');
             }
@@ -56,6 +68,9 @@ export function ProfileLensaCard({ profileData }: ProfileLensaCardProps) {
             const result = await deleteLensaAccount();
             if (result.success) {
                 toast.success('Koneksi Lensa berhasil diputus');
+                await queryClient.invalidateQueries({
+                    queryKey: queryKeys.notifications.pending(),
+                });
             } else {
                 toast.error(result.error || 'Gagal memutus akun Lensa');
             }
@@ -85,33 +100,71 @@ export function ProfileLensaCard({ profileData }: ProfileLensaCardProps) {
                     </div>
                 </div>
                 <span
-                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${profileData?.lensa_acount ? 'border-success/20 bg-success/10 text-success' : 'border-warning/20 bg-warning/10 text-warning'}`}
+                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${
+                        hasAuthError
+                            ? 'border-destructive/30 bg-destructive/10 text-destructive'
+                            : isLinked
+                              ? 'border-success/20 bg-success/10 text-success'
+                              : 'border-warning/20 bg-warning/10 text-warning'
+                    }`}
                 >
                     <Icon
                         icon={
-                            profileData?.lensa_acount
-                                ? 'lucide:check-circle'
-                                : 'lucide:alert-circle'
+                            hasAuthError
+                                ? 'lucide:alert-triangle'
+                                : isLinked
+                                  ? 'lucide:check-circle'
+                                  : 'lucide:alert-circle'
                         }
                         width="14"
                         aria-hidden="true"
                     />
-                    {profileData?.lensa_acount ? 'Terhubung' : 'Belum'}
+                    {hasAuthError
+                        ? authError?.code === 'LENSA_ACCOUNT_LOCKED'
+                            ? 'Terkunci SSO'
+                            : 'Terkendala'
+                        : isLinked
+                          ? 'Terhubung'
+                          : 'Belum'}
                 </span>
             </div>
+
+            {hasAuthError && authError && (
+                <div
+                    role="alert"
+                    className="flex items-start gap-2.5 rounded-lg border border-red-500/35 bg-red-50 p-3 text-xs dark:border-red-500/30 dark:bg-red-950/35"
+                >
+                    <Icon
+                        icon="lucide:alert-triangle"
+                        width="16"
+                        className="mt-0.5 shrink-0 text-red-700 dark:text-red-300"
+                        aria-hidden="true"
+                    />
+                    <div className="space-y-0.5 text-red-900 dark:text-red-200">
+                        <p className="font-semibold">
+                            Kredensial Lensa Terkendala — Perlu Diperbarui
+                        </p>
+                        <p className="text-red-800 dark:text-red-300">{authError.message}</p>
+                    </div>
+                </div>
+            )}
 
             <div className="grid min-h-44 grid-cols-1 gap-3 rounded-lg bg-muted/35 p-3 sm:grid-cols-[1fr_auto] sm:items-center sm:p-4">
                 <div className="flex flex-col items-start gap-3">
                     <div className="space-y-1">
                         <h6 className="font-medium text-foreground">
-                            {profileData?.lensa_acount
-                                ? 'Akun Lensa siap digunakan'
-                                : 'Hubungkan akun Lensa Anda'}
+                            {hasAuthError
+                                ? 'Akun Lensa memerlukan pembaruan kredensial'
+                                : isLinked
+                                  ? 'Akun Lensa siap digunakan'
+                                  : 'Hubungkan akun Lensa Anda'}
                         </h6>
                         <p className="max-w-md text-sm leading-relaxed text-muted-foreground">
-                            {profileData?.lensa_acount
-                                ? 'Kredensial tersimpan dengan aman dan digunakan untuk membantu proses pengambilan data inventaris.'
-                                : 'Sambungkan akun untuk membantu MTMS mengambil detail reservasi inventaris secara otomatis.'}
+                            {hasAuthError
+                                ? 'Klik Perbarui Akun untuk memasukkan username & password Lensa terbaru agar sinkronisasi otomatis kembali normal.'
+                                : isLinked
+                                  ? 'Kredensial tersimpan dengan aman dan digunakan untuk membantu proses pengambilan data inventaris.'
+                                  : 'Sambungkan akun untuk membantu MTMS mengambil detail reservasi inventaris secara otomatis.'}
                         </p>
                     </div>
                     {profileData?.lensa_acount ? (
@@ -182,8 +235,23 @@ export function ProfileLensaCard({ profileData }: ProfileLensaCardProps) {
                 isOpen={isLensaDialogOpen}
                 onClose={() => setIsLensaDialogOpen(false)}
                 title={profileData?.lensa_acount ? 'Perbarui Akun Lensa' : 'Hubungkan Akun Lensa'}
+                footer={
+                    <>
+                        <Button
+                            type="button"
+                            variant="outline"
+                            onClick={() => setIsLensaDialogOpen(false)}
+                            disabled={isPending}
+                        >
+                            Batal
+                        </Button>
+                        <Button type="button" onClick={handleSaveLensa} disabled={isPending}>
+                            {isPending ? 'Menyimpan...' : 'Simpan Kredensial'}
+                        </Button>
+                    </>
+                }
             >
-                <div className="space-y-4 pt-2">
+                <div className="space-y-4">
                     <p className="text-sm text-muted-foreground">
                         Kredensial Anda dienkripsi sebelum disimpan ke database dan hanya digunakan
                         untuk proses scraping otomatis.
@@ -211,19 +279,6 @@ export function ProfileLensaCard({ profileData }: ProfileLensaCardProps) {
                                 disabled={isPending}
                             />
                         </div>
-                    </div>
-                    <div className="flex justify-end gap-2 pt-2">
-                        <Button
-                            type="button"
-                            variant="outline"
-                            onClick={() => setIsLensaDialogOpen(false)}
-                            disabled={isPending}
-                        >
-                            Batal
-                        </Button>
-                        <Button type="button" onClick={handleSaveLensa} disabled={isPending}>
-                            {isPending ? 'Menyimpan...' : 'Simpan Kredensial'}
-                        </Button>
                     </div>
                 </div>
             </ModalDialog>

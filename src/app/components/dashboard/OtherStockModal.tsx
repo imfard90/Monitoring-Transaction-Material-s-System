@@ -99,7 +99,8 @@ export function OtherStockModal({
                 setSelectedRegional('all');
                 onClose();
             }}
-            className="flex max-h-[85dvh] w-[calc(100vw-2rem)] flex-col overflow-hidden p-4 sm:w-full sm:p-6 sm:max-w-5xl"
+            className="sm:max-w-5xl max-h-[85dvh]"
+            bodyClassName="flex flex-col gap-3 overflow-hidden"
             title={
                 <span className="flex min-w-0 items-center gap-2 text-base font-semibold">
                     <MapPin className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
@@ -116,6 +117,26 @@ export function OtherStockModal({
                 </span>
             }
             description={null}
+            footer={
+                !isLoading && rows.length > 0 ? (
+                    <div className="flex w-full items-center justify-between gap-3 text-xs text-muted-foreground">
+                        <span>
+                            {rows.length} gudang ditemukan
+                            {isFiltered && (
+                                <span className="ml-1 font-medium text-primary">
+                                    · {selectedRegional}
+                                </span>
+                            )}
+                        </span>
+                        <span>
+                            Total:{' '}
+                            <span className="font-semibold tabular-nums text-foreground">
+                                {totalStock.toLocaleString('id-ID')}
+                            </span>
+                        </span>
+                    </div>
+                ) : undefined
+            }
         >
             <div className="flex min-h-0 flex-1 flex-col gap-3">
                 <div className="flex flex-col gap-3 border-b border-border/60 pb-3 sm:flex-row sm:items-center sm:justify-between">
@@ -160,8 +181,8 @@ export function OtherStockModal({
                     <div className="min-h-0 flex-1 overflow-auto overscroll-contain [&_[data-slot=table-container]]:overflow-visible">
                         <div className="min-w-190 sm:min-w-0">
                             <Table>
-                                <TableHeader className="sticky top-0 z-10 bg-background">
-                                    <TableRow className="bg-muted/50 hover:bg-muted/50">
+                                <TableHeader>
+                                    <TableRow>
                                         <TableHead className="text-xs font-semibold uppercase tracking-wide text-muted-foreground whitespace-nowrap">
                                             Regional
                                         </TableHead>
@@ -223,7 +244,7 @@ export function OtherStockModal({
                                                     </span>
                                                 </TableCell>
                                                 <TableCell className="text-right">
-                                                    <span className="font-bold tabular-nums text-primary">
+                                                    <span className="font-bold tabular-nums text-primary dark:text-blue-400">
                                                         {row.stockH1.toLocaleString('id-ID')}
                                                     </span>
                                                 </TableCell>
@@ -235,26 +256,6 @@ export function OtherStockModal({
                         </div>
                     </div>
                 </div>
-
-                {/* Footer summary */}
-                {!isLoading && rows.length > 0 && (
-                    <div className="flex shrink-0 items-center justify-between gap-3 border-t border-border/60 pt-2 text-xs text-muted-foreground">
-                        <span>
-                            {rows.length} gudang ditemukan
-                            {isFiltered && (
-                                <span className="ml-1 font-medium text-primary">
-                                    · {selectedRegional}
-                                </span>
-                            )}
-                        </span>
-                        <span>
-                            Total:{' '}
-                            <span className="font-semibold tabular-nums text-foreground">
-                                {totalStock.toLocaleString('id-ID')}
-                            </span>
-                        </span>
-                    </div>
-                )}
             </div>
         </ModalDialog>
     );

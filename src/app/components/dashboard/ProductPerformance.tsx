@@ -90,7 +90,12 @@ export const ProductPerformance = () => {
             </div>
 
             {/* Content List */}
-            <div className="relative z-10 mt-2 space-y-2.5 max-h-80 overflow-y-auto pr-1">
+            <section
+                aria-label="Daftar performa gudang"
+                // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard users need focus to scroll overflowing data region (axe scrollable-region-focusable)
+                tabIndex={0}
+                className="relative z-10 mt-2 space-y-2.5 max-h-80 overflow-y-auto px-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-lg"
+            >
                 {isLoading ? (
                     <div
                         className="space-y-2.5 py-1"
@@ -157,7 +162,7 @@ export const ProductPerformance = () => {
                                             </span>
                                             <span
                                                 className={cn(
-                                                    'inline-flex items-center justify-center px-1.5 py-0.2 rounded-full text-[11px] font-mono font-bold border tabular-nums',
+                                                    'inline-flex items-center justify-center px-1.5 py-0.5 rounded-full text-[11px] font-mono font-bold border tabular-nums',
                                                     item.badgeClass
                                                 )}
                                             >
@@ -186,7 +191,7 @@ export const ProductPerformance = () => {
                         })}
                     </div>
                 )}
-            </div>
+            </section>
         </Card>
     );
 };

@@ -154,7 +154,7 @@ export async function revokeAllUserSessions(email: string, password: string) {
             .where('email', '=', normalizedEmail)
             .executeTakeFirst();
 
-        if (!user || user.is_active !== true) return { success: false };
+        if (user?.is_active !== true) return { success: false };
 
         const credentialAccount = await db
             .selectFrom('auth.account')

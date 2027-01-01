@@ -461,30 +461,32 @@ const LoginForm = () => {
                 isOpen={!!pendingLogin}
                 onClose={() => setPendingLogin(null)}
                 title="Sesi Aktif Ditemukan"
+                footer={
+                    <>
+                        <Button
+                            variant="outline"
+                            onClick={() => setPendingLogin(null)}
+                            disabled={isRevoking}
+                        >
+                            Batal
+                        </Button>
+                        <Button onClick={handleRevokeAndLogin} disabled={isRevoking}>
+                            {isRevoking ? (
+                                <>
+                                    <Loader2 className="size-4 animate-spin mr-2" />
+                                    Memproses...
+                                </>
+                            ) : (
+                                'Ya, Putuskan Sesi'
+                            )}
+                        </Button>
+                    </>
+                }
             >
                 <p className="text-sm text-muted-foreground">
                     Akun Anda terdeteksi masih login di perangkat atau browser lain. Apakah Anda
                     ingin memutuskan sesi tersebut dan login di sini?
                 </p>
-                <div className="flex justify-end gap-2 mt-4 pt-4 border-t">
-                    <Button
-                        variant="outline"
-                        onClick={() => setPendingLogin(null)}
-                        disabled={isRevoking}
-                    >
-                        Batal
-                    </Button>
-                    <Button onClick={handleRevokeAndLogin} disabled={isRevoking}>
-                        {isRevoking ? (
-                            <>
-                                <Loader2 className="size-4 animate-spin mr-2" />
-                                Memproses...
-                            </>
-                        ) : (
-                            'Ya, Putuskan Sesi'
-                        )}
-                    </Button>
-                </div>
             </ModalDialog>
 
             <MfaModal

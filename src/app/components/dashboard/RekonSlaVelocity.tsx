@@ -246,7 +246,7 @@ export const RekonSlaVelocity: React.FC<{
                                 {tier.count.toLocaleString('id-ID')}
                             </span>
                             <span
-                                className={`text-[11px] font-mono font-semibold px-1.5 py-0.2 rounded ${
+                                className={`text-[11px] font-mono font-semibold px-1.5 py-0.5 rounded ${
                                     tier.key === 'on_time'
                                         ? 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300'
                                         : tier.key === 'warning'

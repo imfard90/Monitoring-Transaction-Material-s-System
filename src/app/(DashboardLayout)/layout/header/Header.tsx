@@ -35,10 +35,10 @@ const Header = () => {
 
     return (
         <>
-            <header className="sticky top-0 z-10 w-full shrink-0 bg-background/80 backdrop-blur-md border-b border-border transition-colors duration-200">
+            <header className="sticky top-0 z-10 h-16 w-full shrink-0 bg-background/95 backdrop-blur-sm border-b border-border/80 flex items-center">
                 <nav
                     aria-label="Navigasi utama"
-                    className="flex justify-between items-center py-3 px-4 sm:px-6 lg:px-8 max-w-full"
+                    className="flex justify-between items-center w-full px-4 sm:px-6 lg:px-8 max-w-full"
                 >
                     {/* LEFT SECTION */}
                     <div className="flex items-center gap-2">
@@ -46,44 +46,44 @@ const Header = () => {
                         <button
                             type="button"
                             onClick={() => setIsOpen(true)}
-                            className="xl:hidden px-3 hover:text-primary text-foreground relative after:absolute after:w-10 after:h-10 after:rounded-full hover:after:bg-lightprimary after:bg-transparent rounded-full flex justify-center items-center cursor-pointer"
+                            className="xl:hidden h-9 w-9 hover:text-primary hover:bg-muted text-foreground rounded-lg flex justify-center items-center cursor-pointer transition-colors"
                             aria-label="Buka menu navigasi"
                         >
-                            <Icon icon="solar:hamburger-menu-linear" height={24} width={24} />
+                            <Icon icon="solar:hamburger-menu-linear" height={22} width={22} />
                         </button>
                         {/* Logo for mobile */}
-                        <div className="xl:hidden block ml-2">
+                        <div className="xl:hidden block ml-1">
                             <FullLogo />
                         </div>
                         {/* Search (Desktop & Tablet) */}
-                        <div className="hidden md:block relative ml-2 xl:ml-0">
+                        <div className="hidden md:block relative">
                             <Search />
                         </div>
                     </div>
 
                     {/* RIGHT SECTION */}
-                    <div className="flex items-center gap-2 sm:gap-3">
+                    <div className="flex items-center gap-1.5 sm:gap-2.5">
                         {/* Notification Bell */}
                         <NotificationBell />
 
                         {/* Theme Toggle */}
                         <button
                             type="button"
-                            className="h-9 w-9 hover:text-primary hover:bg-lightprimary group focus:ring-0 rounded-full flex justify-center items-center cursor-pointer transition-colors"
+                            className="h-9 w-9 hover:text-primary hover:bg-muted group rounded-lg flex justify-center items-center cursor-pointer transition-colors"
                             onClick={toggleMode}
                             aria-label="Toggle dark/light mode"
                         >
                             {theme === 'light' ? (
                                 <Icon
                                     icon="solar:moon-linear"
-                                    width="22"
-                                    className="text-foreground dark:text-muted-foreground group-hover:text-primary dark:group-hover:text-blue-400"
+                                    width="20"
+                                    className="text-muted-foreground group-hover:text-foreground"
                                 />
                             ) : (
                                 <Icon
                                     icon="solar:sun-linear"
-                                    width="22"
-                                    className="text-foreground dark:text-muted-foreground group-hover:text-primary dark:group-hover:text-blue-400"
+                                    width="20"
+                                    className="text-muted-foreground group-hover:text-foreground"
                                 />
                             )}
                         </button>

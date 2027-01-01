@@ -22,7 +22,7 @@ const FloatingInput = React.forwardRef<HTMLInputElement, FloatingInputProps>(
             error,
             startIcon,
             endIcon,
-            labelBg = 'bg-card',
+            labelBg: _labelBg = 'bg-card',
             id: explicitId,
             value,
             defaultValue,
@@ -39,64 +39,49 @@ const FloatingInput = React.forwardRef<HTMLInputElement, FloatingInputProps>(
         const inputId = explicitId || `floating-input-${generatedId}`;
         const errorId = `${inputId}-error`;
 
-        const [isFocused, setIsFocused] = React.useState(false);
-        const [hasValue, setHasValue] = React.useState(() => {
-            if (value !== undefined) return String(value).length > 0;
-            if (defaultValue !== undefined) return String(defaultValue).length > 0;
-            return false;
-        });
-
-        React.useEffect(() => {
-            if (value !== undefined) {
-                setHasValue(String(value).length > 0);
-            }
-        }, [value]);
-
-        const isFloating = isFocused || hasValue;
-
         const handleFocus = (e: React.FocusEvent<HTMLInputElement>) => {
-            setIsFocused(true);
             onFocus?.(e);
         };
 
         const handleBlur = (e: React.FocusEvent<HTMLInputElement>) => {
-            setIsFocused(false);
-            setHasValue(e.target.value.length > 0);
             onBlur?.(e);
         };
 
         const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-            setHasValue(e.target.value.length > 0);
             onChange?.(e);
         };
 
         return (
-            <div className={cn('relative w-full', containerClassName)}>
-                {/* Single outer continuous border container: wraps both icon and field text */}
+            <div className={cn('space-y-1.5 w-full', containerClassName)}>
+                <label
+                    htmlFor={inputId}
+                    className={cn(
+                        'block text-xs font-semibold text-foreground select-none',
+                        error && 'text-destructive'
+                    )}
+                >
+                    {label}
+                </label>
+
                 <div
                     className={cn(
-                        'group relative flex items-center w-full h-12 rounded-lg border transition-all duration-200',
-                        'bg-transparent',
-                        'hover:border-primary/50',
+                        'flex items-center w-full h-11 rounded-lg border transition-colors duration-150',
+                        'bg-background hover:border-primary/60',
                         'focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20',
-                        'focus-within:bg-primary/4 dark:focus-within:bg-primary/8',
                         error
-                            ? 'border-destructive focus-within:border-destructive focus-within:ring-destructive/20 focus-within:bg-destructive/3'
-                            : 'border-input/80',
+                            ? 'border-destructive focus-within:border-destructive focus-within:ring-destructive/20'
+                            : 'border-input',
                         (disabled || readOnly) &&
-                            'opacity-80 bg-muted/50 hover:border-input/80 cursor-not-allowed'
+                            'opacity-80 bg-muted/50 hover:border-input cursor-not-allowed'
                     )}
                 >
                     {startIcon ? (
-                        <div
-                            className={cn(
-                                'pl-3.5 pr-1 flex items-center justify-center transition-colors pointer-events-none select-none shrink-0',
-                                isFocused ? 'text-primary' : 'text-muted-foreground'
-                            )}
+                        <span
+                            className="pl-3 pr-1 flex items-center justify-center text-muted-foreground pointer-events-none select-none shrink-0"
                             aria-hidden="true"
                         >
                             {startIcon}
-                        </div>
+                        </span>
                     ) : null}
 
                     <input
@@ -109,14 +94,14 @@ const FloatingInput = React.forwardRef<HTMLInputElement, FloatingInputProps>(
                         disabled={disabled}
                         readOnly={readOnly}
                         data-floating-input="true"
-                        placeholder=" "
+                        placeholder={props.placeholder ?? label}
                         onFocus={handleFocus}
                         onBlur={handleBlur}
                         onChange={handleChange}
                         aria-invalid={Boolean(error)}
                         aria-describedby={error ? errorId : undefined}
                         className={cn(
-                            'peer block w-full h-full bg-transparent text-sm sm:text-base text-foreground font-medium',
+                            'block w-full h-full bg-transparent text-sm text-foreground font-medium placeholder:text-muted-foreground placeholder:font-normal',
                             'border-none outline-none ring-0 shadow-none',
                             'focus:outline-none focus:ring-0 focus:border-none focus-visible:outline-none focus-visible:ring-0 focus-visible:border-none',
                             'disabled:cursor-not-allowed read-only:cursor-default',
@@ -126,48 +111,15 @@ const FloatingInput = React.forwardRef<HTMLInputElement, FloatingInputProps>(
                         )}
                     />
 
-                    {/* Floating Label: bergerak memotong garis border atas saat fokus/terisi */}
-                    <label
-                        htmlFor={inputId}
-                        className={cn(
-                            'absolute pointer-events-none select-none transition-all duration-200 ease-out origin-left z-10',
-                            'motion-reduce:transition-none',
-                            isFloating
-                                ? cn(
-                                      'top-0 -translate-y-1/2 left-3 text-xs font-semibold px-1.5 rounded-xs',
-                                      labelBg,
-                                      error
-                                          ? 'text-destructive'
-                                          : isFocused
-                                            ? 'text-primary'
-                                            : 'text-muted-foreground'
-                                  )
-                                : cn(
-                                      'top-1/2 -translate-y-1/2 text-sm font-normal text-muted-foreground',
-                                      startIcon ? 'left-10' : 'left-3.5'
-                                  ),
-                            // CSS peer fallbacks for instant browser autofill
-                            'peer-focus:top-0 peer-focus:-translate-y-1/2 peer-focus:left-3 peer-focus:text-xs peer-focus:font-semibold peer-focus:text-primary peer-focus:px-1.5 peer-focus:bg-card',
-                            'peer-not-placeholder-shown:top-0 peer-not-placeholder-shown:-translate-y-1/2 peer-not-placeholder-shown:left-3 peer-not-placeholder-shown:text-xs peer-not-placeholder-shown:px-1.5 peer-not-placeholder-shown:bg-card',
-                            labelBg !== 'bg-card' && isFloating && labelBg
-                        )}
-                    >
-                        {label}
-                    </label>
-
                     {endIcon ? (
-                        <div className="pr-3 pl-1 flex items-center justify-center shrink-0">
+                        <div className="pr-2.5 pl-1 flex items-center justify-center shrink-0">
                             {endIcon}
                         </div>
                     ) : null}
                 </div>
 
                 {error ? (
-                    <p
-                        id={errorId}
-                        role="alert"
-                        className="mt-1.5 ml-1 text-xs font-medium text-destructive transition-all animate-in fade-in-50"
-                    >
+                    <p id={errorId} role="alert" className="text-xs font-medium text-destructive">
                         {error}
                     </p>
                 ) : null}

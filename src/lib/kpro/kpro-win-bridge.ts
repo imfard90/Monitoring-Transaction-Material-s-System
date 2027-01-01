@@ -168,9 +168,7 @@ export async function tryExecuteKproSyncViaWindows(params: {
     }
 
     const expectedKeys = new Set(targets.map((t) => `${t.witel}::${t.psbType}`));
-    const receivedKeys = new Set(
-        (env.data.targets ?? []).map((t) => `${t.witel}::${t.psbType}`)
-    );
+    const receivedKeys = new Set((env.data.targets ?? []).map((t) => `${t.witel}::${t.psbType}`));
     const missingKeys = Array.from(expectedKeys).filter((key) => !receivedKeys.has(key));
     if (missingKeys.length > 0) {
         kproLogger.warn(

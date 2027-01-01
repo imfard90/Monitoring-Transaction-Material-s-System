@@ -1,7 +1,12 @@
 export const Footer = () => {
+    const currentYear = new Intl.DateTimeFormat('en-US', {
+        year: 'numeric',
+        timeZone: 'Asia/Jakarta',
+    }).format(new Date());
+
     return (
-        <p className="mt-auto text-sm text-center text-muted-foreground font-medium py-4">
-            © 2026 MTMS develop by CreDEa brand by Dima Rafsa Berkarya - All rights reserved.
-        </p>
+        <footer className="mt-auto py-3 text-center text-xs text-muted-foreground font-medium">
+            {`© ${currentYear} Monitoring Transaction Material's System (MTMS). All rights reserved.`}
+        </footer>
     );
 };

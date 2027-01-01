@@ -7,14 +7,11 @@ import { useCallback, useState } from 'react';
 import type { DateRange } from 'react-day-picker';
 import { toast } from 'sonner';
 import { Card } from '@/components/ui/card';
-import { StaggerContainer } from '@/components/ui/motion/stagger-container';
-import { StaggerItem } from '@/components/ui/motion/stagger-item';
 import { useDebouncedCallback } from '@/hooks/use-debounce';
 import { useTableFilterNavigation } from '@/hooks/use-table-filters';
 import { formatWibTimestamp, parseFilterDateParam } from '@/lib/date-wib';
 import type { HasilRekonData } from '../_actions/rekon-actions';
 import { exportHasilRekonData } from '../_actions/rekon-export-actions';
-import ExportLoadingOverlay from './ExportLoadingOverlay';
 import HasilRekonTable from './HasilRekonTable';
 
 const EditRekonModal = dynamic(() => import('./EditRekonModal'), { ssr: false });
@@ -72,7 +69,6 @@ export default function HasilRekonClient({
     // State untuk fitur Export Excel
     const [isExportModalOpen, setIsExportModalOpen] = useState(false);
     const [isExporting, setIsExporting] = useState(false);
-    const [exportPeriodLabel, setExportPeriodLabel] = useState('');
 
     const [searchQuery, setSearchQuery] = useState(initialFilters?.search ?? '');
     const [warehouseFilter, setWarehouseFilter] = useState(initialFilters?.warehouse ?? 'all');
@@ -193,20 +189,24 @@ export default function HasilRekonClient({
     const handleExportConfirm = async (month: number, year: number) => {
         const monthName = MONTH_NAMES[month - 1] || `Bulan ${month}`;
         const periodLabel = `${monthName} ${year}`;
-        setExportPeriodLabel(periodLabel);
         setIsExportModalOpen(false);
         setIsExporting(true);
+        const loadingToastId = toast.loading(`Menyiapkan ekspor Excel (${periodLabel})...`);
 
         try {
             const result = await exportHasilRekonData({ month, year });
 
             if (!result.success) {
-                toast.error(result.error || 'Gagal mengekspor data hasil rekon.');
+                toast.error(result.error || 'Gagal mengekspor data hasil rekon.', {
+                    id: loadingToastId,
+                });
                 return;
             }
 
             if (!result.data || result.data.length === 0) {
-                toast.error(`Tidak ada data hasil rekon pada periode ${periodLabel}.`);
+                toast.error(`Tidak ada data hasil rekon pada periode ${periodLabel}.`, {
+                    id: loadingToastId,
+                });
                 return;
             }
 
@@ -258,13 +258,15 @@ export default function HasilRekonClient({
             document.body.removeChild(a);
 
             toast.success(
-                `Berhasil mengekspor ${result.data.length} baris data hasil rekon (${periodLabel}).`
+                `Berhasil mengekspor ${result.data.length} baris data hasil rekon (${periodLabel}).`,
+                { id: loadingToastId }
             );
         } catch (err: unknown) {
             toast.error(
                 err instanceof Error
                     ? err.message
-                    : 'Terjadi kesalahan saat memproses ekspor Excel.'
+                    : 'Terjadi kesalahan saat memproses ekspor Excel.',
+                { id: loadingToastId }
             );
         } finally {
             setIsExporting(false);
@@ -272,35 +274,34 @@ export default function HasilRekonClient({
     };
 
     return (
-        <StaggerContainer className="flex flex-col flex-1 w-full min-w-0 max-w-full md:h-full md:min-h-0">
-            <StaggerItem className="flex flex-col flex-1 w-full min-w-0 max-w-full md:h-full md:min-h-0">
-                <Card className="border border-border bg-card text-card-foreground shadow-sm rounded-xl transition-shadow duration-200 hover:shadow-md p-4 sm:p-5 motion-reduce:transition-none flex flex-col flex-1 w-full min-w-0 max-w-full overflow-hidden md:h-full md:min-h-0">
-                    <HasilRekonTable
-                        data={initialData}
-                        pagination={pagination}
-                        onPaginationChange={handlePaginationChange}
-                        searchQuery={searchQuery}
-                        onSearchChange={handleSearchChange}
-                        dateRange={dateRange}
-                        onDateRangeChange={handleDateRangeChange}
-                        warehouseFilter={warehouseFilter}
-                        onWarehouseFilterChange={handleWarehouseChange}
-                        typeFilter={typeFilter}
-                        onTypeFilterChange={handleTypeChange}
-                        materialFilter={materialFilter}
-                        onMaterialFilterChange={handleMaterialChange}
-                        uniqueWarehouses={filterOptions.warehouses}
-                        uniqueTypes={filterOptions.types}
-                        uniqueMaterials={filterOptions.materials}
-                        onClearFilters={handleClearFilters}
-                        onEditClick={(row) => {
-                            setEditRowData(row);
-                            setIsEditModalOpen(true);
-                        }}
-                        onExportClick={() => setIsExportModalOpen(true)}
-                    />
-                </Card>
-            </StaggerItem>
+        <div className="flex flex-col flex-1 w-full min-w-0 max-w-full md:h-full md:min-h-0">
+            <Card className="p-3.5 sm:p-4 flex flex-col flex-1 w-full min-w-0 max-w-full overflow-hidden md:h-full md:min-h-0">
+                <HasilRekonTable
+                    data={initialData}
+                    pagination={pagination}
+                    onPaginationChange={handlePaginationChange}
+                    searchQuery={searchQuery}
+                    onSearchChange={handleSearchChange}
+                    dateRange={dateRange}
+                    onDateRangeChange={handleDateRangeChange}
+                    warehouseFilter={warehouseFilter}
+                    onWarehouseFilterChange={handleWarehouseChange}
+                    typeFilter={typeFilter}
+                    onTypeFilterChange={handleTypeChange}
+                    materialFilter={materialFilter}
+                    onMaterialFilterChange={handleMaterialChange}
+                    uniqueWarehouses={filterOptions.warehouses}
+                    uniqueTypes={filterOptions.types}
+                    uniqueMaterials={filterOptions.materials}
+                    onClearFilters={handleClearFilters}
+                    onEditClick={(row) => {
+                        setEditRowData(row);
+                        setIsEditModalOpen(true);
+                    }}
+                    onExportClick={() => setIsExportModalOpen(true)}
+                    isExporting={isExporting}
+                />
+            </Card>
 
             {editRowData && (
                 <EditRekonModal
@@ -320,8 +321,6 @@ export default function HasilRekonClient({
                 onExport={handleExportConfirm}
                 isExporting={isExporting}
             />
-
-            <ExportLoadingOverlay isVisible={isExporting} periodLabel={exportPeriodLabel} />
-        </StaggerContainer>
+        </div>
     );
 }

@@ -1,7 +1,7 @@
 'use client';
 
 import { Icon } from '@iconify/react';
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { ChevronRight } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import {
     Dialog,
@@ -17,11 +17,7 @@ import {
     type WarehouseChampionResponse,
 } from '../../_actions/dashboard-actions';
 
-const STORAGE_KEY = 'mtms_champion_widget_minimized';
-
 export const SidebarWarehouseChampion = () => {
-    const shouldReduceMotion = useReducedMotion();
-    const [isMinimized, setIsMinimized] = useState<boolean>(false);
     const [mounted, setMounted] = useState(false);
     const [leaderboardData, setLeaderboardData] = useState<WarehouseChampionResponse | null>(null);
     const [isLoading, setIsLoading] = useState(true);
@@ -49,152 +45,17 @@ export const SidebarWarehouseChampion = () => {
 
     useEffect(() => {
         setMounted(true);
-        try {
-            const saved = localStorage.getItem(STORAGE_KEY);
-            if (saved === 'true') {
-                setIsMinimized(true);
-            }
-        } catch {
-            // Ignore localStorage errors
-        }
-
         void fetchChampion();
     }, [fetchChampion]);
 
-    const toggleMinimized = () => {
-        setIsMinimized((prev) => {
-            const next = !prev;
-            try {
-                localStorage.setItem(STORAGE_KEY, String(next));
-            } catch {
-                // Ignore localStorage errors
-            }
-            return next;
-        });
-    };
-
     if (!mounted) {
         return (
-            <div className="w-full rounded-xl border border-amber-500/20 bg-amber-500/5 p-2.5 text-xs text-muted-foreground">
-                <div className="h-4 w-32 rounded bg-amber-500/10 animate-pulse" />
-            </div>
+            <div className="h-11 w-full rounded-lg border border-border bg-muted/30 animate-pulse" />
         );
     }
 
     const champion = leaderboardData?.champion;
     const leaderboard = leaderboardData?.leaderboard || [];
-
-    // Trophy Halo Animated Icon Component
-    const GoldenTrophyHalo = ({ isMini = false }: { isMini?: boolean }) => {
-        const sizeClass = isMini ? 'w-7 h-7' : 'w-10 h-10';
-        const iconSize = isMini ? 15 : 22;
-
-        return (
-            <div
-                className={cn(
-                    'relative flex items-center justify-center rounded-lg bg-amber-500/15 shrink-0 select-none',
-                    sizeClass
-                )}
-            >
-                {/* 1. Breathing Glow Radial Aura */}
-                <motion.div
-                    aria-hidden="true"
-                    className="absolute inset-0 rounded-xl bg-linear-to-tr from-amber-400/40 to-yellow-300/30 blur-xs pointer-events-none"
-                    animate={
-                        shouldReduceMotion
-                            ? { opacity: 0.5 }
-                            : {
-                                  scale: [1, 1.2, 1],
-                                  opacity: [0.35, 0.75, 0.35],
-                              }
-                    }
-                    transition={{
-                        duration: 3.2,
-                        repeat: Number.POSITIVE_INFINITY,
-                        ease: 'easeInOut',
-                    }}
-                />
-
-                {/* 2. Shimmer Sweep Effect across container */}
-                <div className="absolute inset-0 overflow-hidden rounded-xl pointer-events-none">
-                    <motion.div
-                        aria-hidden="true"
-                        className="w-1/2 h-full bg-linear-to-r from-transparent via-white/35 to-transparent skew-x-[-25deg]"
-                        animate={
-                            shouldReduceMotion
-                                ? {}
-                                : {
-                                      x: ['-160%', '260%'],
-                                  }
-                        }
-                        transition={{
-                            duration: 2.6,
-                            repeat: Number.POSITIVE_INFINITY,
-                            repeatDelay: 2.5,
-                            ease: 'easeInOut',
-                        }}
-                    />
-                </div>
-
-                {/* 3. Micro Sparkle Stars */}
-                {!isMini && (
-                    <>
-                        <motion.div
-                            aria-hidden="true"
-                            className="absolute -top-1.5 -right-1 text-amber-300 dark:text-amber-200 pointer-events-none drop-shadow-xs"
-                            animate={
-                                shouldReduceMotion
-                                    ? {}
-                                    : {
-                                          scale: [0, 1.15, 0],
-                                          rotate: [0, 90, 180],
-                                          opacity: [0, 1, 0],
-                                      }
-                            }
-                            transition={{
-                                duration: 2,
-                                repeat: Number.POSITIVE_INFINITY,
-                                repeatDelay: 1.5,
-                                ease: 'easeInOut',
-                            }}
-                        >
-                            <Icon icon="solar:stars-minimalistic-bold" width="13" height="13" />
-                        </motion.div>
-                        <motion.div
-                            aria-hidden="true"
-                            className="absolute -bottom-1 -left-1 text-yellow-400 pointer-events-none drop-shadow-xs"
-                            animate={
-                                shouldReduceMotion
-                                    ? {}
-                                    : {
-                                          scale: [0, 1, 0],
-                                          rotate: [0, -90, -180],
-                                          opacity: [0, 1, 0],
-                                      }
-                            }
-                            transition={{
-                                duration: 2.2,
-                                delay: 1,
-                                repeat: Number.POSITIVE_INFINITY,
-                                repeatDelay: 1.8,
-                                ease: 'easeInOut',
-                            }}
-                        >
-                            <Icon icon="solar:star-bold" width="9" height="9" />
-                        </motion.div>
-                    </>
-                )}
-
-                {/* The Golden Trophy Icon */}
-                <Icon
-                    icon="solar:cup-star-bold"
-                    width={iconSize}
-                    height={iconSize}
-                    className="relative z-10 text-amber-500 dark:text-amber-400 drop-shadow-[0_1px_2px_rgba(217,119,6,0.3)] transition-transform duration-200 group-hover:scale-105"
-                />
-            </div>
-        );
-    };
 
     return (
         <aside aria-label="Widget Juara Gudang MTMS" className="relative select-none w-full">
@@ -207,245 +68,50 @@ export const SidebarWarehouseChampion = () => {
                     }
                 }}
             >
-                <AnimatePresence mode="wait" initial={false}>
-                    {isMinimized ? (
-                        <motion.button
-                            key="minimized"
-                            type="button"
-                            onClick={toggleMinimized}
-                            aria-expanded={false}
-                            aria-label="Tampilkan detail Juara Gudang MTMS"
-                            initial={
-                                shouldReduceMotion ? { opacity: 1 } : { opacity: 0, scale: 0.98 }
-                            }
-                            animate={{ opacity: 1, scale: 1 }}
-                            exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.98 }}
-                            transition={{ duration: 0.18 }}
-                            whileHover={shouldReduceMotion ? {} : { scale: 1.01 }}
-                            whileTap={shouldReduceMotion ? {} : { scale: 0.99 }}
-                            className="group flex w-full items-center justify-between gap-2 rounded-lg bg-amber-500/10 p-2 text-left hover:bg-amber-500/15 transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-amber-600"
-                        >
-                            <div className="flex items-center gap-2 overflow-hidden min-w-0">
-                                <GoldenTrophyHalo isMini />
-                                <div className="min-w-0 flex-1 truncate">
-                                    <div className="flex items-center gap-1.5">
-                                        <span className="text-[11px] font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300">
-                                            Juara #1
+                <DialogTrigger asChild>
+                    <button
+                        type="button"
+                        aria-label="Buka popup klasemen gudang"
+                        className="group flex w-full items-center justify-between gap-2.5 rounded-lg border border-border bg-muted/30 px-2.5 py-2 text-left transition-colors hover:border-primary/40 hover:bg-muted/60 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    >
+                        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300">
+                                <Icon icon="solar:cup-star-bold" width="15" height="15" />
+                            </div>
+                            <div className="min-w-0 flex-1">
+                                <div className="flex items-center justify-between gap-1.5">
+                                    <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                                        Juara Gudang
+                                    </span>
+                                    {champion && !isLoading && !hasError && (
+                                        <span className="font-mono text-xs font-bold text-amber-800 dark:text-amber-300 tabular-nums">
+                                            {champion.score}%
                                         </span>
-                                        {champion && (
-                                            <span className="text-[11px] font-extrabold text-foreground tabular-nums">
-                                                {champion.score}%
-                                            </span>
-                                        )}
-                                    </div>
-                                    <p className="truncate text-xs font-semibold text-foreground group-hover:text-amber-800 dark:group-hover:text-amber-300 transition-colors">
-                                        {champion?.name || 'Klasemen Gudang'}
-                                    </p>
+                                    )}
                                 </div>
-                            </div>
-                            <Icon
-                                icon="solar:alt-arrow-up-linear"
-                                width="14"
-                                height="14"
-                                className="text-muted-foreground group-hover:text-amber-800 dark:group-hover:text-amber-300 transition-colors shrink-0"
-                                aria-hidden="true"
-                            />
-                        </motion.button>
-                    ) : (
-                        <motion.div
-                            key="expanded"
-                            role="region"
-                            aria-label="Konten Juara Gudang MTMS"
-                            initial={shouldReduceMotion ? { opacity: 1 } : { opacity: 0, y: 6 }}
-                            animate={{ opacity: 1, y: 0 }}
-                            exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: 6 }}
-                            transition={{ duration: 0.2 }}
-                            className="relative overflow-hidden rounded-lg bg-amber-500/8 dark:bg-amber-500/12 p-2.5 transition-colors"
-                        >
-                            {/* Header row with Title, Podium Button, and Minimize button */}
-                            <div className="flex items-center justify-between gap-1 pb-1.5 border-b border-amber-500/20">
-                                <div className="flex items-center gap-1.5 min-w-0">
-                                    <span className="relative flex h-2 w-2">
-                                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-500 opacity-75" />
-                                        <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-600 dark:bg-amber-400" />
-                                    </span>
-                                    <span className="text-[11px] font-extrabold uppercase tracking-wider text-amber-800 dark:text-amber-300 truncate">
-                                        JUARA GUDANG
-                                    </span>
-                                </div>
-
-                                <div className="flex items-center gap-1.5 shrink-0">
-                                    {/* Dialog Trigger to view full leaderboard podium */}
-                                    <DialogTrigger asChild>
-                                        <button
-                                            type="button"
-                                            className="flex h-6 w-6 items-center justify-center rounded-md text-amber-800 dark:text-amber-300 hover:bg-amber-500/15 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-amber-600 transition-colors cursor-pointer"
-                                            title="Lihat Klasemen Seluruh Gudang"
-                                            aria-label="Buka popup klasemen gudang"
-                                        >
-                                            <Icon
-                                                icon="solar:ranking-bold"
-                                                width="14"
-                                                height="14"
-                                            />
-                                        </button>
-                                    </DialogTrigger>
-
-                                    <button
-                                        type="button"
-                                        onClick={toggleMinimized}
-                                        className="flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring transition-colors cursor-pointer"
-                                        aria-expanded={true}
-                                        aria-label="Kecilkan widget Juara Gudang"
-                                        title="Kecilkan widget"
-                                    >
-                                        <Icon
-                                            icon="solar:minimize-square-linear"
-                                            width="14"
-                                            height="14"
-                                        />
-                                    </button>
-                                </div>
-                            </div>
-
-                            {/* Main Content Area */}
-                            {isLoading ? (
-                                <div className="py-2.5 space-y-2">
-                                    <div className="flex items-center gap-2.5">
-                                        <div className="w-10 h-10 rounded-xl bg-amber-500/10 animate-pulse" />
-                                        <div className="space-y-1 flex-1">
-                                            <div className="h-3 w-20 rounded bg-muted animate-pulse" />
-                                            <div className="h-4 w-28 rounded bg-muted animate-pulse" />
-                                        </div>
-                                    </div>
-                                    <div className="h-1.5 w-full rounded-full bg-muted animate-pulse" />
-                                </div>
-                            ) : hasError ? (
-                                <p className="py-3 text-center text-xs text-destructive">
-                                    Data performa tidak dapat dimuat.
+                                <p className="truncate text-xs font-semibold text-foreground">
+                                    {isLoading
+                                        ? 'Memuat klasemen...'
+                                        : hasError
+                                          ? 'Klasemen Gudang'
+                                          : champion?.name || 'Belum ada data'}
                                 </p>
-                            ) : champion ? (
-                                <div className="mt-2 space-y-2">
-                                    {/* Champion Card Top: Trophy & Info */}
-                                    <div className="flex items-center gap-2.5">
-                                        <GoldenTrophyHalo />
-                                        <div className="min-w-0 flex-1">
-                                            <div className="flex items-center justify-between gap-1">
-                                                <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-tight">
-                                                    Peringkat #1
-                                                </span>
-                                                <span className="inline-flex items-center px-1.5 py-0.2 rounded-md bg-amber-500/15 text-amber-800 dark:text-amber-300 font-extrabold text-[11px] tabular-nums">
-                                                    {champion.score}%
-                                                </span>
-                                            </div>
-                                            <p
-                                                className="truncate text-xs font-bold text-foreground"
-                                                title={champion.name}
-                                            >
-                                                {champion.name}
-                                            </p>
-                                        </div>
-                                    </div>
-
-                                    {/* Progress Bar of Composite Score (using CSS progress() with Baseline 2026 support) */}
-                                    <div className="h-1.5 w-full bg-muted/70 rounded-full overflow-hidden">
-                                        <div
-                                            className="champion-score-meter h-full rounded-full bg-linear-to-r from-amber-400 via-amber-500 to-yellow-400 transition-all duration-500 ease-out"
-                                            style={
-                                                {
-                                                    '--score-val': Math.min(
-                                                        100,
-                                                        Math.max(0, champion.score)
-                                                    ),
-                                                    width: `${Math.min(100, Math.max(0, champion.score))}%`,
-                                                } as React.CSSProperties
-                                            }
-                                            aria-hidden="true"
-                                        />
-                                    </div>
-
-                                    {/* 4 Metric Breakdown Chips */}
-                                    <div className="grid grid-cols-2 gap-x-2 gap-y-1 pt-1.5 border-t border-amber-500/20 text-[11px]">
-                                        <div
-                                            className="flex items-center justify-between px-1.5 py-0.5 rounded bg-card/70 dark:bg-background/40"
-                                            title={`Out Lensa HI: ${champion.outLensa.completed}/${champion.outLensa.total} (${champion.outLensa.percentage}%)`}
-                                        >
-                                            <span className="text-muted-foreground font-medium">
-                                                Out HI
-                                            </span>
-                                            <span className="font-bold text-foreground tabular-nums">
-                                                {champion.outLensa.percentage}%
-                                            </span>
-                                        </div>
-                                        <div
-                                            className="flex items-center justify-between px-1.5 py-0.5 rounded bg-card/70 dark:bg-background/40"
-                                            title={`Rekon Lensa: ${champion.rekonLensa.completed}/${champion.rekonLensa.total} (${champion.rekonLensa.percentage}%)`}
-                                        >
-                                            <span className="text-muted-foreground font-medium">
-                                                Rekon
-                                            </span>
-                                            <span className="font-bold text-foreground tabular-nums">
-                                                {champion.rekonLensa.percentage}%
-                                            </span>
-                                        </div>
-                                        <div
-                                            className="flex items-center justify-between px-1.5 py-0.5 rounded bg-card/70 dark:bg-background/40"
-                                            title={`Intech vs MTMS: ${champion.intechLensaVsMtms.completed}/${champion.intechLensaVsMtms.total} (${champion.intechLensaVsMtms.percentage}%)`}
-                                        >
-                                            <span className="text-muted-foreground font-medium">
-                                                Intech
-                                            </span>
-                                            <span className="font-bold text-foreground tabular-nums">
-                                                {champion.intechLensaVsMtms.percentage}%
-                                            </span>
-                                        </div>
-                                        <div
-                                            className="flex items-center justify-between px-1.5 py-0.5 rounded bg-card/70 dark:bg-background/40"
-                                            title={`SLA Rekon H+1: ${champion.slaRekon?.completed ?? 0}/${champion.slaRekon?.total ?? 0} (${champion.slaRekon?.percentage ?? 0}%)`}
-                                        >
-                                            <span className="text-muted-foreground font-medium">
-                                                SLA H+1
-                                            </span>
-                                            <span className="font-bold text-foreground tabular-nums">
-                                                {champion.slaRekon?.percentage ?? 0}%
-                                            </span>
-                                        </div>
-                                    </div>
-
-                                    {/* Action Link to Full Leaderboard */}
-                                    <DialogTrigger asChild>
-                                        <button
-                                            type="button"
-                                            className="w-full mt-1 py-1.5 px-2 flex items-center justify-center gap-1.5 rounded-md text-[11px] font-semibold text-amber-800 dark:text-amber-300 bg-amber-500/15 hover:bg-amber-500/25 active:scale-[0.99] transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-amber-600"
-                                        >
-                                            <Icon
-                                                icon="solar:ranking-bold"
-                                                width="12"
-                                                height="12"
-                                            />
-                                            <span>Lihat Klasemen Gudang</span>
-                                        </button>
-                                    </DialogTrigger>
-                                </div>
-                            ) : (
-                                <p className="py-3 text-center text-xs text-muted-foreground">
-                                    Belum ada transaksi (30 hari terakhir).
-                                </p>
-                            )}
-                        </motion.div>
-                    )}
-                </AnimatePresence>
+                            </div>
+                        </div>
+                        <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground group-hover:text-foreground transition-colors" />
+                    </button>
+                </DialogTrigger>
 
                 {/* Dialog Content: Podium & Full Warehouse Leaderboard */}
-                <DialogContent className="max-w-xl max-h-[85vh] flex flex-col p-5 overflow-hidden">
-                    <DialogHeader className="pb-2 border-b border-border/50">
+                <DialogContent className="sm:max-w-xl max-h-[85dvh] flex flex-col p-0 gap-0 overflow-hidden border border-border">
+                    <DialogHeader className="shrink-0 p-5 sm:p-6 pr-12 pb-4 border-b border-border bg-muted/30">
                         <div className="flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-2 text-amber-500 min-w-0">
+                            <div className="flex items-center gap-2 min-w-0">
                                 <Icon
                                     icon="solar:cup-star-bold"
-                                    width="22"
-                                    height="22"
-                                    className="shrink-0"
+                                    width="20"
+                                    height="20"
+                                    className="text-amber-600 dark:text-amber-400 shrink-0"
                                 />
                                 <DialogTitle className="text-lg font-bold text-foreground truncate">
                                     Klasemen Performa Gudang MTMS
@@ -455,7 +121,7 @@ export const SidebarWarehouseChampion = () => {
                                 type="button"
                                 onClick={() => void fetchChampion(true)}
                                 disabled={isRefreshing}
-                                className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/70 transition-colors disabled:opacity-50 shrink-0 cursor-pointer"
+                                className="p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors disabled:opacity-50 shrink-0 cursor-pointer"
                                 title="Muat ulang klasemen"
                                 aria-label="Muat ulang data klasemen"
                             >
@@ -463,16 +129,16 @@ export const SidebarWarehouseChampion = () => {
                                     icon="solar:restart-bold"
                                     width="16"
                                     height="16"
-                                    className={cn(isRefreshing && 'animate-spin text-amber-500')}
+                                    className={cn(isRefreshing && 'animate-spin text-primary')}
                                 />
                             </button>
                         </div>
-                        <DialogDescription className="text-xs text-muted-foreground">
+                        <DialogDescription className="text-xs text-muted-foreground mt-1">
                             Penilaian seimbang berdasarkan rata-rata 4 pilar (30 hari terakhir):
                             Performa Out Lensa, Rekon Lensa, Intech Lensa vs MTMS, dan SLA Rekon
                             (maksimal H+1).
                             {leaderboardData?.updatedAt && (
-                                <span className="block mt-0.5 text-[10px] text-muted-foreground/75 font-mono">
+                                <span className="block mt-1 text-xs text-muted-foreground font-mono">
                                     Terakhir diperbarui:{' '}
                                     {new Date(leaderboardData.updatedAt).toLocaleTimeString(
                                         'id-ID'
@@ -482,186 +148,136 @@ export const SidebarWarehouseChampion = () => {
                         </DialogDescription>
                     </DialogHeader>
 
-                    {/* Top 3 Podium Visual Display */}
-                    {leaderboard.length >= 2 && (
-                        <div className="py-2.5 px-2 bg-muted/20 rounded-xl border border-border/50">
-                            <div className="grid grid-cols-3 gap-2 items-end pt-1">
-                                {/* Runner Up #2 (Silver) */}
+                    <div className="flex-1 min-h-0 overflow-y-auto p-5 sm:p-6 space-y-4">
+                        {/* Top 3 Podium */}
+                        {leaderboard.length >= 2 && (
+                            <div className="grid grid-cols-3 gap-2.5 items-end">
                                 {leaderboard[1] && (
-                                    <div className="flex flex-col items-center text-center p-2 rounded-lg bg-card border border-slate-300 dark:border-slate-700 shadow-2xs">
-                                        <div className="w-8 h-8 rounded-full bg-slate-200 dark:bg-slate-700 flex items-center justify-center text-slate-600 dark:text-slate-300 mb-1">
-                                            <Icon
-                                                icon="solar:medal-star-circle-bold"
-                                                width="20"
-                                                height="20"
-                                            />
-                                        </div>
-                                        <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase">
+                                    <div className="flex flex-col items-center text-center p-2.5 rounded-lg bg-muted/30 border border-border">
+                                        <span className="text-[11px] font-bold text-muted-foreground uppercase">
                                             #2 Perak
                                         </span>
                                         <p
-                                            className="text-xs font-semibold text-foreground truncate w-full"
+                                            className="text-xs font-semibold text-foreground truncate w-full mt-0.5"
                                             title={leaderboard[1].name}
                                         >
                                             {leaderboard[1].name}
                                         </p>
-                                        <span className="text-xs font-extrabold text-foreground tabular-nums mt-0.5">
+                                        <span className="font-mono text-xs font-bold text-foreground tabular-nums mt-1">
                                             {leaderboard[1].score}%
                                         </span>
                                     </div>
                                 )}
 
-                                {/* Champion #1 (Gold) */}
                                 {leaderboard[0] && (
-                                    <div className="flex flex-col items-center text-center p-2.5 rounded-lg bg-linear-to-b from-amber-500/15 via-card to-card border-2 border-amber-500/50 shadow-md -translate-y-1">
-                                        <div className="w-10 h-10 rounded-full bg-amber-500/20 border border-amber-400 flex items-center justify-center text-amber-500 mb-1 animate-pulse">
-                                            <Icon
-                                                icon="solar:cup-star-bold"
-                                                width="24"
-                                                height="24"
-                                            />
-                                        </div>
+                                    <div className="flex flex-col items-center text-center p-3 rounded-lg bg-amber-500/10 border border-amber-500/40">
                                         <span className="text-[11px] font-extrabold text-amber-800 dark:text-amber-300 uppercase tracking-wider">
-                                            👑 #1 Juara
+                                            #1 Juara
                                         </span>
                                         <p
-                                            className="text-xs font-bold text-foreground truncate w-full"
+                                            className="text-xs font-bold text-foreground truncate w-full mt-0.5"
                                             title={leaderboard[0].name}
                                         >
                                             {leaderboard[0].name}
                                         </p>
-                                        <span className="text-sm font-black text-amber-800 dark:text-amber-300 tabular-nums mt-0.5">
+                                        <span className="font-mono text-sm font-extrabold text-amber-800 dark:text-amber-300 tabular-nums mt-1">
                                             {leaderboard[0].score}%
                                         </span>
                                     </div>
                                 )}
 
-                                {/* Runner Up #3 (Bronze) */}
                                 {leaderboard[2] && (
-                                    <div className="flex flex-col items-center text-center p-2 rounded-lg bg-card border border-amber-700/30 dark:border-amber-700/40 shadow-2xs">
-                                        <div className="w-8 h-8 rounded-full bg-amber-700/20 flex items-center justify-center text-amber-800 dark:text-amber-400 mb-1">
-                                            <Icon
-                                                icon="solar:medal-ribbons-star-bold"
-                                                width="20"
-                                                height="20"
-                                            />
-                                        </div>
-                                        <span className="text-[11px] font-bold text-amber-800 dark:text-amber-400 uppercase">
+                                    <div className="flex flex-col items-center text-center p-2.5 rounded-lg bg-muted/30 border border-border">
+                                        <span className="text-[11px] font-bold text-muted-foreground uppercase">
                                             #3 Perunggu
                                         </span>
                                         <p
-                                            className="text-xs font-semibold text-foreground truncate w-full"
+                                            className="text-xs font-semibold text-foreground truncate w-full mt-0.5"
                                             title={leaderboard[2].name}
                                         >
                                             {leaderboard[2].name}
                                         </p>
-                                        <span className="text-xs font-extrabold text-foreground tabular-nums mt-0.5">
+                                        <span className="font-mono text-xs font-bold text-foreground tabular-nums mt-1">
                                             {leaderboard[2].score}%
                                         </span>
                                     </div>
                                 )}
                             </div>
-                        </div>
-                    )}
+                        )}
 
-                    {/* Detailed Leaderboard Table */}
-                    <div
-                        className="flex-1 overflow-y-auto min-h-55 max-h-85 pr-1 mt-2 border rounded-lg border-border/60 [overflow-anchor:auto]"
-                        data-scroll-anchor="true"
-                    >
-                        <table className="w-full text-xs text-left">
-                            <thead className="sticky top-0 bg-muted/80 backdrop-blur-xs text-[10.5px] uppercase tracking-wider text-muted-foreground border-b border-border/60 font-semibold">
-                                <tr>
-                                    <th className="py-2 px-3 text-center w-12">Rank</th>
-                                    <th className="py-2 px-3">Gudang</th>
-                                    <th className="py-2 px-2 text-center">Out HI</th>
-                                    <th className="py-2 px-2 text-center">Rekon</th>
-                                    <th className="py-2 px-2 text-center">Intech</th>
-                                    <th
-                                        className="py-2 px-2 text-center"
-                                        title="Ketepatan waktu rekon maksimal H+1 dari tanggal update Lensa"
-                                    >
-                                        SLA H+1
-                                    </th>
-                                    <th className="py-2 px-3 text-right">Skor Total</th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-border/40">
-                                {leaderboard.map((row, idx) => {
-                                    const isChamp = idx === 0;
-                                    const isTop3 = idx < 3;
-
-                                    return (
-                                        <tr
-                                            key={row.key}
-                                            className={cn(
-                                                'transition-colors hover:bg-muted/40',
-                                                isChamp ? 'bg-amber-500/5 font-semibold' : ''
-                                            )}
+                        {/* Detailed Leaderboard Table */}
+                        <div className="overflow-x-auto border rounded-lg border-border">
+                            <table className="w-full text-xs text-left">
+                                <thead className="sticky top-0 bg-slate-200 dark:bg-slate-800 [&_th]:bg-slate-200 dark:[&_th]:bg-slate-800 text-xs uppercase tracking-wider text-slate-700 dark:text-slate-200 border-b border-border font-semibold">
+                                    <tr>
+                                        <th className="py-2 px-3 text-center w-12">Rank</th>
+                                        <th className="py-2 px-3">Gudang</th>
+                                        <th className="py-2 px-2 text-center">Out HI</th>
+                                        <th className="py-2 px-2 text-center">Rekon</th>
+                                        <th className="py-2 px-2 text-center">Intech</th>
+                                        <th
+                                            className="py-2 px-2 text-center"
+                                            title="Ketepatan waktu rekon maksimal H+1 dari tanggal update Lensa"
                                         >
-                                            <td className="py-2 px-3 text-center font-bold">
-                                                <span
-                                                    className={cn(
-                                                        'inline-flex items-center justify-center w-5 h-5 rounded-full text-[10px]',
-                                                        idx === 0
-                                                            ? 'bg-amber-500 text-amber-950 font-extrabold'
-                                                            : idx === 1
-                                                              ? 'bg-slate-300 text-slate-800 dark:bg-slate-700 dark:text-slate-200'
-                                                              : idx === 2
-                                                                ? 'bg-amber-700/30 text-amber-800 dark:text-amber-300'
-                                                                : 'text-muted-foreground'
-                                                    )}
-                                                >
+                                            SLA H+1
+                                        </th>
+                                        <th className="py-2 px-3 text-right">Skor Total</th>
+                                    </tr>
+                                </thead>
+                                <tbody className="divide-y divide-border/50">
+                                    {leaderboard.map((row, idx) => {
+                                        const isChamp = idx === 0;
+                                        const isTop3 = idx < 3;
+
+                                        return (
+                                            <tr
+                                                key={row.key}
+                                                className={cn(
+                                                    'transition-colors hover:bg-muted/40',
+                                                    isChamp ? 'bg-amber-500/5 font-semibold' : ''
+                                                )}
+                                            >
+                                                <td className="py-2 px-3 text-center font-mono font-bold tabular-nums">
                                                     #{idx + 1}
-                                                </span>
-                                            </td>
-                                            <td className="py-2 px-3">
-                                                <div className="flex items-center gap-1.5">
+                                                </td>
+                                                <td className="py-2 px-3">
                                                     <span
-                                                        className="text-foreground truncate max-w-35"
+                                                        className="text-foreground truncate max-w-36 block"
                                                         title={row.name}
                                                     >
                                                         {row.name}
                                                     </span>
-                                                    {isChamp && (
-                                                        <Icon
-                                                            icon="solar:cup-star-bold"
-                                                            width="13"
-                                                            height="13"
-                                                            className="text-amber-500 shrink-0"
-                                                        />
-                                                    )}
-                                                </div>
-                                            </td>
-                                            <td className="py-2 px-2 text-center tabular-nums text-muted-foreground">
-                                                {row.outLensa.percentage}%
-                                            </td>
-                                            <td className="py-2 px-2 text-center tabular-nums text-muted-foreground">
-                                                {row.rekonLensa.percentage}%
-                                            </td>
-                                            <td className="py-2 px-2 text-center tabular-nums text-muted-foreground">
-                                                {row.intechLensaVsMtms.percentage}%
-                                            </td>
-                                            <td className="py-2 px-2 text-center tabular-nums text-muted-foreground">
-                                                {row.slaRekon?.percentage ?? 0}%
-                                            </td>
-                                            <td className="py-2 px-3 text-right">
-                                                <span
-                                                    className={cn(
-                                                        'inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums',
-                                                        isTop3
-                                                            ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30'
-                                                            : 'bg-muted text-foreground'
-                                                    )}
-                                                >
-                                                    {row.score}%
-                                                </span>
-                                            </td>
-                                        </tr>
-                                    );
-                                })}
-                            </tbody>
-                        </table>
+                                                </td>
+                                                <td className="py-2 px-2 text-center font-mono tabular-nums text-muted-foreground">
+                                                    {row.outLensa.percentage}%
+                                                </td>
+                                                <td className="py-2 px-2 text-center font-mono tabular-nums text-muted-foreground">
+                                                    {row.rekonLensa.percentage}%
+                                                </td>
+                                                <td className="py-2 px-2 text-center font-mono tabular-nums text-muted-foreground">
+                                                    {row.intechLensaVsMtms.percentage}%
+                                                </td>
+                                                <td className="py-2 px-2 text-center font-mono tabular-nums text-muted-foreground">
+                                                    {row.slaRekon?.percentage ?? 0}%
+                                                </td>
+                                                <td className="py-2 px-3 text-right">
+                                                    <span
+                                                        className={cn(
+                                                            'inline-flex items-center px-2 py-0.5 rounded-full font-mono text-[11px] font-bold tabular-nums',
+                                                            isTop3
+                                                                ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30'
+                                                                : 'bg-muted text-foreground'
+                                                        )}
+                                                    >
+                                                        {row.score}%
+                                                    </span>
+                                                </td>
+                                            </tr>
+                                        );
+                                    })}
+                                </tbody>
+                            </table>
+                        </div>
                     </div>
                 </DialogContent>
             </Dialog>

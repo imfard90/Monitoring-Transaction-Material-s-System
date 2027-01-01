@@ -16,8 +16,6 @@ import {
     CommandItem,
     CommandList,
 } from '@/components/ui/command';
-import { StaggerContainer } from '@/components/ui/motion/stagger-container';
-import { StaggerItem } from '@/components/ui/motion/stagger-item';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { SearchField } from '@/components/ui/search-field';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
@@ -80,15 +78,22 @@ export default function InOutTagTable({
         columnHelper.accessor('request_time', {
             header: 'Waktu Permintaan',
             size: 160,
-            cell: (info) =>
-                info.getValue()
-                    ? format(new Date(info.getValue() as string), 'dd MMM yyyy HH:mm')
-                    : '-',
+            cell: (info) => (
+                <span className="font-mono text-xs tabular-nums text-muted-foreground">
+                    {info.getValue()
+                        ? format(new Date(info.getValue() as string), 'dd MMM yyyy HH:mm')
+                        : '-'}
+                </span>
+            ),
         }),
         columnHelper.accessor('id_trx', {
             header: 'ID Trx',
             size: 180,
-            cell: (info) => <span className="font-medium">{info.getValue()}</span>,
+            cell: (info) => (
+                <span className="font-mono text-xs font-medium text-foreground">
+                    {info.getValue()}
+                </span>
+            ),
         }),
         columnHelper.accessor('from_wh_name', {
             header: 'Dari Gudang',
@@ -110,12 +115,20 @@ export default function InOutTagTable({
         columnHelper.accessor('request_id', {
             header: 'ID Permintaan',
             size: 140,
-            cell: (info) => info.getValue() || '-',
+            cell: (info) => (
+                <span className="font-mono text-xs text-muted-foreground">
+                    {info.getValue() || '-'}
+                </span>
+            ),
         }),
         columnHelper.accessor('send_id', {
             header: 'ID Kirim',
             size: 140,
-            cell: (info) => info.getValue() || '-',
+            cell: (info) => (
+                <span className="font-mono text-xs text-muted-foreground">
+                    {info.getValue() || '-'}
+                </span>
+            ),
         }),
         columnHelper.accessor('name_vendor', {
             header: 'Vendor',
@@ -125,7 +138,11 @@ export default function InOutTagTable({
         columnHelper.accessor('accept_id', {
             header: 'ID Terima',
             size: 130,
-            cell: (info) => info.getValue() || '-',
+            cell: (info) => (
+                <span className="font-mono text-xs text-muted-foreground">
+                    {info.getValue() || '-'}
+                </span>
+            ),
         }),
         columnHelper.accessor('end_status', {
             header: 'Status',
@@ -155,7 +172,7 @@ export default function InOutTagTable({
                                     </Button>
                                 </TooltipTrigger>
                                 <TooltipContent>
-                                    <p>View Details</p>
+                                    <p>Lihat Detail</p>
                                 </TooltipContent>
                             </Tooltip>
 
@@ -234,8 +251,8 @@ export default function InOutTagTable({
     });
 
     return (
-        <StaggerContainer className="space-y-4 flex flex-col flex-1 w-full min-w-0 max-w-full md:h-full md:min-h-0">
-            <StaggerItem className="flex flex-col lg:flex-row justify-between items-stretch lg:items-center gap-3 shrink-0 p-0.5 w-full min-w-0 max-w-full">
+        <div className="space-y-4 flex flex-col flex-1 w-full min-w-0 max-w-full md:h-full md:min-h-0">
+            <div className="flex flex-col lg:flex-row justify-between items-stretch lg:items-center gap-3 shrink-0 p-0.5 w-full min-w-0 max-w-full">
                 <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-0">
                     <SearchField
                         wrapperClassName="w-full sm:w-64 lg:w-72 shrink-0"
@@ -259,6 +276,7 @@ export default function InOutTagTable({
                                 variant="outline"
                                 role="combobox"
                                 aria-expanded={openCombo}
+                                aria-label={`Filter gudang tujuan: ${toWhFilter === 'all' ? 'Semua Tujuan' : toWhFilter}`}
                                 className="w-full sm:w-45 justify-between font-normal h-9 px-3 shrink-0"
                             >
                                 <span className="truncate">
@@ -342,26 +360,26 @@ export default function InOutTagTable({
                     {canCreateTag && (
                         <Button
                             onClick={onCreateClick}
-                            className="flex items-center gap-2 w-full sm:w-auto shrink-0"
+                            className="flex items-center gap-2 flex-1 sm:flex-initial"
                         >
                             <Plus size={16} />
                             Buat Tag
                         </Button>
                     )}
                 </div>
-            </StaggerItem>
+            </div>
 
-            <StaggerItem className="flex-1 md:min-h-0 flex flex-col w-full min-w-0 max-w-full overflow-hidden">
+            <div className="flex-1 md:min-h-0 flex flex-col w-full min-w-0 max-w-full overflow-hidden">
                 <DataTable
                     table={table}
                     isLoading={isLoading}
                     emptyMessage="Tidak ada data tag."
                     className="border-y border-border/70 flex-1 w-full min-w-0 max-w-full overflow-x-auto relative max-h-150"
                 />
-            </StaggerItem>
-            <StaggerItem className="py-2 px-1 shrink-0 w-full min-w-0 max-w-full">
+            </div>
+            <div className="py-2 px-1 shrink-0 w-full min-w-0 max-w-full">
                 <DataTablePagination table={table} />
-            </StaggerItem>
-        </StaggerContainer>
+            </div>
+        </div>
     );
 }

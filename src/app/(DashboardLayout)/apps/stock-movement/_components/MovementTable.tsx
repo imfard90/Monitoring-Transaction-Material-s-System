@@ -19,8 +19,6 @@ import {
     DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { StaggerContainer } from '@/components/ui/motion/stagger-container';
-import { StaggerItem } from '@/components/ui/motion/stagger-item';
 import { SearchField } from '@/components/ui/search-field';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import {
@@ -96,7 +94,7 @@ export default function MovementTable({
             header: 'Waktu',
             size: 160,
             cell: (info) => (
-                <span className="text-sm">
+                <span className="font-mono text-xs tabular-nums text-muted-foreground">
                     {info.getValue()
                         ? format(new Date(info.getValue()), 'dd MMM yyyy, HH:mm')
                         : '-'}
@@ -113,7 +111,7 @@ export default function MovementTable({
             size: 170,
             cell: (info) => (
                 <div
-                    className="truncate max-w-42.5 text-sm font-medium"
+                    className="truncate max-w-42.5 font-mono text-xs font-medium tabular-nums"
                     title={info.getValue() || undefined}
                 >
                     {info.getValue() || '-'}
@@ -123,20 +121,26 @@ export default function MovementTable({
         columnHelper.accessor('material_code', {
             header: 'Kode Material',
             size: 140,
-            cell: (info) => <span className="text-sm">{info.getValue() || '-'}</span>,
+            cell: (info) => <span className="font-mono text-xs">{info.getValue() || '-'}</span>,
         }),
         columnHelper.accessor('movement_type', {
             header: () => <div className="text-center">Tipe</div>,
             size: 110,
             cell: (info) => {
                 const val = info.getValue();
-                let color = 'bg-secondary/10 text-blue-700 dark:text-blue-400';
-                if (val === 'transfer_in' || val === 'sap_in') color = 'bg-success/10 text-success';
-                if (val === 'transfer_out' || val === 'sap_out') color = 'bg-error/10 text-error';
+                let color = 'bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-400';
+                if (val === 'transfer_in' || val === 'sap_in')
+                    color =
+                        'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400';
+                if (val === 'transfer_out' || val === 'sap_out')
+                    color = 'bg-red-50 text-red-700 dark:bg-red-500/15 dark:text-red-400';
 
                 return (
                     <div className="flex justify-center">
-                        <Badge className={`hover:bg-transparent capitalize ${color}`}>
+                        <Badge
+                            variant="outline"
+                            className={`hover:bg-transparent capitalize border-transparent ${color}`}
+                        >
                             {val?.replace(/_/g, ' ')}
                         </Badge>
                     </div>
@@ -148,9 +152,16 @@ export default function MovementTable({
             size: 75,
             cell: (info) => {
                 const val = info.getValue();
-                const color = val > 0 ? 'text-success' : val < 0 ? 'text-error' : 'text-foreground';
+                const color =
+                    val > 0
+                        ? 'text-emerald-700 dark:text-emerald-400'
+                        : val < 0
+                          ? 'text-red-700 dark:text-red-400'
+                          : 'text-foreground';
                 return (
-                    <div className={`text-center text-sm font-bold ${color}`}>
+                    <div
+                        className={`text-center font-mono text-sm font-semibold tabular-nums ${color}`}
+                    >
                         {val > 0 ? `+${val}` : val}
                     </div>
                 );
@@ -159,7 +170,9 @@ export default function MovementTable({
         columnHelper.accessor('qty_after', {
             header: () => <div className="text-center">Saldo</div>,
             size: 75,
-            cell: (info) => <div className="text-center text-sm">{info.getValue()}</div>,
+            cell: (info) => (
+                <div className="text-center font-mono text-sm tabular-nums">{info.getValue()}</div>
+            ),
         }),
         columnHelper.accessor('notes', {
             header: 'Catatan',
@@ -171,7 +184,11 @@ export default function MovementTable({
         columnHelper.accessor('created_by', {
             header: () => <div className="text-center">By</div>,
             size: 90,
-            cell: (info) => <div className="text-center text-sm">{info.getValue() || '-'}</div>,
+            cell: (info) => (
+                <div className="text-center font-mono text-xs tabular-nums">
+                    {info.getValue() || '-'}
+                </div>
+            ),
         }),
     ];
 
@@ -238,9 +255,9 @@ export default function MovementTable({
     });
 
     return (
-        <StaggerContainer className="space-y-4 flex flex-col flex-1 md:h-full md:min-h-0">
+        <div className="space-y-4 flex flex-col flex-1 md:h-full md:min-h-0">
             {/* Toolbar */}
-            <StaggerItem className="flex flex-col sm:flex-row flex-wrap items-center gap-4 shrink-0 p-0.5">
+            <div className="flex flex-col sm:flex-row flex-wrap items-center gap-4 shrink-0 p-0.5">
                 <div className="flex flex-col sm:flex-row flex-wrap items-center gap-4 flex-1">
                     <SearchField
                         wrapperClassName="w-full sm:w-72 md:w-80 shrink-0"
@@ -351,21 +368,21 @@ export default function MovementTable({
                         </Tooltip>
                     </TooltipProvider>
                 )}
-            </StaggerItem>
+            </div>
 
             {/* Table */}
-            <StaggerItem className="flex-1 md:min-h-0 flex flex-col overflow-hidden">
+            <div className="flex-1 md:min-h-0 flex flex-col overflow-hidden">
                 <DataTable
                     table={table}
                     emptyMessage="Tidak ada data pergerakan stok."
                     className="border-y border-border/70 flex-1 md:overflow-auto relative"
                 />
-            </StaggerItem>
+            </div>
 
             {/* Pagination */}
-            <StaggerItem className="py-2 px-1 shrink-0">
+            <div className="py-2 px-1 shrink-0">
                 <DataTablePagination table={table} />
-            </StaggerItem>
-        </StaggerContainer>
+            </div>
+        </div>
     );
 }

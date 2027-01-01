@@ -13,7 +13,16 @@ import {
     User,
 } from 'lucide-react';
 import type * as React from 'react';
+import { Button } from '@/components/ui/button';
 import { ModalDialog } from '@/components/ui/modal-dialog';
+import {
+    Table,
+    TableBody,
+    TableCell,
+    TableHead,
+    TableHeader,
+    TableRow,
+} from '@/components/ui/table';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { queryKeys } from '@/lib/query-keys';
 import type { InOutTagItem, InOutTagRow } from '@/lib/types/inventory';
@@ -247,10 +256,15 @@ export default function InOutTagDetailModal({ row, isOpen, onClose }: InOutTagDe
             onClose={onClose}
             title={`Detail Item Tag (ID Trx: ${row?.id_trx})`}
             className="sm:max-w-190"
+            footer={
+                <Button type="button" variant="outline" onClick={onClose}>
+                    Tutup
+                </Button>
+            }
         >
-            <div className="py-2">
+            <div className="space-y-4 min-w-0">
                 {/* Visual Timeline / Stepper */}
-                <div className="mb-5 p-3.5 sm:p-4 rounded-xl border border-border bg-muted/20 shadow-xs">
+                <div className="p-3.5 sm:p-4 rounded-xl border border-border bg-muted/20 shadow-xs">
                     <div className="flex items-start justify-between w-full relative">
                         {steps.map((step, idx) => {
                             const StepIcon = step.icon;
@@ -317,15 +331,15 @@ export default function InOutTagDetailModal({ row, isOpen, onClose }: InOutTagDe
                                         {step.statusLabel && (
                                             <span
                                                 className={cn(
-                                                    'text-[10px] px-1.5 py-0.5 rounded-full font-medium inline-block border whitespace-nowrap',
+                                                    'text-[11px] px-2 py-0.5 rounded-full font-medium inline-block border whitespace-nowrap',
                                                     step.status === 'completed' &&
-                                                        'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20',
+                                                        'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border-emerald-500/25',
                                                     step.status === 'active' &&
-                                                        'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20',
+                                                        'bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/25',
                                                     step.status === 'cancelled' &&
-                                                        'bg-destructive/10 text-destructive border-destructive/20',
+                                                        'bg-destructive/15 text-destructive border-destructive/25',
                                                     step.status === 'pending' &&
-                                                        'bg-muted/40 text-muted-foreground/60 border-transparent'
+                                                        'bg-muted text-muted-foreground border-border/60'
                                                 )}
                                             >
                                                 {step.statusLabel}
@@ -372,7 +386,7 @@ export default function InOutTagDetailModal({ row, isOpen, onClose }: InOutTagDe
                                                 </TooltipContent>
                                             </Tooltip>
                                         ) : step.status === 'active' ? (
-                                            <span className="text-[11px] text-amber-600/80 dark:text-amber-400/80 italic">
+                                            <span className="text-[11px] text-amber-800 dark:text-amber-300 italic">
                                                 Menunggu proses
                                             </span>
                                         ) : (
@@ -432,44 +446,56 @@ export default function InOutTagDetailModal({ row, isOpen, onClose }: InOutTagDe
                     </div>
                 )}
                 {isLoading ? (
-                    <p className="text-center text-muted-foreground py-4" role="status">
+                    <p className="text-center text-muted-foreground py-6 text-sm" role="status">
                         Memuat data, mohon tunggu...
                     </p>
                 ) : items.length === 0 ? (
-                    <p className="text-center text-muted-foreground py-4" role="status">
+                    <p className="text-center text-muted-foreground py-6 text-sm" role="status">
                         Tidak ada item untuk status tag ini.
                     </p>
                 ) : (
-                    <div className="rounded-md border overflow-x-auto">
-                        <table className="w-full text-sm text-left text-muted-foreground">
-                            <thead className="text-sm text-foreground uppercase bg-muted/50 border-b">
-                                <tr>
-                                    <th className="px-4 py-3">No</th>
-                                    <th className="px-4 py-3">Designator / Kode</th>
-                                    <th className="px-4 py-3">Deskripsi</th>
-                                    <th className="px-4 py-3 text-right">Jumlah</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {items.map((item: InOutTagItem, idx: number) => (
-                                    <tr
-                                        key={item.id}
-                                        className="bg-background border-b hover:bg-muted/50"
-                                    >
-                                        <td className="px-4 py-3">{idx + 1}</td>
-                                        <td className="px-4 py-3 font-medium">
-                                            {item.designator_code || item.material_code || '-'}
-                                        </td>
-                                        <td className="px-4 py-3">
-                                            {item.material_description || '-'}
-                                        </td>
-                                        <td className="px-4 py-3 text-right font-medium">
-                                            {item.qty}
-                                        </td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
+                    <div className="space-y-2 min-w-0">
+                        <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                            Daftar Material
+                        </h4>
+                        <div className="rounded-lg border border-border overflow-x-auto min-w-0">
+                            <Table>
+                                <TableHeader>
+                                    <TableRow>
+                                        <TableHead className="w-12 text-center text-xs uppercase">
+                                            No
+                                        </TableHead>
+                                        <TableHead className="text-xs uppercase">
+                                            Designator / Kode
+                                        </TableHead>
+                                        <TableHead className="text-xs uppercase">
+                                            Deskripsi
+                                        </TableHead>
+                                        <TableHead className="w-24 text-right text-xs uppercase">
+                                            Jumlah
+                                        </TableHead>
+                                    </TableRow>
+                                </TableHeader>
+                                <TableBody>
+                                    {items.map((item: InOutTagItem, idx: number) => (
+                                        <TableRow key={item.id}>
+                                            <TableCell className="text-center font-mono text-xs text-muted-foreground">
+                                                {idx + 1}
+                                            </TableCell>
+                                            <TableCell className="font-mono text-xs font-semibold text-primary dark:text-blue-400">
+                                                {item.designator_code || item.material_code || '-'}
+                                            </TableCell>
+                                            <TableCell className="text-sm text-foreground">
+                                                {item.material_description || '-'}
+                                            </TableCell>
+                                            <TableCell className="text-right font-mono font-semibold tabular-nums">
+                                                {item.qty}
+                                            </TableCell>
+                                        </TableRow>
+                                    ))}
+                                </TableBody>
+                            </Table>
+                        </div>
                     </div>
                 )}
             </div>

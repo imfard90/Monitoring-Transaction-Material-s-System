@@ -16,8 +16,6 @@ import {
     CommandItem,
     CommandList,
 } from '@/components/ui/command';
-import { StaggerContainer } from '@/components/ui/motion/stagger-container';
-import { StaggerItem } from '@/components/ui/motion/stagger-item';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { SearchField } from '@/components/ui/search-field';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
@@ -72,25 +70,36 @@ export default function OutMaterialTable({
 
     const columns = [
         columnHelper.accessor('request_time', {
-            header: 'Request Time',
+            header: 'Waktu Permintaan',
             size: 160,
-            cell: (info) =>
-                info.getValue() ? format(new Date(info.getValue()), 'dd MMM yyyy HH:mm') : '-',
+            cell: (info) => (
+                <span className="font-mono text-xs tabular-nums text-muted-foreground">
+                    {info.getValue() ? format(new Date(info.getValue()), 'dd MMM yyyy HH:mm') : '-'}
+                </span>
+            ),
         }),
         columnHelper.accessor('id_trx', {
             header: 'ID Trx',
             size: 180,
-            cell: (info) => <span className="font-medium">{info.getValue()}</span>,
+            cell: (info) => (
+                <span className="font-mono text-xs font-medium tabular-nums">
+                    {info.getValue()}
+                </span>
+            ),
         }),
         columnHelper.accessor('request_id', {
             header: 'ID Permintaan',
             size: 140,
-            cell: (info) => info.getValue() || '-',
+            cell: (info) => (
+                <span className="font-mono text-xs tabular-nums">{info.getValue() || '-'}</span>
+            ),
         }),
         columnHelper.accessor('nik_teknisi', {
             header: 'NIK Teknisi',
             size: 110,
-            cell: (info) => info.getValue() || '-',
+            cell: (info) => (
+                <span className="font-mono text-xs tabular-nums">{info.getValue() || '-'}</span>
+            ),
         }),
         columnHelper.accessor('nama_teknisi', {
             header: 'Nama Teknisi',
@@ -110,12 +119,16 @@ export default function OutMaterialTable({
         columnHelper.accessor('id_reservasi', {
             header: 'ID Reservasi',
             size: 140,
-            cell: (info) => info.getValue() || '-',
+            cell: (info) => (
+                <span className="font-mono text-xs tabular-nums">{info.getValue() || '-'}</span>
+            ),
         }),
         columnHelper.accessor('sap_number', {
             header: 'Nomor SAP',
             size: 140,
-            cell: (info) => info.getValue() || '-',
+            cell: (info) => (
+                <span className="font-mono text-xs tabular-nums">{info.getValue() || '-'}</span>
+            ),
         }),
         columnHelper.accessor('end_status', {
             header: 'Status',
@@ -138,13 +151,13 @@ export default function OutMaterialTable({
                                         size="icon"
                                         aria-label="Lihat detail pengeluaran"
                                         onClick={() => onViewDetail(row)}
-                                        className="h-8 w-8 text-primary"
+                                        className="h-8 w-8 text-primary dark:text-blue-400"
                                     >
                                         <Eye size={16} />
                                     </Button>
                                 </TooltipTrigger>
                                 <TooltipContent>
-                                    <p>View Details</p>
+                                    <p>Lihat Detail</p>
                                 </TooltipContent>
                             </Tooltip>
                         </div>
@@ -204,8 +217,8 @@ export default function OutMaterialTable({
     });
 
     return (
-        <StaggerContainer className="space-y-4 flex flex-col flex-1 w-full min-w-0 max-w-full">
-            <StaggerItem className="flex flex-col lg:flex-row justify-between items-stretch lg:items-center gap-3 mb-4 p-0.5 w-full min-w-0 max-w-full">
+        <div className="space-y-4 flex flex-col flex-1 w-full min-w-0 max-w-full">
+            <div className="flex flex-col lg:flex-row justify-between items-stretch lg:items-center gap-3 mb-4 p-0.5 w-full min-w-0 max-w-full">
                 <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-0">
                     <SearchField
                         wrapperClassName="w-full sm:w-64 lg:w-72 shrink-0"
@@ -227,6 +240,7 @@ export default function OutMaterialTable({
                                 variant="outline"
                                 role="combobox"
                                 aria-expanded={openCombo}
+                                aria-label={`Filter gudang: ${whFilter === 'all' ? 'Semua Gudang' : whFilter}`}
                                 className="w-full sm:w-45 justify-between font-normal h-9 px-3 shrink-0"
                             >
                                 <span className="truncate">
@@ -305,19 +319,19 @@ export default function OutMaterialTable({
                         </TooltipProvider>
                     </div>
                 )}
-            </StaggerItem>
+            </div>
 
-            <StaggerItem className="flex-1 md:min-h-0 flex flex-col w-full min-w-0 max-w-full overflow-hidden">
+            <div className="flex-1 md:min-h-0 flex flex-col w-full min-w-0 max-w-full overflow-hidden">
                 <DataTable
                     table={table}
                     isLoading={isLoading}
                     emptyMessage="Tidak ada data material."
                     className="border-y border-border/70 flex-1 w-full min-w-0 max-w-full overflow-x-auto relative max-h-150"
                 />
-            </StaggerItem>
-            <StaggerItem className="py-2 px-1 shrink-0 w-full min-w-0 max-w-full">
+            </div>
+            <div className="py-2 px-1 shrink-0 w-full min-w-0 max-w-full">
                 <DataTablePagination table={table} />
-            </StaggerItem>
-        </StaggerContainer>
+            </div>
+        </div>
     );
 }

@@ -311,8 +311,8 @@ export function NteSyncStatusSheet({
                         <div className="rounded-xl border border-border/80 overflow-hidden">
                             <div className="overflow-x-auto">
                                 <table className="w-full text-xs">
-                                    <thead className="bg-muted/40 border-b border-border/70">
-                                        <tr className="text-left text-muted-foreground">
+                                    <thead className="sticky top-0 z-10 bg-slate-200 dark:bg-slate-800 [&_th]:bg-slate-200 dark:[&_th]:bg-slate-800 border-b border-border">
+                                        <tr className="text-left text-slate-700 dark:text-slate-200">
                                             <th className="py-2 px-3 font-semibold">Gudang SO</th>
                                             <th className="py-2 px-2 font-semibold">Tab</th>
                                             <th className="py-2 px-2 font-semibold text-right">

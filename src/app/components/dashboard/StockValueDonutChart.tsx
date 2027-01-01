@@ -188,7 +188,7 @@ export const StockValueDonutChart: React.FC<{
                             Nilai Stok Material
                         </h2>
                         <p className="text-xs text-muted-foreground font-normal mt-0.5">
-                            Gudang vs Teknisi (Rupiah)
+                            Saldo Inventory vs Intech
                         </p>
                     </div>
 
@@ -196,7 +196,7 @@ export const StockValueDonutChart: React.FC<{
                         <Select value={selectedWh} onValueChange={setSelectedWh}>
                             <SelectTrigger
                                 aria-label="Filter gudang sebaran nilai stok"
-                                className="w-39 h-7 text-xs bg-background/60 backdrop-blur-xs border-border/60 hover:border-primary/50 transition-colors"
+                                className="w-39 h-8 text-xs bg-background/60 backdrop-blur-xs border-border/60 hover:border-primary/50 transition-colors"
                             >
                                 <SelectValue placeholder="Pilih Gudang" />
                             </SelectTrigger>

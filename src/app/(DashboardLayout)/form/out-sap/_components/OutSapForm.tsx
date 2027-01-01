@@ -1,7 +1,6 @@
 'use client';
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { motion } from 'framer-motion';
 import { Send } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import type React from 'react';
@@ -10,8 +9,6 @@ import { toast } from 'sonner';
 import { LoadingOverlay } from '@/app/components/shared/LoadingOverlay';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { StaggerContainer } from '@/components/ui/motion/stagger-container';
-import { StaggerItem } from '@/components/ui/motion/stagger-item';
 import { useWarehouses, type WarehouseActionResult } from '@/hooks/use-warehouses';
 import { queryKeys } from '@/lib/query-keys';
 import { generateIdempotencyKey, setIdempotencyKey } from '@/lib/security/idempotency-client';
@@ -298,91 +295,74 @@ export default function OutSapForm({ initialWarehouses, initialBranches }: OutSa
                 isVisible={isScraping || loading}
                 text={isScraping ? 'Menarik Data Lensa...' : 'Memproses Transaksi...'}
             />
-            <StaggerContainer>
-                <Card className="border border-border bg-card text-card-foreground shadow-sm rounded-xl transition-shadow duration-200 hover:shadow-md motion-reduce:transition-none p-6">
-                    <form onSubmit={handleSubmit} className="space-y-8">
-                        <OutSapHeaderFields
-                            formData={formData}
-                            setFormData={setFormData}
-                            isScraping={isScraping}
-                            isScraped={isScraped}
-                            onGetData={handleGetData}
-                            technicians={technicians}
-                            warehouses={warehouses}
-                            branches={branches}
-                        />
-
-                        <OutSapMaterialList
-                            items={items}
-                            setItems={setItems}
-                            materials={materials}
-                            isFetchingMaterials={isFetchingMaterials}
-                            isScraped={isScraped}
-                            warehouseId={formData.warehouse_id}
-                            idReservasi={formData.id_reservasi}
-                            sapNumber={formData.sap_number}
-                            checkItemError={checkItemError}
-                        />
-
-                        <StaggerItem className="pt-6 border-t border-border flex justify-end gap-3">
-                            <motion.div whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.95 }}>
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    onClick={() => {
-                                        setFormData({
-                                            nik_teknisi: '',
-                                            name_sa: '',
-                                            warehouse_id: '',
-                                            id_reservasi: '',
-                                            sap_number: '',
-                                            request_id: '',
-                                        });
-                                        setItems([]);
-                                        setIsScraped(false);
-                                    }}
-                                    disabled={loading}
-                                >
-                                    Batal / Reset
-                                </Button>
-                            </motion.div>
-                            <motion.div
-                                whileHover={
-                                    loading || hasAnyError || isFetchingMaterials
-                                        ? {}
-                                        : { scale: 1.02 }
-                                }
-                                whileTap={
-                                    loading || hasAnyError || isFetchingMaterials
-                                        ? {}
-                                        : { scale: 0.95 }
-                                }
-                            >
-                                <Button
-                                    type="submit"
-                                    disabled={loading || hasAnyError || isFetchingMaterials}
-                                    className="gap-2"
-                                >
-                                    <Send size={16} />
-                                    {loading ? 'Memproses...' : 'Tinjau & Simpan'}
-                                </Button>
-                            </motion.div>
-                        </StaggerItem>
-                    </form>
-
-                    <OutSapConfirmModal
-                        isOpen={isConfirmModalOpen}
-                        onOpenChange={setIsConfirmModalOpen}
-                        onConfirm={handleConfirmSubmit}
-                        loading={loading}
+            <Card className="p-5 sm:p-6">
+                <form onSubmit={handleSubmit} className="space-y-8">
+                    <OutSapHeaderFields
                         formData={formData}
-                        selectedTech={selectedTech}
-                        selectedWh={selectedWh}
-                        items={items}
-                        materials={materials}
+                        setFormData={setFormData}
+                        isScraping={isScraping}
+                        isScraped={isScraped}
+                        onGetData={handleGetData}
+                        technicians={technicians}
+                        warehouses={warehouses}
+                        branches={branches}
                     />
-                </Card>
-            </StaggerContainer>
+
+                    <OutSapMaterialList
+                        items={items}
+                        setItems={setItems}
+                        materials={materials}
+                        isFetchingMaterials={isFetchingMaterials}
+                        isScraped={isScraped}
+                        warehouseId={formData.warehouse_id}
+                        idReservasi={formData.id_reservasi}
+                        sapNumber={formData.sap_number}
+                        checkItemError={checkItemError}
+                    />
+
+                    <div className="pt-6 border-t border-border flex flex-col-reverse sm:flex-row sm:justify-end gap-3">
+                        <Button
+                            type="button"
+                            variant="outline"
+                            onClick={() => {
+                                setFormData({
+                                    nik_teknisi: '',
+                                    name_sa: '',
+                                    warehouse_id: '',
+                                    id_reservasi: '',
+                                    sap_number: '',
+                                    request_id: '',
+                                });
+                                setItems([]);
+                                setIsScraped(false);
+                            }}
+                            disabled={loading}
+                        >
+                            Batal / Reset
+                        </Button>
+                        <Button
+                            type="submit"
+                            disabled={loading || hasAnyError || isFetchingMaterials}
+                            className="gap-2"
+                        >
+                            <Send size={16} />
+                            {loading ? 'Memproses...' : 'Tinjau & Simpan'}
+                        </Button>
+                    </div>
+                </form>
+
+                <OutSapConfirmModal
+                    isOpen={isConfirmModalOpen}
+                    onOpenChange={setIsConfirmModalOpen}
+                    onConfirm={handleConfirmSubmit}
+                    loading={loading}
+                    formData={formData}
+                    selectedTech={selectedTech}
+                    selectedWh={selectedWh}
+                    items={items}
+                    materials={materials}
+                />
+            </Card>
         </>
     );
 }

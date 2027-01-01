@@ -16,6 +16,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { sanitizeDigits } from '@/lib/utils';
 import { updateTechnicianExclude } from './actions';
 import type { TechnicianItem } from './technician-table';
 
@@ -42,7 +43,7 @@ export function TechnicianExcludeDialog({
     const [isPending, startTransition] = useTransition();
     const [items, setItems] = useState<ExcludeMaterialItem[]>([]);
     const [selectedCode, setSelectedCode] = useState('');
-    const [qtyInput, setQtyInput] = useState('1');
+    const [qtyInput, setQtyInput] = useState('');
     const [operationType, setOperationType] = useState<'subtract' | 'add'>('subtract');
 
     useEffect(() => {
@@ -61,7 +62,7 @@ export function TechnicianExcludeDialog({
                 setItems([]);
             }
             setSelectedCode('');
-            setQtyInput('1');
+            setQtyInput('');
             setOperationType('subtract');
         }
     }, [technician]);
@@ -115,7 +116,7 @@ export function TechnicianExcludeDialog({
         });
 
         setSelectedCode('');
-        setQtyInput('1');
+        setQtyInput('');
         setOperationType('subtract');
     };
 
@@ -168,9 +169,9 @@ export function TechnicianExcludeDialog({
                 <div className="flex-1 overflow-y-auto space-y-4 py-2 pr-1">
                     {/* Form Tambah Item */}
                     <div className="rounded-lg border border-border bg-muted/30 p-3.5 space-y-3">
-                        <span className="text-xs font-semibold text-foreground">
+                        <h3 className="text-xs font-semibold text-foreground">
                             Tambah Penyesuaian Material
-                        </span>
+                        </h3>
 
                         <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
                             <div className="sm:col-span-5 space-y-1">
@@ -186,8 +187,11 @@ export function TechnicianExcludeDialog({
                             </div>
 
                             <div className="sm:col-span-3 space-y-1">
-                                <Label className="text-xs">Jenis</Label>
+                                <Label htmlFor="exclude_operation_type" className="text-xs">
+                                    Jenis
+                                </Label>
                                 <select
+                                    id="exclude_operation_type"
                                     value={operationType}
                                     onChange={(e) =>
                                         setOperationType(e.target.value as 'subtract' | 'add')
@@ -216,12 +220,12 @@ export function TechnicianExcludeDialog({
                                 </Label>
                                 <Input
                                     id="exclude_qty_input"
-                                    type="number"
-                                    min="1"
+                                    type="text"
+                                    inputMode="numeric"
                                     value={qtyInput}
-                                    onChange={(e) => setQtyInput(e.target.value)}
-                                    placeholder="Qty"
-                                    className="h-9 text-xs font-mono"
+                                    onChange={(e) => setQtyInput(sanitizeDigits(e.target.value))}
+                                    placeholder="0"
+                                    className="h-9 text-right text-xs font-mono tabular-nums"
                                     disabled={isPending}
                                 />
                             </div>
@@ -268,7 +272,7 @@ export function TechnicianExcludeDialog({
                         ) : (
                             <div className="rounded-md border border-border overflow-hidden">
                                 <table className="w-full text-xs">
-                                    <thead className="bg-muted/60 text-muted-foreground border-b border-border">
+                                    <thead className="sticky top-0 bg-slate-200 dark:bg-slate-800 [&_th]:bg-slate-200 dark:[&_th]:bg-slate-800 text-slate-700 dark:text-slate-200 border-b border-border">
                                         <tr>
                                             <th className="py-2 px-3 text-left font-medium w-30">
                                                 Kode Material

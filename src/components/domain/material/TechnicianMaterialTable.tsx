@@ -12,6 +12,7 @@ import {
     TableHeader,
     TableRow,
 } from '@/components/ui/table';
+import { sanitizeDigits } from '@/lib/utils';
 
 export interface TechnicianMaterialRow {
     sap_out_item_id: number | string;
@@ -86,38 +87,38 @@ export function TechnicianMaterialTable({
     return (
         <div className={`rounded-md border overflow-x-auto ${className}`}>
             <Table>
-                <TableHeader className="sticky top-0 z-10 bg-muted/90 backdrop-blur-xs shadow-2xs">
-                    <TableRow className="bg-muted/50 hover:bg-muted/50 border-b border-border/80">
+                <TableHeader>
+                    <TableRow className="border-b border-border">
                         {!hideNoColumn && (
-                            <TableHead className="w-[45px] text-center text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                            <TableHead className="w-10 px-2 text-center text-xs font-semibold uppercase tracking-wider">
                                 No
                             </TableHead>
                         )}
-                        <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground min-w-30">
+                        <TableHead className="px-2 text-xs font-semibold uppercase tracking-wider whitespace-nowrap">
                             Tanggal
                         </TableHead>
                         {showTransactionId && (
-                            <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                            <TableHead className="px-2 text-xs font-semibold uppercase tracking-wider whitespace-nowrap">
                                 ID Trx
                             </TableHead>
                         )}
-                        <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                        <TableHead className="px-2 text-xs font-semibold uppercase tracking-wider whitespace-nowrap">
                             Nomor SAP
                         </TableHead>
-                        <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground min-w-27.5">
+                        <TableHead className="px-2 text-xs font-semibold uppercase tracking-wider whitespace-nowrap">
                             Kode Material
                         </TableHead>
                         {!hideDescriptionColumn && (
-                            <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground min-w-45">
+                            <TableHead className="px-2 text-xs font-semibold uppercase tracking-wider">
                                 Deskripsi Material
                             </TableHead>
                         )}
-                        <TableHead className="text-center text-[11px] font-semibold uppercase tracking-wider text-muted-foreground w-20">
+                        <TableHead className="text-center text-xs font-semibold uppercase tracking-wider w-18 px-2 whitespace-nowrap">
                             Sisa Stok
                         </TableHead>
                         <TableHead
-                            className={`text-center text-[11px] font-semibold uppercase tracking-wider text-muted-foreground ${
-                                wrapAllocationHeader ? 'w-[85px] px-1' : 'w-30'
+                            className={`text-center text-xs font-semibold uppercase tracking-wider whitespace-nowrap ${
+                                wrapAllocationHeader ? 'w-[85px] px-1' : 'w-24 px-2'
                             }`}
                         >
                             {mode === 'input' ? (
@@ -159,7 +160,7 @@ export function TechnicianMaterialTable({
                                             {index + 1}
                                         </TableCell>
                                     )}
-                                    <TableCell className="text-xs py-2 px-2.5 font-mono whitespace-nowrap text-muted-foreground">
+                                    <TableCell className="text-xs py-2 px-2 font-mono whitespace-nowrap text-muted-foreground">
                                         {m.request_time
                                             ? new Date(m.request_time).toLocaleDateString('id-ID', {
                                                   day: '2-digit',
@@ -171,14 +172,14 @@ export function TechnicianMaterialTable({
                                             : '-'}
                                     </TableCell>
                                     {showTransactionId && (
-                                        <TableCell className="text-xs py-2 px-2 font-mono">
+                                        <TableCell className="text-xs py-2 px-2 font-mono whitespace-nowrap">
                                             {m.id_trx || '-'}
                                         </TableCell>
                                     )}
-                                    <TableCell className="text-xs py-2 px-2.5 font-mono font-medium text-foreground">
+                                    <TableCell className="text-xs py-2 px-2 font-mono font-medium text-foreground">
                                         {m.sap_number || '-'}
                                     </TableCell>
-                                    <TableCell className="font-bold py-2 px-2.5 text-xs font-mono text-primary">
+                                    <TableCell className="font-bold py-2 px-2 text-xs font-mono text-primary whitespace-nowrap">
                                         {m.material_code}
                                     </TableCell>
                                     {!hideDescriptionColumn && (
@@ -199,17 +200,20 @@ export function TechnicianMaterialTable({
                                             <Input
                                                 id={`qty_${m.sap_out_item_id}`}
                                                 aria-label={`Jumlah kuantitas untuk ${m.description || m.material_code || 'material'}`}
-                                                type="number"
-                                                min="0"
-                                                max={availableQty}
-                                                value={currentQty}
+                                                type="text"
+                                                inputMode="numeric"
+                                                value={
+                                                    currentQty === '0' || currentQty === 0
+                                                        ? ''
+                                                        : String(currentQty)
+                                                }
                                                 onChange={(e) => {
-                                                    const raw = e.target.value;
-                                                    if (raw === '') {
+                                                    const digits = sanitizeDigits(e.target.value);
+                                                    if (digits === '') {
                                                         onQuantityChange?.(m.sap_out_item_id, '');
                                                         return;
                                                     }
-                                                    let num = Number(raw);
+                                                    let num = parseInt(digits, 10);
                                                     if (num > availableQty) {
                                                         num = availableQty;
                                                         toast.error(
@@ -221,7 +225,7 @@ export function TechnicianMaterialTable({
                                                         String(num)
                                                     );
                                                 }}
-                                                className="h-8 text-center text-xs font-mono font-medium"
+                                                className="h-8 text-center text-xs font-mono font-medium tabular-nums"
                                                 placeholder="0"
                                             />
                                         ) : (
@@ -241,7 +245,7 @@ export function TechnicianMaterialTable({
                         })}
                     </AnimatePresence>
                 </TableBody>
-                <TableFooter className="bg-muted/40 font-semibold text-xs border-t sticky bottom-0 z-10 backdrop-blur-xs">
+                <TableFooter className="bg-slate-100 dark:bg-slate-900 [&_td]:bg-slate-100 dark:[&_td]:bg-slate-900 font-semibold text-xs border-t border-border sticky bottom-0 z-10">
                     <TableRow>
                         <TableCell
                             colSpan={colSpanBeforeTotal}

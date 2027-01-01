@@ -166,6 +166,7 @@ export function TechnicianDialog({
                                     variant="outline"
                                     role="combobox"
                                     aria-expanded={branchOpen}
+                                    aria-label="Pilih Service Area dan Branch"
                                     className="w-full justify-between font-normal h-9 px-3"
                                     disabled={isPending}
                                 >
@@ -228,6 +229,7 @@ export function TechnicianDialog({
                                     variant="outline"
                                     role="combobox"
                                     aria-expanded={warehouseOpen}
+                                    aria-label="Pilih gudang"
                                     className="w-full justify-between font-normal h-9 px-3"
                                     disabled={isPending}
                                 >
@@ -286,6 +288,7 @@ export function TechnicianDialog({
                                     variant="outline"
                                     role="combobox"
                                     aria-expanded={mitraOpen}
+                                    aria-label="Pilih mitra"
                                     className="w-full justify-between font-normal h-9 px-3"
                                     disabled={isPending}
                                 >

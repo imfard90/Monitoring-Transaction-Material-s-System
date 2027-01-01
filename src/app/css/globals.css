@@ -83,6 +83,8 @@ main {
 }
 
 @theme inline {
+    --font-sans: var(--font-plus-jakarta), ui-sans-serif, system-ui, sans-serif;
+    --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
     --radius-sm: calc(var(--radius) - 4px);
     --radius-md: calc(var(--radius) - 2px);
     --radius-lg: var(--radius);
@@ -363,45 +365,6 @@ input[type="time"] {
     -webkit-transform: translate3d(0, 0, 0);
 }
 
-@keyframes wave {
-    0% {
-        transform: rotate(0deg);
-    }
-    10% {
-        transform: rotate(14deg);
-    }
-    20% {
-        transform: rotate(-8deg);
-    }
-    30% {
-        transform: rotate(14deg);
-    }
-    40% {
-        transform: rotate(-4deg);
-    }
-    50% {
-        transform: rotate(10deg);
-    }
-    60% {
-        transform: rotate(0deg);
-    }
-    100% {
-        transform: rotate(0deg);
-    }
-}
-
-/* Baseline 2026: light-dark() with <image> values for theme-adaptive background watermark */
-.bg-watermark-branch {
-    background-image: light-dark(
-        url("/images/backgrounds/branch_lamongan.png"),
-        url("/images/backgrounds/branch_lamongan.png")
-    );
-    background-position: center;
-    background-repeat: no-repeat;
-    background-size: contain;
-    opacity: light-dark(0.035, 0.05);
-}
-
 /* Baseline 2026: Universal CSS progress() meter with progressive fallback */
 .css-progress-meter,
 .champion-score-meter {
@@ -438,39 +401,5 @@ input[type="time"] {
     ::view-transition-new(root) {
         /* biome-ignore lint/complexity/noImportantStyles: Override all transitions when motion reduced */
         animation-duration: 0.01ms !important;
-    }
-}
-
-/* ============================================================================
-   KPI Top Cards Infinite Marquee Animation
-   ========================================================================= */
-
-@keyframes kpi-marquee-scroll {
-    0% {
-        transform: translate3d(0, 0, 0);
-    }
-    100% {
-        transform: translate3d(-50%, 0, 0);
-    }
-}
-
-.animate-kpi-marquee {
-    display: flex;
-    width: max-content;
-    animation: kpi-marquee-scroll 55s linear infinite;
-    will-change: transform;
-}
-
-.animate-kpi-marquee:hover,
-.animate-kpi-marquee:focus-within {
-    animation-play-state: paused;
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .animate-kpi-marquee {
-        /* biome-ignore lint/complexity/noImportantStyles: disable animation for reduced motion */
-        animation: none !important;
-        /* biome-ignore lint/complexity/noImportantStyles: reset transform for reduced motion */
-        transform: none !important;
     }
 }

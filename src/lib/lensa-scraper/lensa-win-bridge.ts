@@ -1,5 +1,6 @@
 import { format } from 'date-fns';
 import { actionLogger } from '@/lib/logger';
+import { persistLensaAuthErrorSafe } from '@/lib/services/lensa-auth-status';
 import { getMasterWarehouseAliasNames } from '@/lib/warehouse-alias.server';
 import {
     dispatchWinSyncJob,
@@ -8,7 +9,12 @@ import {
     WinSyncBridgeError,
     type WinSyncWorkerEnvelope,
 } from '@/lib/workers/win-sync-bridge-client';
-import { isLensaAccountLockedError, isLensaAuthError } from './lensa-auth-guard';
+import {
+    classifyLensaLoginFailure,
+    isLensaAccountLockedError,
+    isLensaAuthError,
+    recordLensaAuthFailure,
+} from './lensa-auth-guard';
 import {
     clearCachedLensaCookies,
     ensureLensaSessionCookies,
@@ -160,6 +166,29 @@ async function dispatchLensaJobWithMtmsSession<TData>(params: {
                 throw authErr;
             }
             env = await sendWithCookies(activeCookies);
+        } else if (
+            err instanceof WinSyncBridgeError &&
+            (err.code === 'LENSA_ACCOUNT_LOCKED' || err.code === 'LENSA_INVALID_CREDENTIALS')
+        ) {
+            const code =
+                err.code === 'LENSA_ACCOUNT_LOCKED'
+                    ? 'LENSA_ACCOUNT_LOCKED'
+                    : classifyLensaLoginFailure(err.message);
+            await Promise.all([
+                recordLensaAuthFailure({
+                    username: params.creds.username,
+                    password: params.creds.password,
+                    code,
+                    message: err.message,
+                }),
+                persistLensaAuthErrorSafe({
+                    username: params.creds.username,
+                    password: params.creds.password,
+                    code,
+                    message: err.message,
+                }),
+            ]);
+            throw err;
         } else {
             throw err;
         }
@@ -520,7 +549,7 @@ export async function runIntechSingleWithWinFallback(
                 }),
             });
             const item = res.data.results?.[0];
-            if (!item || !item.success) {
+            if (!item?.success) {
                 throw new Error(item?.error || `Intech NIK ${params.nik} gagal di Windows Hub`);
             }
             return {

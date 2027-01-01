@@ -1,5 +1,6 @@
 'use client';
 
+import { Lock, ShieldCheck, Zap } from 'lucide-react';
 import Image from 'next/image';
 import Link from 'next/link';
 import type React from 'react';
@@ -66,14 +67,17 @@ const AuthLayout: React.FC<AuthLayoutProps> = ({ children, formPosition = 'right
 
             {/* Feature Value Props Pills */}
             <div className="absolute bottom-8 left-8 right-8 flex flex-wrap gap-2.5 z-10">
-                <div className="px-3 py-1.5 rounded-lg bg-background/75 backdrop-blur-md border border-border/60 text-xs font-medium text-foreground shadow-xs">
-                    🛡️ Proteksi Cloudflare WAF
+                <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-background/85 backdrop-blur-sm border border-border/60 text-xs font-medium text-foreground shadow-xs">
+                    <ShieldCheck className="h-3.5 w-3.5 text-primary shrink-0" aria-hidden="true" />
+                    <span>Proteksi Cloudflare WAF</span>
                 </div>
-                <div className="px-3 py-1.5 rounded-lg bg-background/75 backdrop-blur-md border border-border/60 text-xs font-medium text-foreground shadow-xs">
-                    ⚡ Rekonsiliasi Otomatis
+                <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-background/85 backdrop-blur-sm border border-border/60 text-xs font-medium text-foreground shadow-xs">
+                    <Zap className="h-3.5 w-3.5 text-primary shrink-0" aria-hidden="true" />
+                    <span>Rekonsiliasi Otomatis</span>
                 </div>
-                <div className="px-3 py-1.5 rounded-lg bg-background/75 backdrop-blur-md border border-border/60 text-xs font-medium text-foreground shadow-xs">
-                    🔒 Akses Terotentikasi & Tervalidasi
+                <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-background/85 backdrop-blur-sm border border-border/60 text-xs font-medium text-foreground shadow-xs">
+                    <Lock className="h-3.5 w-3.5 text-primary shrink-0" aria-hidden="true" />
+                    <span>Akses Terotentikasi & Tervalidasi</span>
                 </div>
             </div>
         </aside>

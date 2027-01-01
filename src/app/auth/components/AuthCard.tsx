@@ -1,5 +1,4 @@
 import type React from 'react';
-import { Card, CardContent } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
 
 interface AuthCardProps {
@@ -11,28 +10,26 @@ interface AuthCardProps {
 
 const AuthCard: React.FC<AuthCardProps> = ({ children, title, description, className }) => {
     return (
-        <Card
+        <div
             className={cn(
-                'border-border/70 bg-card/95 backdrop-blur-md shadow-xl shadow-primary/5 dark:shadow-none rounded-2xl transition-all duration-300',
+                'w-full rounded-xl border border-border bg-card text-card-foreground shadow-xs p-5 sm:p-8',
                 className
             )}
         >
-            <CardContent className="pt-6 sm:pt-8 px-5 sm:px-8">
-                <div className={title || description ? 'text-center mb-7 sm:mb-8' : 'mb-0'}>
-                    {title ? (
-                        <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-foreground">
-                            {title}
-                        </h1>
-                    ) : null}
-                    {description && (
-                        <p className="text-sm sm:text-base text-muted-foreground mt-2 leading-relaxed">
-                            {description}
-                        </p>
-                    )}
-                </div>
-                {children}
-            </CardContent>
-        </Card>
+            <div className={title || description ? 'text-center mb-6 sm:mb-7' : 'mb-0'}>
+                {title ? (
+                    <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-foreground">
+                        {title}
+                    </h1>
+                ) : null}
+                {description && (
+                    <p className="text-sm text-muted-foreground mt-1.5 leading-relaxed">
+                        {description}
+                    </p>
+                )}
+            </div>
+            {children}
+        </div>
     );
 };
 

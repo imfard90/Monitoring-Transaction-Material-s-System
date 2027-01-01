@@ -40,7 +40,7 @@ export function DateRangePicker({ className, date, setDate }: DateRangePickerPro
                                     format(date.from, 'LLL dd, y')
                                 )
                             ) : (
-                                <span>Filter by date range...</span>
+                                <span>Pilih rentang tanggal...</span>
                             )}
                         </span>
                     </Button>

@@ -1,12 +1,12 @@
 'use client';
 
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Ban } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Ban } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { ConfirmDialog } from '@/app/components/shared/ConfirmDialog';
+import { StatusBadge } from '@/app/components/shared/StatusBadge';
 import { MfaModal } from '@/components/auth/mfa-modal';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -20,11 +20,11 @@ import {
     TableRow,
 } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { queryKeys } from '@/lib/query-keys';
 import { generateIdempotencyKey, setIdempotencyKey } from '@/lib/security/idempotency-client';
 import { verifyTotpForSensitiveAction } from '@/lib/security/mfa-actions';
 import type { InOutTagItem, InOutTagRow } from '@/lib/types/inventory';
+import { sanitizeDigits } from '@/lib/utils';
 import { acceptReturnTag, cancelTag, updateTag } from '../_actions/tag-actions';
 
 interface UpdateTagModalProps {
@@ -114,10 +114,8 @@ export default function UpdateTagModal({
 
     const deniedReason = (() => {
         if (canUpdate) return null;
-        if (!canUpdateTag)
-            return 'Anda tidak memiliki izin untuk memperbarui transaksi InOut Tag.';
-        if (!isStaff)
-            return 'Anda tidak berhak memperbarui transaksi di luar cakupan gudang Anda.';
+        if (!canUpdateTag) return 'Anda tidak memiliki izin untuk memperbarui transaksi InOut Tag.';
+        if (!isStaff) return 'Anda tidak berhak memperbarui transaksi di luar cakupan gudang Anda.';
         if (actionType === 'request')
             return 'Anda tidak berhak mengisi Request ID (hanya non-Staff).';
         if (actionType === 'send')
@@ -235,27 +233,76 @@ export default function UpdateTagModal({
                 title={`Perbarui Tag: ${row.id_trx}`}
                 className="sm:max-w-175"
                 preventOutsideClose
-            >
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 py-4">
-                    <div className="space-y-4">
-                        <div className="space-y-1">
-                            <p className="text-sm text-muted-foreground">ID Transaksi</p>
-                            <p className="font-medium">{row.id_trx}</p>
+                footer={
+                    <div className="flex w-full flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2">
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            aria-label="Batalkan transaksi tag"
+                            className="text-destructive border-destructive/30 hover:bg-destructive/10 hover:text-destructive gap-1.5"
+                            onClick={() => setIsCancelConfirmOpen(true)}
+                            disabled={cancelMutation.isPending || updateMutation.isPending}
+                        >
+                            <Ban size={15} />
+                            Batalkan Tag
+                        </Button>
+                        <div className="flex flex-col-reverse sm:flex-row gap-2">
+                            <Button
+                                type="button"
+                                variant="outline"
+                                onClick={onClose}
+                                disabled={updateMutation.isPending || cancelMutation.isPending}
+                            >
+                                Tutup
+                            </Button>
+                            <Button
+                                type="button"
+                                onClick={() => updateMutation.mutate()}
+                                disabled={
+                                    updateMutation.isPending ||
+                                    cancelMutation.isPending ||
+                                    !actionId ||
+                                    !canUpdate ||
+                                    (actionType === 'accept' &&
+                                        materialItems.every((item) => item.qty === 0))
+                                }
+                            >
+                                {updateMutation.isPending ? 'Menyimpan...' : 'Perbarui'}
+                            </Button>
                         </div>
-                        <div className="space-y-1">
-                            <p className="text-sm text-muted-foreground">Gudang</p>
-                            <p className="font-medium">
-                                {row.from_wh_name} ➔ {row.to_wh_name}
+                    </div>
+                }
+            >
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-muted/40 p-4 rounded-xl border border-border/70">
+                    <div className="space-y-3">
+                        <div className="space-y-0.5">
+                            <p className="text-xs font-medium text-muted-foreground">
+                                ID Transaksi
+                            </p>
+                            <p className="font-mono text-sm font-semibold">{row.id_trx}</p>
+                        </div>
+                        <div className="space-y-0.5">
+                            <p className="text-xs font-medium text-muted-foreground">Gudang</p>
+                            <p className="text-sm font-medium flex flex-wrap items-center gap-1.5">
+                                <span>{row.from_wh_name}</span>
+                                <ArrowRight
+                                    className="h-3.5 w-3.5 text-muted-foreground shrink-0"
+                                    aria-hidden="true"
+                                />
+                                <span>{row.to_wh_name}</span>
                             </p>
                         </div>
                         <div className="space-y-1">
-                            <p className="text-sm text-muted-foreground">Status Saat Ini</p>
-                            <Badge variant="outline">{row.end_status}</Badge>
+                            <p className="text-xs font-medium text-muted-foreground">
+                                Status Saat Ini
+                            </p>
+                            <StatusBadge status={row.end_status} />
                         </div>
                     </div>
 
-                    <div className="space-y-4">
-                        <div className="space-y-2">
+                    <div className="space-y-3">
+                        <div className="space-y-1.5">
                             <Label htmlFor="update_tag_action_id">{idLabel}</Label>
                             {canUpdate ? (
                                 <Input
@@ -265,8 +312,9 @@ export default function UpdateTagModal({
                                     onChange={(e) => setActionId(e.target.value)}
                                 />
                             ) : (
-                                <div className="rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-warning-foreground">
-                                    {deniedReason}
+                                <div className="flex items-start gap-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2.5 text-xs text-foreground">
+                                    <AlertTriangle className="h-4 w-4 text-warning shrink-0 mt-0.5" />
+                                    <span>{deniedReason}</span>
                                 </div>
                             )}
                         </div>
@@ -275,31 +323,31 @@ export default function UpdateTagModal({
 
                 {/* Material list: editable for inout, read-only for return */}
                 {materialItems.length > 0 && (
-                    <div className="mt-4 space-y-4">
-                        <Label className="text-base font-semibold">
+                    <div className="mt-5 space-y-3 min-w-0">
+                        <Label className="text-sm font-semibold text-foreground">
                             {isReturn
                                 ? 'Daftar Material Dikembalikan'
-                                : `Material List (${actionType?.toUpperCase()})`}
+                                : `Daftar Material (${actionType === 'send' ? 'Kirim' : 'Terima'})`}
                         </Label>
 
-                        <div className="border rounded-md overflow-hidden">
+                        <div className="border rounded-lg overflow-x-auto min-w-0">
                             <Table>
-                                <TableHeader className="bg-muted/50">
+                                <TableHeader>
                                     <TableRow>
                                         <TableHead className="w-12 text-center">No</TableHead>
                                         <TableHead>Kode Material</TableHead>
                                         <TableHead>Deskripsi</TableHead>
                                         <TableHead className="w-24">Satuan</TableHead>
-                                        <TableHead className="w-32">Jumlah</TableHead>
+                                        <TableHead className="w-32 text-right">Jumlah</TableHead>
                                     </TableRow>
                                 </TableHeader>
                                 <TableBody>
                                     {materialItems.map((item, index) => (
                                         <TableRow key={item.id}>
-                                            <TableCell className="text-center font-medium">
+                                            <TableCell className="text-center font-mono text-xs text-muted-foreground">
                                                 {index + 1}
                                             </TableCell>
-                                            <TableCell className="font-medium">
+                                            <TableCell className="font-mono text-xs font-semibold">
                                                 {item.code}
                                             </TableCell>
                                             <TableCell
@@ -309,30 +357,33 @@ export default function UpdateTagModal({
                                                 {item.description}
                                             </TableCell>
                                             <TableCell className="text-sm">{item.unit}</TableCell>
-                                            <TableCell>
+                                            <TableCell className="text-right">
                                                 {isReturn ? (
                                                     // Read-only for return material
-                                                    <span className="font-semibold text-primary">
+                                                    <span className="font-mono font-semibold tabular-nums text-primary dark:text-blue-400">
                                                         {item.qty}
                                                     </span>
                                                 ) : (
                                                     <Input
                                                         id={`update_tag_qty_${item.id}`}
                                                         aria-label={`Jumlah kuantitas ${item.description || item.code}`}
-                                                        type="number"
-                                                        min="0"
-                                                        className="h-8"
+                                                        type="text"
+                                                        inputMode="numeric"
+                                                        className="h-8 text-right font-mono tabular-nums"
                                                         placeholder="0"
                                                         value={
                                                             item.qty === 0 || item.qty === ''
                                                                 ? ''
-                                                                : item.qty
+                                                                : String(item.qty)
                                                         }
                                                         onChange={(e) => {
+                                                            const digits = sanitizeDigits(
+                                                                e.target.value
+                                                            );
                                                             const val =
-                                                                e.target.value === ''
+                                                                digits === ''
                                                                     ? ''
-                                                                    : parseInt(e.target.value, 10);
+                                                                    : parseInt(digits, 10);
                                                             handleQtyChange(item.id, val as number);
                                                         }}
                                                     />
@@ -345,54 +396,6 @@ export default function UpdateTagModal({
                         </div>
                     </div>
                 )}
-
-                <div className="flex justify-between items-center mt-6 border-t pt-4">
-                    <div>
-                        <TooltipProvider>
-                            <Tooltip>
-                                <TooltipTrigger asChild>
-                                    <Button
-                                        variant="ghost"
-                                        size="icon"
-                                        aria-label="Batalkan transaksi tag"
-                                        className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10"
-                                        onClick={() => setIsCancelConfirmOpen(true)}
-                                        disabled={
-                                            cancelMutation.isPending || updateMutation.isPending
-                                        }
-                                    >
-                                        <Ban size={16} />
-                                    </Button>
-                                </TooltipTrigger>
-                                <TooltipContent>
-                                    <p>Batalkan Transaksi</p>
-                                </TooltipContent>
-                            </Tooltip>
-                        </TooltipProvider>
-                    </div>
-                    <div className="flex gap-3">
-                        <Button
-                            variant="outline"
-                            onClick={onClose}
-                            disabled={updateMutation.isPending || cancelMutation.isPending}
-                        >
-                            Tutup
-                        </Button>
-                        <Button
-                            onClick={() => updateMutation.mutate()}
-                            disabled={
-                                updateMutation.isPending ||
-                                cancelMutation.isPending ||
-                                !actionId ||
-                                !canUpdate ||
-                                (actionType === 'accept' &&
-                                    materialItems.every((item) => item.qty === 0))
-                            }
-                        >
-                            {updateMutation.isPending ? 'Menyimpan...' : 'Perbarui'}
-                        </Button>
-                    </div>
-                </div>
             </ModalDialog>
 
             <ConfirmDialog
@@ -440,11 +443,11 @@ export default function UpdateTagModal({
                         <div className="flex justify-between items-center text-xs text-muted-foreground">
                             <span>
                                 {cancelNotes.trim().length < 5 ? (
-                                    <span className="text-amber-500 font-medium">
+                                    <span className="text-amber-700 dark:text-amber-400 font-medium">
                                         Wajib minimal 5 karakter ({cancelNotes.trim().length}/5)
                                     </span>
                                 ) : (
-                                    <span className="text-emerald-500 font-medium">
+                                    <span className="text-emerald-700 dark:text-emerald-400 font-medium">
                                         ✓ Memenuhi syarat audit
                                     </span>
                                 )}

@@ -4,8 +4,6 @@ import dynamic from 'next/dynamic';
 import { useCallback, useState } from 'react';
 import type { DateRange } from 'react-day-picker';
 import { Card } from '@/components/ui/card';
-import { StaggerContainer } from '@/components/ui/motion/stagger-container';
-import { StaggerItem } from '@/components/ui/motion/stagger-item';
 import { useDebouncedCallback } from '@/hooks/use-debounce';
 import { useTableFilterNavigation } from '@/hooks/use-table-filters';
 import type { OutMaterialRow } from '@/lib/types/inventory';
@@ -144,39 +142,35 @@ export default function OutMaterialClient({
     };
 
     return (
-        <StaggerContainer className="flex flex-col space-y-6 w-full min-w-0 max-w-full">
-            <StaggerItem className="w-full min-w-0 max-w-full">
-                <OutMaterialCards
-                    counts={counts}
-                    activeFilter={filterStatus}
-                    onFilterChange={handleFilterStatusChange}
-                />
-            </StaggerItem>
+        <div className="flex flex-col space-y-3.5 w-full min-w-0 max-w-full">
+            <OutMaterialCards
+                counts={counts}
+                activeFilter={filterStatus}
+                onFilterChange={handleFilterStatusChange}
+            />
 
-            <StaggerItem className="w-full min-w-0 max-w-full">
-                <Card className="border border-border bg-card text-card-foreground shadow-sm rounded-xl transition-shadow duration-200 hover:shadow-md p-4 sm:p-5 motion-reduce:transition-none w-full min-w-0 max-w-full overflow-hidden">
-                    <OutMaterialTable
-                        data={initialData}
-                        pagination={pagination}
-                        onPaginationChange={handlePaginationChange}
-                        searchQuery={searchQuery}
-                        onSearchChange={handleSearchChange}
-                        whOptions={whOptions}
-                        whFilter={whFilter}
-                        onWhChange={handleWhChange}
-                        dateFilter={dateFilter}
-                        onDateFilterChange={handleDateFilterChange}
-                        onViewDetail={(row) => setDetailRow(row)}
-                        onClearFilters={handleClearFilters}
-                    />
-                </Card>
-            </StaggerItem>
+            <Card className="border border-border bg-card text-card-foreground rounded-xl p-3.5 sm:p-4 w-full min-w-0 max-w-full overflow-hidden">
+                <OutMaterialTable
+                    data={initialData}
+                    pagination={pagination}
+                    onPaginationChange={handlePaginationChange}
+                    searchQuery={searchQuery}
+                    onSearchChange={handleSearchChange}
+                    whOptions={whOptions}
+                    whFilter={whFilter}
+                    onWhChange={handleWhChange}
+                    dateFilter={dateFilter}
+                    onDateFilterChange={handleDateFilterChange}
+                    onViewDetail={(row) => setDetailRow(row)}
+                    onClearFilters={handleClearFilters}
+                />
+            </Card>
 
             <OutMaterialDetailModal
                 row={detailRow as OutMaterialRow}
                 isOpen={detailRow !== null}
                 onClose={() => setDetailRow(null)}
             />
-        </StaggerContainer>
+        </div>
     );
 }

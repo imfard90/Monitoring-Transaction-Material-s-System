@@ -48,6 +48,7 @@ export function WarehouseCombobox({
                     variant="outline"
                     role="combobox"
                     aria-expanded={open}
+                    aria-label={`Filter gudang: ${value === 'all' || !value ? allLabel : value}`}
                     className={cn('w-50 justify-between font-normal', className)}
                 >
                     <span className="truncate">{value === 'all' || !value ? allLabel : value}</span>

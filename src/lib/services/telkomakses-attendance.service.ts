@@ -66,7 +66,7 @@ const TELKOMAKSES_ABSEN_BASE_URL =
  * atau TTL 5 menit (jika belum absen, agar update saat karyawan baru clock-in).
  */
 export async function getAttendanceToday(nik?: string | null): Promise<AttendanceTodayResult> {
-    if (!nik || !nik.trim()) {
+    if (!nik?.trim()) {
         return {
             hasCheckedIn: false,
             message: 'Hari ini anda belum absen masuk',
@@ -137,7 +137,7 @@ export async function getAttendanceToday(nik?: string | null): Promise<Attendanc
                 (typeof r.in_dtm === 'string' && r.in_dtm.length > 0)
         );
 
-        if (masukRecord && masukRecord.in_dtm) {
+        if (masukRecord?.in_dtm) {
             // Potong detik: "07:27:45" -> "07:27"
             const rawTime = masukRecord.in_dtm.trim();
             const checkInTime = rawTime.slice(0, 5);

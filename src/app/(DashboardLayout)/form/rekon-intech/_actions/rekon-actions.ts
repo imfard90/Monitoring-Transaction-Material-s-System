@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { getSessionNik, getSessionUser } from '@/lib/auth-server';
 import { db } from '@/lib/db/db';
 import { actionLogger } from '@/lib/logger';
+import { hasPermission } from '@/lib/policies';
 import { createInventoryRepository } from '@/lib/repositories';
 import { checkAndStoreIdempotency } from '@/lib/security/idempotency';
 
@@ -29,9 +30,24 @@ const submitRekonIntechSchema = z.object({
     idemKey: z.string().trim().min(1),
 });
 
+async function getAuthorizedRekonIntechUser() {
+    const user = await getSessionUser();
+    if (!hasPermission(user, 'rekon_intech:create')) {
+        return null;
+    }
+    return user;
+}
+
 export async function getTechniciansWithIntechSaps() {
     try {
-        const { isStaff, warehouseIds } = await getSessionUser();
+        const user = await getAuthorizedRekonIntechUser();
+        if (!user) {
+            return {
+                success: false,
+                error: 'Akses ditolak: Anda tidak memiliki izin Rekon Intech',
+            };
+        }
+        const { isStaff, warehouseIds } = user;
 
         let query = db
             .selectFrom('inventory.sap_out_header as soh')
@@ -70,7 +86,14 @@ export async function getTechniciansWithIntechSaps() {
 
 export async function getTechnicianMaterials(nik: string) {
     try {
-        const { isStaff, warehouseIds } = await getSessionUser();
+        const user = await getAuthorizedRekonIntechUser();
+        if (!user) {
+            return {
+                success: false,
+                error: 'Akses ditolak: Anda tidak memiliki izin Rekon Intech',
+            };
+        }
+        const { isStaff, warehouseIds } = user;
 
         const query = db
             .selectFrom('inventory.sap_out_header as soh')
@@ -145,7 +168,14 @@ export async function submitRekonIntech(nik: string, items: RekonItemPayload[], 
     }
 
     try {
-        const { isStaff, warehouseIds } = await getSessionUser();
+        const user = await getAuthorizedRekonIntechUser();
+        if (!user) {
+            return {
+                success: false,
+                error: 'Akses ditolak: Anda tidak memiliki izin untuk mengakses Rekon Intech',
+            };
+        }
+        const { isStaff, warehouseIds } = user;
         if (isStaff) {
             if (warehouseIds.length === 0) {
                 return {

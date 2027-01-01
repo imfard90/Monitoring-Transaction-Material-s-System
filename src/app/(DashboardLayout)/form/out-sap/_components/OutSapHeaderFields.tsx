@@ -1,11 +1,9 @@
 'use client';
 
-import { motion } from 'framer-motion';
 import { SearchableSelect } from '@/app/components/shared/SearchableSelect';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { StaggerItem } from '@/components/ui/motion/stagger-item';
 
 export interface OutSapFormData {
     nik_teknisi: string;
@@ -39,11 +37,11 @@ export function OutSapHeaderFields({
 }: OutSapHeaderFieldsProps) {
     return (
         <div>
-            <h2 className="text-lg font-bold text-foreground mb-4 border-b border-border/70 pb-3">
+            <h2 className="text-base font-semibold tracking-tight text-foreground mb-4 border-b border-border pb-3">
                 Form Out SAP (Pengeluaran Material)
             </h2>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <StaggerItem className="space-y-2">
+                <div className="space-y-2">
                     <Label htmlFor="request_id">Request ID</Label>
                     <div className="flex gap-2">
                         <Input
@@ -56,34 +54,21 @@ export function OutSapHeaderFields({
                                 })
                             }
                             placeholder="Masukkan Request ID Lensa..."
-                            className="flex-1"
+                            className="flex-1 font-mono"
                             disabled={isScraped}
                         />
-                        <motion.div
-                            whileHover={
-                                isScraping || !formData.request_id || isScraped
-                                    ? {}
-                                    : { scale: 1.02 }
-                            }
-                            whileTap={
-                                isScraping || !formData.request_id || isScraped
-                                    ? {}
-                                    : { scale: 0.95 }
-                            }
+                        <Button
+                            type="button"
+                            onClick={onGetData}
+                            disabled={isScraping || !formData.request_id || isScraped}
+                            className="whitespace-nowrap shrink-0"
                         >
-                            <Button
-                                type="button"
-                                onClick={onGetData}
-                                disabled={isScraping || !formData.request_id || isScraped}
-                                className="whitespace-nowrap w-full h-full"
-                            >
-                                {isScraping ? 'Memuat data...' : 'Ambil Data'}
-                            </Button>
-                        </motion.div>
+                            {isScraping ? 'Memuat data...' : 'Ambil Data'}
+                        </Button>
                     </div>
-                </StaggerItem>
+                </div>
 
-                <StaggerItem className="space-y-2">
+                <div className="space-y-2">
                     <Label>Teknisi *</Label>
                     <SearchableSelect
                         options={technicians.map((t: Record<string, unknown>) => ({
@@ -99,9 +84,9 @@ export function OutSapHeaderFields({
                         }
                         disabled={!formData.name_sa || isScraped}
                     />
-                </StaggerItem>
+                </div>
 
-                <StaggerItem className="space-y-2">
+                <div className="space-y-2">
                     <Label>Area (SA)</Label>
                     <SearchableSelect
                         options={branches.map((b: Record<string, unknown>) => ({
@@ -119,9 +104,9 @@ export function OutSapHeaderFields({
                         placeholder="Pilih Area"
                         disabled={!formData.request_id || isScraped}
                     />
-                </StaggerItem>
+                </div>
 
-                <StaggerItem className="space-y-2">
+                <div className="space-y-2">
                     <Label>Dari Gudang *</Label>
                     <SearchableSelect
                         options={warehouses.map((w: Record<string, unknown>) => ({
@@ -133,9 +118,9 @@ export function OutSapHeaderFields({
                         placeholder="Pilih Gudang"
                         disabled={!formData.nik_teknisi || isScraped}
                     />
-                </StaggerItem>
+                </div>
 
-                <StaggerItem className="space-y-2">
+                <div className="space-y-2">
                     <Label htmlFor="id_reservasi">ID Reservasi *</Label>
                     <Input
                         id="id_reservasi"
@@ -146,11 +131,12 @@ export function OutSapHeaderFields({
                                 id_reservasi: e.target.value,
                             }))
                         }
+                        className="font-mono"
                         disabled={!formData.warehouse_id || isScraped}
                     />
-                </StaggerItem>
+                </div>
 
-                <StaggerItem className="space-y-2">
+                <div className="space-y-2">
                     <Label htmlFor="sap_number">Nomor SAP *</Label>
                     <Input
                         id="sap_number"
@@ -158,9 +144,10 @@ export function OutSapHeaderFields({
                         onChange={(e) =>
                             setFormData((prev) => ({ ...prev, sap_number: e.target.value }))
                         }
+                        className="font-mono"
                         disabled={!formData.warehouse_id || isScraped}
                     />
-                </StaggerItem>
+                </div>
             </div>
         </div>
     );

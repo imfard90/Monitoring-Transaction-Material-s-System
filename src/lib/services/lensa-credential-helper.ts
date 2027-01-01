@@ -1,6 +1,10 @@
 import { sql } from 'kysely';
 import { db } from '@/lib/db/db';
 import { actionLogger } from '@/lib/logger';
+import {
+    LENSA_DECRYPT_FAILED_MESSAGE,
+    persistLensaAuthErrorSafe,
+} from '@/lib/services/lensa-auth-status';
 import { findMatchingMasterWarehouse } from '@/lib/warehouse-helper';
 import { decryptLensaPassword } from './lensa-crypto';
 
@@ -68,6 +72,12 @@ function createCandidateCollector() {
                     `[LensaCredentials] Gagal mendekripsi password Lensa untuk ${source} (${u}${picNik ? ` - NIK: ${picNik}` : ''}):`,
                     { error: err instanceof Error ? err.message : String(err) }
                 );
+                void persistLensaAuthErrorSafe({
+                    nik: picNik,
+                    username: u,
+                    code: 'LENSA_DECRYPT_FAILED',
+                    message: LENSA_DECRYPT_FAILED_MESSAGE,
+                });
                 return;
             }
 
@@ -474,13 +484,13 @@ export async function executeWithLensaFallback<T>(
             const next = candidates
                 .slice(i + 1)
                 .find((c) => !lockedUsernames.has(c.username.trim()));
-            if (!next) {
-                actionLogger.error(
-                    `[${contextLabel}] Seluruh kandidat akun Lensa gagal digunakan: ${lastError.message}`
-                );
-            } else {
+            if (next) {
                 actionLogger.warn(
                     `[${contextLabel}] Gagal pada akun ${creds.username} (${creds.source}): ${lastError.message}. Otomatis fallback ke ${next.source.toUpperCase()} (${next.username})...`
+                );
+            } else {
+                actionLogger.error(
+                    `[${contextLabel}] Seluruh kandidat akun Lensa gagal digunakan: ${lastError.message}`
                 );
             }
         }

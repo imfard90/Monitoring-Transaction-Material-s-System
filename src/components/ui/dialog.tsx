@@ -21,7 +21,7 @@ const DialogOverlay = React.forwardRef<
     <DialogPrimitive.Overlay
         ref={ref}
         className={cn(
-            'fixed inset-0 z-50 bg-black/70 backdrop-blur-md data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0',
+            'fixed inset-0 z-50 bg-black/60 backdrop-blur-[2px] duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0',
             className
         )}
         {...props}
@@ -38,7 +38,7 @@ const DialogContent = React.forwardRef<
         <DialogPrimitive.Content
             ref={ref}
             className={cn(
-                'fixed left-1/2 top-1/2 z-50 grid w-full max-w-lg -translate-x-1/2 -translate-y-1/2 gap-4 bg-background p-6 shadow-2xl duration-300 rounded-xl border border-border/50',
+                'fixed left-1/2 top-1/2 z-50 flex flex-col w-[calc(100%-2rem)] sm:w-full max-w-lg min-w-0 max-h-[90dvh] -translate-x-1/2 -translate-y-1/2 gap-4 bg-background p-5 sm:p-6 shadow-xl duration-200 rounded-xl border border-border',
                 'data-[state=open]:animate-in data-[state=closed]:animate-out',
                 'data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0',
                 'data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95',
@@ -48,9 +48,12 @@ const DialogContent = React.forwardRef<
             {...props}
         >
             {children}
-            <DialogPrimitive.Close className="absolute right-3 top-2 bg-transparent hover:bg-muted text-muted-foreground hover:text-foreground p-1 rounded-full hover:cursor-pointer transition-colors">
-                <X className="h-5 w-5 " />
-                <span className="sr-only">Close</span>
+            <DialogPrimitive.Close
+                aria-label="Tutup dialog"
+                className="absolute right-3 top-3 inline-flex h-9 w-9 items-center justify-center rounded-md bg-transparent text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 hover:cursor-pointer transition-colors"
+            >
+                <X className="h-4 w-4" />
+                <span className="sr-only">Tutup</span>
             </DialogPrimitive.Close>
         </DialogPrimitive.Content>
     </DialogPortal>
@@ -58,12 +61,15 @@ const DialogContent = React.forwardRef<
 DialogContent.displayName = DialogPrimitive.Content.displayName;
 
 const DialogHeader = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
-    <div className={cn('flex flex-col space-y-1.5', className)} {...props} />
+    <div className={cn('flex flex-col space-y-1.5 pr-10 text-left', className)} {...props} />
 );
 DialogHeader.displayName = 'DialogHeader';
 
 const DialogFooter = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
-    <div className={cn('flex  sm:justify-end space-x-2 mt-3', className)} {...props} />
+    <div
+        className={cn('flex flex-col-reverse sm:flex-row sm:justify-end gap-2 mt-3', className)}
+        {...props}
+    />
 );
 DialogFooter.displayName = 'DialogFooter';
 

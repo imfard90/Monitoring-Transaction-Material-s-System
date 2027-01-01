@@ -38,6 +38,7 @@ import {
     SelectValue,
 } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import type { RoleKey } from '@/lib/policies/rbac';
 import {
     createColumnHelper,
@@ -75,6 +76,7 @@ export interface UserItem {
     appr_api?: boolean | null;
     has_api_key: boolean | null;
     lensa_acount: Record<string, unknown>;
+    lensa_auth_error?: { code?: string; message?: string } | null;
     role: string | null;
     is_online: boolean;
     twoFactorEnabled?: boolean;
@@ -250,7 +252,7 @@ export default function UserTable({ data, hierarchy }: UserTableProps) {
             cell: (info) => {
                 const user = info.row.original;
                 return (
-                    <div className="flex items-center gap-2.5 min-w-50">
+                    <div className="flex items-center gap-2.5 min-w-44 max-w-60">
                         <div className="relative flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-[11px] font-semibold text-primary border border-primary/20">
                             {getInitials(user.name)}
                             <span
@@ -319,6 +321,13 @@ export default function UserTable({ data, hierarchy }: UserTableProps) {
                 const user = info.row.original;
                 const deviceCount = user.active_devices_count || 0;
                 const isLensaLinked = Boolean(user.lensa_acount);
+                const lensaAuthError =
+                    user.lensa_auth_error ??
+                    (
+                        user.lensa_acount as {
+                            auth_error?: { code?: string; message?: string };
+                        } | null
+                    )?.auth_error;
                 const hasApiKey = user.has_api_key === true;
 
                 return (
@@ -340,14 +349,38 @@ export default function UserTable({ data, hierarchy }: UserTableProps) {
                                     MFA Off
                                 </Badge>
                             )}
-                            {isLensaLinked && (
-                                <Badge
-                                    variant="outline"
-                                    className="text-[11px] py-0 px-1.5 border-success/30 text-success bg-success/10"
-                                >
-                                    Lensa
-                                </Badge>
-                            )}
+                            {isLensaLinked &&
+                                (lensaAuthError?.code ? (
+                                    <Tooltip>
+                                        <TooltipTrigger asChild>
+                                            <button
+                                                type="button"
+                                                aria-label={`Detail kendala Lensa: ${lensaAuthError.message ?? 'Terkendala'}`}
+                                                className="inline-flex min-h-6 items-center gap-0.5 rounded-full border border-destructive/35 bg-destructive/10 px-1.5 py-0.5 text-[11px] font-semibold text-destructive cursor-help focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-destructive/40"
+                                            >
+                                                <ShieldAlert
+                                                    className="size-2.5 shrink-0"
+                                                    aria-hidden="true"
+                                                />
+                                                <span>
+                                                    {lensaAuthError.code === 'LENSA_ACCOUNT_LOCKED'
+                                                        ? 'Lensa Terkunci'
+                                                        : 'Lensa Bermasalah'}
+                                                </span>
+                                            </button>
+                                        </TooltipTrigger>
+                                        <TooltipContent className="max-w-xs text-pretty">
+                                            {lensaAuthError.message}
+                                        </TooltipContent>
+                                    </Tooltip>
+                                ) : (
+                                    <Badge
+                                        variant="outline"
+                                        className="text-[11px] py-0 px-1.5 border-success/30 text-success bg-success/10"
+                                    >
+                                        Lensa
+                                    </Badge>
+                                ))}
                             {hasApiKey && (
                                 <Badge
                                     variant="outline"
@@ -549,7 +582,10 @@ export default function UserTable({ data, hierarchy }: UserTableProps) {
                         value={roleFilter}
                         onValueChange={(val) => setRoleFilter(val as RoleFilterValue)}
                     >
-                        <SelectTrigger className="h-9 w-45 text-xs">
+                        <SelectTrigger
+                            aria-label="Filter role pengguna"
+                            className="h-9 w-45 text-xs"
+                        >
                             <SelectValue placeholder="Semua Role" />
                         </SelectTrigger>
                         <SelectContent>
@@ -568,7 +604,10 @@ export default function UserTable({ data, hierarchy }: UserTableProps) {
                         value={statusFilter}
                         onValueChange={(val) => setStatusFilter(val as StatusFilterValue)}
                     >
-                        <SelectTrigger className="h-9 w-42 text-xs">
+                        <SelectTrigger
+                            aria-label="Filter status pengguna"
+                            className="h-9 w-42 text-xs"
+                        >
                             <SelectValue placeholder="Semua Status" />
                         </SelectTrigger>
                         <SelectContent>

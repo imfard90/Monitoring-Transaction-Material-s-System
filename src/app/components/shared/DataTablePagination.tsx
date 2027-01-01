@@ -10,6 +10,7 @@ import {
     SelectValue,
 } from '@/components/ui/select';
 import type { RowData, Table } from '@/lib/table';
+import { sanitizeDigits } from '@/lib/utils';
 
 const DEFAULT_PAGE_SIZE_OPTIONS = [10, 20, 30, 50, 100];
 
@@ -61,7 +62,10 @@ export function DataTablePagination<TData extends RowData>({
                                 table.setPageSize(size);
                             }}
                         >
-                            <SelectTrigger className="h-8 w-17.5 text-xs">
+                            <SelectTrigger
+                                aria-label="Baris per halaman"
+                                className="h-8 w-17.5 text-xs"
+                            >
                                 <SelectValue placeholder={pageSize} />
                             </SelectTrigger>
                             <SelectContent side="top">
@@ -81,12 +85,12 @@ export function DataTablePagination<TData extends RowData>({
                     <form onSubmit={handleJump} className="flex items-center gap-1.5 mr-2">
                         <span className="text-xs">Lompat:</span>
                         <Input
-                            type="number"
-                            min={1}
-                            max={pageCount}
+                            type="text"
+                            inputMode="numeric"
+                            pattern="[0-9]*"
                             value={jumpPage}
-                            onChange={(e) => setJumpPage(e.target.value)}
-                            className="h-8 w-14 text-center text-xs px-1"
+                            onChange={(e) => setJumpPage(sanitizeDigits(e.target.value))}
+                            className="h-8 w-14 text-center text-xs px-1 font-mono tabular-nums"
                             placeholder={`${pageIndex + 1}`}
                             aria-label="Nomor halaman tujuan"
                         />

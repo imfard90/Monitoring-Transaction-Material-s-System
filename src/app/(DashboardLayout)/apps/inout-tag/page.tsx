@@ -9,9 +9,9 @@ import {
     canViewInOutTag,
     resolveWarehouseScope,
 } from '@/lib/policies';
+import { parsePaginationParams } from '@/lib/utils/pagination';
 import { getInOutTagFilterOptions, getInOutTagsPaginated } from './_actions/tag-actions';
 import InOutTagClient from './_components/InOutTagClient';
-import { parsePaginationParams } from '@/lib/utils/pagination';
 
 export const metadata = {
     title: 'InOut Tag | MTMS',

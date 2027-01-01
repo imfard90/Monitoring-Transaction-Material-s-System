@@ -1,6 +1,10 @@
 import { parse } from 'date-fns';
 import { type Browser, type BrowserServer, chromium, type Page } from 'playwright';
 import { actionLogger } from '@/lib/logger';
+import {
+    clearLensaAuthErrorSafe,
+    persistLensaAuthErrorSafe,
+} from '@/lib/services/lensa-auth-status';
 import { withPromiseTimeout } from '@/lib/utils/promise-timeout';
 import {
     WORKER_BROWSER_KEY,
@@ -669,6 +673,12 @@ async function loginLensaViaContext(
             code,
             message,
         });
+        await persistLensaAuthErrorSafe({
+            username: cleanUser,
+            password,
+            code,
+            message,
+        });
 
         throw new LensaAuthError(
             code,
@@ -679,6 +689,7 @@ async function loginLensaViaContext(
     }
 
     await recordLensaAuthSuccess(cleanUser, password);
+    await clearLensaAuthErrorSafe({ username: cleanUser, password });
     const freshCookies = (await withPromiseTimeout(
         context.cookies(),
         PLAYWRIGHT_EVAL_TIMEOUT_MS,

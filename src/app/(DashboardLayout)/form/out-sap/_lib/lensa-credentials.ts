@@ -2,6 +2,10 @@ import { sql } from 'kysely';
 import { decryptLensaPassword } from '@/lib/crypto/decrypt-lensa';
 import { db } from '@/lib/db/db';
 import { actionLogger } from '@/lib/logger';
+import {
+    LENSA_DECRYPT_FAILED_MESSAGE,
+    persistLensaAuthErrorSafe,
+} from '@/lib/services/lensa-auth-status';
 
 /**
  * Resolve Lensa credentials for a warehouse: checks PIC 1 first, fallback to PIC 2.
@@ -48,6 +52,12 @@ export async function resolveWarehouseLensaCredentials(
                     `[OutSap] Gagal mendekripsi password Lensa untuk PIC ${picNik}:`,
                     { error: err instanceof Error ? err.message : String(err) }
                 );
+                void persistLensaAuthErrorSafe({
+                    nik: picNik,
+                    username: picUser.lensa_username,
+                    code: 'LENSA_DECRYPT_FAILED',
+                    message: LENSA_DECRYPT_FAILED_MESSAGE,
+                });
             }
         }
     }

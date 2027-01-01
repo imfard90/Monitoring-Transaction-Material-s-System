@@ -44,7 +44,7 @@ const Profile = () => {
     );
 
     return (
-        <div className="relative group/menu ps-15 shrink-0">
+        <div className="relative group/menu pl-1 shrink-0">
             <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                     <button

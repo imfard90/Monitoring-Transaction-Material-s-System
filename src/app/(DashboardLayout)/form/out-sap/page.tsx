@@ -1,6 +1,5 @@
 import type { Metadata } from 'next';
 import BreadcrumbComp from '@/app/(DashboardLayout)/layout/shared/breadcrumb/BreadcrumbComp';
-import { Footer } from '@/app/components/dashboard/Footer';
 import { AccessDeniedState } from '@/components/auth/AccessDeniedState';
 import { getPageSessionUser } from '@/lib/auth-server';
 import { hasPermission } from '@/lib/policies';
@@ -38,7 +37,7 @@ export default async function OutSapPage() {
     const [warehousesRes, branchesRes] = await Promise.all([getWarehouses(), getBranches()]);
 
     return (
-        <div className="flex flex-col flex-1 w-full min-w-0 max-w-full gap-6">
+        <div className="flex flex-col flex-1 w-full min-w-0 max-w-full">
             <div className="shrink-0 w-full min-w-0">
                 <BreadcrumbComp title="Out SAP" items={BCrumb} />
             </div>
@@ -46,7 +45,6 @@ export default async function OutSapPage() {
                 initialWarehouses={warehousesRes.success ? warehousesRes : undefined}
                 initialBranches={branchesRes.success ? branchesRes : undefined}
             />
-            <Footer />
         </div>
     );
 }

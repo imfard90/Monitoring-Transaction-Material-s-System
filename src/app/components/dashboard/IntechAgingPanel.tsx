@@ -469,7 +469,7 @@ export const IntechAgingPanel: React.FC<IntechAgingPanelProps> = ({ isStaff, war
                             <button
                                 type="button"
                                 onClick={() => setActiveSecondaryView('material')}
-                                className={`px-2.5 py-1 min-h-6 text-[11px] font-medium rounded-sm transition-colors ${
+                                className={`px-2.5 py-1 min-h-7 text-[11px] font-medium rounded-sm transition-colors ${
                                     activeSecondaryView === 'material'
                                         ? 'bg-primary text-primary-foreground shadow-xs'
                                         : 'text-muted-foreground hover:text-foreground'
@@ -480,7 +480,7 @@ export const IntechAgingPanel: React.FC<IntechAgingPanelProps> = ({ isStaff, war
                             <button
                                 type="button"
                                 onClick={() => setActiveSecondaryView('technician')}
-                                className={`px-2.5 py-1 min-h-6 text-[11px] font-medium rounded-sm transition-colors ${
+                                className={`px-2.5 py-1 min-h-7 text-[11px] font-medium rounded-sm transition-colors ${
                                     activeSecondaryView === 'technician'
                                         ? 'bg-primary text-primary-foreground shadow-xs'
                                         : 'text-muted-foreground hover:text-foreground'

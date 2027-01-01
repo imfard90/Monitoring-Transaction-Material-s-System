@@ -1,14 +1,12 @@
 'use client';
 
 import { Icon } from '@iconify/react';
-import { AnimatePresence, motion } from 'framer-motion';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useAuthPermissions } from '@/components/auth/SessionPermissionProvider';
 import { cn } from '@/lib/utils';
 import FullLogo from '../shared/logo/FullLogo';
-import { SidebarAnnouncement } from './SidebarAnnouncement';
 import { SidebarWarehouseChampion } from './SidebarWarehouseChampion';
 import SidebarContent from './sidebaritems';
 
@@ -45,13 +43,13 @@ const renderSidebarItems = (
         const iconElement = iconName ? (
             <Icon
                 icon={iconName}
-                height={19}
-                width={19}
+                height={18}
+                width={18}
                 className={cn(
-                    'shrink-0 transition-transform duration-150 group-hover:scale-105',
+                    'shrink-0 transition-colors duration-150',
                     isSelected
-                        ? 'text-primary dark:text-primary-foreground'
-                        : 'text-muted-foreground/80 group-hover:text-foreground'
+                        ? 'text-primary dark:text-blue-400'
+                        : 'text-muted-foreground group-hover:text-foreground'
                 )}
             />
         ) : (
@@ -80,24 +78,24 @@ const renderSidebarItems = (
                     onClose?.();
                 }}
                 className={cn(
-                    'group relative flex items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] font-medium transition-all duration-150 outline-none focus-visible:ring-2 focus-visible:ring-primary/60',
+                    'group relative flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium transition-colors duration-150 outline-none focus-visible:ring-2 focus-visible:ring-primary/60',
                     isSubItem ? 'pl-8 text-xs' : '',
                     isSelected
-                        ? 'bg-primary/10 text-primary font-semibold shadow-2xs dark:bg-primary/20 dark:text-primary-foreground border border-primary/20'
-                        : 'text-muted-foreground hover:text-foreground hover:bg-muted/70 active:scale-[0.99] border border-transparent',
+                        ? 'bg-primary/10 text-primary font-semibold dark:bg-primary/20 dark:text-blue-300'
+                        : 'text-muted-foreground hover:text-foreground hover:bg-muted/60',
                     item.disabled ? 'pointer-events-none opacity-50' : ''
                 )}
             >
                 {isSelected && (
                     <span
-                        className="absolute left-1 top-2 bottom-2 w-1 rounded-full bg-primary"
+                        className="absolute left-0 top-1.5 bottom-1.5 w-0.5 rounded-full bg-primary dark:bg-blue-400"
                         aria-hidden="true"
                     />
                 )}
                 {iconElement}
                 <span className="truncate flex-1 tracking-tight">{item.title || item.name}</span>
                 {item.isPro && (
-                    <span className="rounded bg-secondary/10 text-blue-700 dark:text-blue-400 border border-secondary/20 px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wider">
+                    <span className="rounded bg-secondary/10 text-blue-700 dark:text-blue-400 border border-secondary/20 px-1.5 py-0.5 text-xs font-bold uppercase tracking-wider">
                         Pro
                     </span>
                 )}
@@ -115,87 +113,59 @@ const SidebarSection = ({
     pathname: string;
     onClose?: () => void;
 }) => {
-    const [isHovered, setIsHovered] = useState(false);
+    const isActive = Boolean(
+        section.children?.some((child) => {
+            if (!child.url) return false;
+            if (child.url === '/') return pathname === '/';
+            return pathname === child.url || pathname.startsWith(`${child.url}/`);
+        })
+    );
 
-    // Check if any child in this section is currently active
-    const isActive = section.children?.some((child) => {
-        if (!child.url) return false;
-        if (child.url === '/') return pathname === '/';
-        return pathname === child.url || pathname.startsWith(`${child.url}/`);
-    });
+    const [isExpanded, setIsExpanded] = useState(isActive);
 
-    const isOpen = Boolean(isActive || isHovered);
+    useEffect(() => {
+        if (isActive) {
+            setIsExpanded(true);
+        }
+    }, [isActive]);
 
     return (
-        // biome-ignore lint/a11y/noStaticElementInteractions: accordion hover preview interaction
-        <div
-            className="relative mb-2.5 pb-2.5 after:absolute after:inset-x-2 after:bottom-0 after:h-px after:bg-linear-to-r after:from-transparent after:via-border/80 after:to-transparent last:after:hidden last:mb-0 last:pb-0"
-            onMouseEnter={() => setIsHovered(true)}
-            onMouseLeave={() => setIsHovered(false)}
-        >
+        <div className="mb-3 pb-3 border-b border-border/50 last:border-b-0 last:mb-0 last:pb-0">
             {section.heading && (
                 <button
                     type="button"
-                    onClick={() => setIsHovered((prev) => !prev)}
-                    className="w-full px-3 py-1.5 flex items-center justify-between text-left group cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary rounded-lg transition-colors"
-                    aria-expanded={isOpen}
+                    onClick={() => setIsExpanded((prev) => !prev)}
+                    className="w-full px-2.5 py-1.5 flex items-center justify-between text-left group cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary rounded-md transition-colors hover:bg-muted/40"
+                    aria-expanded={isExpanded}
                 >
                     <span
                         className={cn(
-                            'text-[11px] font-bold uppercase tracking-wider transition-colors duration-150',
-                            isOpen
-                                ? 'text-primary dark:text-blue-400 font-bold'
+                            'text-xs font-semibold uppercase tracking-wider transition-colors',
+                            isActive
+                                ? 'text-primary dark:text-blue-400'
                                 : 'text-muted-foreground group-hover:text-foreground'
                         )}
                     >
                         {section.heading}
                     </span>
-                    <div className="flex items-center gap-1.5">
-                        {section.children && section.children.length > 0 && (
-                            <span className="text-[11px] font-medium text-muted-foreground tabular-nums">
-                                {section.children.length}
-                            </span>
+                    <Icon
+                        icon="solar:alt-arrow-down-linear"
+                        width={12}
+                        height={12}
+                        className={cn(
+                            'text-muted-foreground transition-transform duration-150',
+                            isExpanded ? 'rotate-180 text-foreground' : 'rotate-0'
                         )}
-                        <Icon
-                            icon="solar:alt-arrow-down-linear"
-                            width={12}
-                            height={12}
-                            className={cn(
-                                'text-muted-foreground transition-transform duration-200 ease-out group-hover:text-foreground',
-                                isOpen ? 'rotate-180 text-primary' : 'rotate-0'
-                            )}
-                            aria-hidden="true"
-                        />
-                    </div>
+                        aria-hidden="true"
+                    />
                 </button>
             )}
 
-            <AnimatePresence initial={false}>
-                {isOpen && (
-                    <motion.div
-                        initial={{ height: 0, opacity: 0 }}
-                        animate={{
-                            height: 'auto',
-                            opacity: 1,
-                            transition: {
-                                height: { duration: 0.22, ease: [0.04, 0.62, 0.23, 0.98] },
-                                opacity: { duration: 0.18, delay: 0.04 },
-                            },
-                        }}
-                        exit={{
-                            height: 0,
-                            opacity: 0,
-                            transition: {
-                                height: { duration: 0.18, ease: 'easeInOut' },
-                                opacity: { duration: 0.12 },
-                            },
-                        }}
-                        className="overflow-hidden space-y-0.5 pt-1"
-                    >
-                        {renderSidebarItems(section.children || [], pathname, onClose)}
-                    </motion.div>
-                )}
-            </AnimatePresence>
+            {isExpanded && (
+                <div className="space-y-0.5 pt-1">
+                    {renderSidebarItems(section.children || [], pathname, onClose)}
+                </div>
+            )}
         </div>
     );
 };
@@ -264,10 +234,9 @@ const SidebarLayout = ({
                     </div>
                 </div>
 
-                {/* Widgets (Juara Gudang & Announcement) - Pinned at the bottom */}
-                <div className="shrink-0 px-3 pb-3 pt-2 space-y-2 border-t border-border/50 bg-card/60 backdrop-blur-xs">
+                {/* Compact Warehouse Champion Launcher */}
+                <div className="shrink-0 p-3 border-t border-border/70 bg-card">
                     <SidebarWarehouseChampion />
-                    <SidebarAnnouncement />
                 </div>
             </div>
         </aside>

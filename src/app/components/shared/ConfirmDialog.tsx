@@ -48,20 +48,23 @@ export function ConfirmDialog({
                 }
             }}
         >
-            <DialogContent className="sm:max-w-150 bg-background text-foreground p-0 overflow-hidden border border-border rounded-xl">
-                <DialogHeader className="p-6 bg-muted/50 border-b border-border">
-                    <DialogTitle className="text-xl text-foreground">{title}</DialogTitle>
+            <DialogContent className="sm:max-w-150 bg-background text-foreground p-0 gap-0 max-h-[90dvh] overflow-hidden border border-border rounded-xl">
+                <DialogHeader className="shrink-0 p-5 sm:p-6 pr-12 bg-muted/40 border-b border-border">
+                    <DialogTitle className="text-lg sm:text-xl text-foreground">
+                        {title}
+                    </DialogTitle>
                     {description && (
-                        <DialogDescription className="text-muted-foreground mt-2">
+                        <DialogDescription className="text-muted-foreground mt-1.5">
                             {description}
                         </DialogDescription>
                     )}
                 </DialogHeader>
 
-                <div className="p-6 max-h-[70vh] overflow-y-auto">{children}</div>
+                <div className="flex-1 min-h-0 overflow-y-auto p-5 sm:p-6">{children}</div>
 
-                <DialogFooter className="p-6 bg-muted/30 border-t border-border">
+                <DialogFooter className="shrink-0 mt-0 px-5 sm:px-6 py-4 bg-muted/30 border-t border-border">
                     <Button
+                        type="button"
                         variant="outline"
                         onClick={() => onOpenChange(false)}
                         disabled={loading}
@@ -69,6 +72,7 @@ export function ConfirmDialog({
                         {cancelText}
                     </Button>
                     <Button
+                        type="button"
                         variant={variant === 'destructive' ? 'destructive' : 'default'}
                         onClick={onConfirm}
                         disabled={loading || confirmDisabled}

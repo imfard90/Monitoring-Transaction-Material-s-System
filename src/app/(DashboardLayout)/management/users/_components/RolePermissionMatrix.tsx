@@ -350,7 +350,7 @@ export function RolePermissionMatrix({ initialData }: { initialData: RolePermiss
                                                             />
                                                             <Label
                                                                 htmlFor={inputId}
-                                                                className={`flex flex-col gap-0.5 min-w-0 flex-1 font-normal ${
+                                                                className={`flex flex-col items-start gap-0.5 min-w-0 flex-1 font-normal ${
                                                                     canEditSelectedRole
                                                                         ? 'cursor-pointer'
                                                                         : 'cursor-not-allowed opacity-80'

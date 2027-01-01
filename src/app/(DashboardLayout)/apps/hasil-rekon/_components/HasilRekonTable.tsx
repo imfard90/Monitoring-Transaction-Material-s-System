@@ -1,7 +1,7 @@
 'use client';
 
 import { format } from 'date-fns';
-import { FileSpreadsheet, FilterX, Pencil } from 'lucide-react';
+import { FileSpreadsheet, FilterX, Loader2, Pencil } from 'lucide-react';
 import { useCallback } from 'react';
 import type { DateRange } from 'react-day-picker';
 import { DataTable } from '@/app/components/shared/DataTable';
@@ -11,8 +11,6 @@ import { SearchableSelect } from '@/app/components/shared/SearchableSelect';
 import { usePageFilterEsc } from '@/app/components/shared/usePageFilterEsc';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { StaggerContainer } from '@/components/ui/motion/stagger-container';
-import { StaggerItem } from '@/components/ui/motion/stagger-item';
 import { SearchField } from '@/components/ui/search-field';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import {
@@ -48,6 +46,7 @@ interface HasilRekonTableProps {
     onClearFilters?: () => void;
     onEditClick?: (row: HasilRekonData) => void;
     onExportClick?: () => void;
+    isExporting?: boolean;
 }
 
 const columnHelper = createColumnHelper<HasilRekonData>();
@@ -72,13 +71,14 @@ export default function HasilRekonTable({
     onClearFilters,
     onEditClick,
     onExportClick,
+    isExporting = false,
 }: HasilRekonTableProps) {
     const columns = [
         columnHelper.accessor('created_at', {
             header: 'Waktu',
             size: 160,
             cell: (info) => (
-                <div className="whitespace-nowrap text-sm">
+                <div className="whitespace-nowrap font-mono text-xs tabular-nums text-muted-foreground">
                     {info.getValue()
                         ? format(new Date(info.getValue() as string), 'dd MMM yyyy, HH:mm')
                         : '-'}
@@ -90,7 +90,7 @@ export default function HasilRekonTable({
             size: 170,
             cell: (info) => (
                 <div
-                    className="truncate max-w-42.5 text-sm font-medium"
+                    className="truncate max-w-42.5 font-mono text-xs font-medium tabular-nums"
                     title={info.getValue() || undefined}
                 >
                     {info.getValue() || '-'}
@@ -108,13 +108,13 @@ export default function HasilRekonTable({
             header: () => <div className="text-center">NIK</div>,
             size: 80,
             cell: (info) => (
-                <div className="text-center whitespace-nowrap text-sm">
+                <div className="text-center whitespace-nowrap font-mono text-xs tabular-nums">
                     {info.getValue() || '-'}
                 </div>
             ),
         }),
         columnHelper.accessor('type', {
-            header: () => <div className="text-center">Type</div>,
+            header: () => <div className="text-center">Tipe</div>,
             size: 90,
             cell: (info) => (
                 <div className="flex justify-center whitespace-nowrap">
@@ -125,33 +125,35 @@ export default function HasilRekonTable({
             ),
         }),
         columnHelper.accessor('workorder', {
-            header: 'WO Number',
+            header: 'Nomor WO',
             size: 220,
             cell: (info) => (
-                <div className="whitespace-normal wrap-break-words text-sm font-medium">
+                <div className="whitespace-normal wrap-break-words font-mono text-xs font-medium">
                     {info.getValue() || '-'}
                 </div>
             ),
         }),
         columnHelper.accessor('sap_number', {
-            header: 'SAP Number',
+            header: 'Nomor SAP',
             size: 130,
             cell: (info) => (
-                <div className="whitespace-nowrap text-sm">{info.getValue() || '-'}</div>
+                <div className="whitespace-nowrap font-mono text-xs tabular-nums">
+                    {info.getValue() || '-'}
+                </div>
             ),
         }),
         columnHelper.accessor('material_code', {
-            header: 'Material Code',
+            header: 'Kode Material',
             size: 140,
             cell: (info) => (
-                <div className="whitespace-nowrap text-sm">{info.getValue() || '-'}</div>
+                <div className="whitespace-nowrap font-mono text-xs">{info.getValue() || '-'}</div>
             ),
         }),
         columnHelper.accessor('qty', {
             header: () => <div className="text-center whitespace-nowrap">Jumlah</div>,
             size: 65,
             cell: (info) => (
-                <div className="text-center whitespace-nowrap text-sm font-bold text-foreground">
+                <div className="text-center whitespace-nowrap font-mono text-sm font-semibold tabular-nums text-foreground">
                     {info.getValue() || 0}
                 </div>
             ),
@@ -174,7 +176,7 @@ export default function HasilRekonTable({
                                         variant="ghost"
                                         size="icon"
                                         aria-label="Edit rekonsiliasi"
-                                        className="h-8 w-8 text-primary hover:text-primary/80 hover:bg-primary/10"
+                                        className="h-8 w-8 text-primary dark:text-blue-400 hover:text-primary/80 dark:hover:text-blue-300 hover:bg-primary/10"
                                         onClick={() => {
                                             if (onEditClick) onEditClick(info.row.original);
                                         }}
@@ -263,9 +265,9 @@ export default function HasilRekonTable({
     });
 
     return (
-        <StaggerContainer className="space-y-4 flex flex-col flex-1 md:h-full md:min-h-0">
+        <div className="space-y-4 flex flex-col flex-1 md:h-full md:min-h-0">
             {/* Toolbar */}
-            <StaggerItem className="flex flex-col sm:flex-row flex-wrap items-center gap-4 shrink-0 p-0.5">
+            <div className="flex flex-col sm:flex-row flex-wrap items-center gap-4 shrink-0 p-0.5">
                 <div className="flex flex-col sm:flex-row flex-wrap items-center gap-4 flex-1">
                     <SearchField
                         wrapperClassName="w-full sm:w-72 md:w-80 shrink-0"
@@ -340,7 +342,7 @@ export default function HasilRekonTable({
                                         size="icon"
                                         onClick={onClearFilters}
                                         className="bg-background shrink-0"
-                                        aria-label="Clear all filters"
+                                        aria-label="Hapus semua filter"
                                     >
                                         <FilterX className="h-4 w-4 text-muted-foreground" />
                                     </Button>
@@ -360,10 +362,15 @@ export default function HasilRekonTable({
                                         variant="outline"
                                         size="icon"
                                         onClick={onExportClick}
-                                        className="bg-background text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800/80 transition-colors shrink-0"
+                                        disabled={isExporting}
+                                        className="bg-background text-emerald-700 dark:text-emerald-400 hover:text-emerald-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800/80 transition-colors shrink-0"
                                         aria-label="Export Data Excel (.xlsx)"
                                     >
-                                        <FileSpreadsheet className="h-4 w-4" />
+                                        {isExporting ? (
+                                            <Loader2 className="h-4 w-4 animate-spin" />
+                                        ) : (
+                                            <FileSpreadsheet className="h-4 w-4" />
+                                        )}
                                     </Button>
                                 </TooltipTrigger>
                                 <TooltipContent>
@@ -373,21 +380,21 @@ export default function HasilRekonTable({
                         </TooltipProvider>
                     )}
                 </div>
-            </StaggerItem>
+            </div>
 
             {/* Table */}
-            <StaggerItem className="flex-1 md:min-h-0 flex flex-col w-full min-w-0 max-w-full overflow-hidden">
+            <div className="flex-1 md:min-h-0 flex flex-col w-full min-w-0 max-w-full overflow-hidden">
                 <DataTable
                     table={table}
                     emptyMessage="Tidak ada data yang ditemukan."
                     className="border-y border-border/70 flex-1 w-full min-w-0 max-w-full overflow-x-auto relative"
                 />
-            </StaggerItem>
+            </div>
 
             {/* Pagination */}
-            <StaggerItem className="py-2 px-1 shrink-0 w-full min-w-0 max-w-full">
+            <div className="py-2 px-1 shrink-0 w-full min-w-0 max-w-full">
                 <DataTablePagination table={table} />
-            </StaggerItem>
-        </StaggerContainer>
+            </div>
+        </div>
     );
 }

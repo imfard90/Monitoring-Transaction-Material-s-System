@@ -25,4 +25,9 @@ export {
     type ScraperType,
     scraperLogRepository,
 } from './scraper-log.repository';
-export { createUserRepository, type UserRepository, userRepository } from './user.repository';
+export {
+    createUserRepository,
+    type LensaCredentialIssueRecord,
+    type UserRepository,
+    userRepository,
+} from './user.repository';

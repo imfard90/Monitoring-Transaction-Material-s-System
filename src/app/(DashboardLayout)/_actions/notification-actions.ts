@@ -1,12 +1,17 @@
 'use server';
 
 import { sql } from 'kysely';
-import { getSessionUser } from '@/lib/auth-server';
+import { getSessionUser, type SessionUser } from '@/lib/auth-server';
 import { notificationLru } from '@/lib/cache/lru-cache';
+import type { LensaAuthIssueCode } from '@/lib/db/database.types';
 import { db } from '@/lib/db/db';
 import { actionLogger } from '@/lib/logger';
-import { resolveWarehouseScope, warehouseScopeCacheKey } from '@/lib/policies';
+import { canAccessManagement, resolveWarehouseScope, warehouseScopeCacheKey } from '@/lib/policies';
 import { inventoryRepository } from '@/lib/repositories/inventory.repository';
+import {
+    type LensaCredentialIssueRecord,
+    userRepository,
+} from '@/lib/repositories/user.repository';
 import { getWarehouseAliasDirectory } from '@/lib/warehouse-alias.server';
 import { expandWarehouseAliases } from '@/lib/warehouse-helper';
 
@@ -33,10 +38,84 @@ export interface UrgentNotificationItem {
     statusVariant: 'info' | 'warning' | 'destructive' | 'success';
 }
 
+export interface LensaCredentialNotificationItem {
+    id: string;
+    userId: string;
+    nik: string;
+    userName: string;
+    lensaUsername: string;
+    code: LensaAuthIssueCode;
+    statusText: string;
+    message: string;
+    occurredAt?: string | null;
+    isOwn: boolean;
+    href: string;
+    severity: 'destructive' | 'warning';
+}
+
 export interface NotificationPayload {
     total: number;
+    transactionTotal: number;
     categories: NotificationCategorySummary[];
     urgentItems: UrgentNotificationItem[];
+    lensaIssues: LensaCredentialNotificationItem[];
+}
+
+function getLensaIssueStatusLabel(code: LensaAuthIssueCode): string {
+    switch (code) {
+        case 'LENSA_ACCOUNT_LOCKED':
+            return 'Terkunci SSO';
+        case 'LENSA_DECRYPT_FAILED':
+            return 'Gagal Dekripsi';
+        case 'LENSA_AUTH_COOLDOWN':
+            return 'Cooldown Auth';
+        case 'LENSA_INVALID_CREDENTIALS':
+            return 'Password Salah';
+    }
+}
+
+function formatLensaNotificationItems(
+    records: LensaCredentialIssueRecord[],
+    currentUserNik: string
+): LensaCredentialNotificationItem[] {
+    return records
+        .map((rec): LensaCredentialNotificationItem => {
+            const isOwn = rec.nik === currentUserNik;
+            return {
+                id: `lensa_${rec.userId}`,
+                userId: rec.userId,
+                nik: rec.nik,
+                userName: rec.userName,
+                lensaUsername: rec.lensaUsername,
+                code: rec.code,
+                statusText: getLensaIssueStatusLabel(rec.code),
+                message: rec.message,
+                occurredAt: rec.occurredAt,
+                isOwn,
+                href: isOwn ? '/management/user-profile' : '/management/users',
+                severity: rec.code === 'LENSA_AUTH_COOLDOWN' ? 'warning' : 'destructive',
+            };
+        })
+        .sort((a, b) => {
+            if (a.isOwn !== b.isOwn) return a.isOwn ? -1 : 1;
+            if (a.severity !== b.severity) return a.severity === 'destructive' ? -1 : 1;
+            const timeA = a.occurredAt ? Date.parse(a.occurredAt) || 0 : 0;
+            const timeB = b.occurredAt ? Date.parse(b.occurredAt) || 0 : 0;
+            return timeB - timeA;
+        });
+}
+
+async function fetchScopedLensaIssues(
+    user: SessionUser,
+    isManager: boolean
+): Promise<LensaCredentialNotificationItem[]> {
+    if (isManager) {
+        const allIssues = await userRepository.listLensaCredentialIssues();
+        return formatLensaNotificationItems(allIssues, user.nik);
+    }
+
+    const ownIssue = await userRepository.getOwnLensaCredentialIssue(user.nik);
+    return ownIssue ? formatLensaNotificationItems([ownIssue], user.nik) : [];
 }
 
 export async function getPendingNotifications(): Promise<{
@@ -48,6 +127,7 @@ export async function getPendingNotifications(): Promise<{
         const user = await getSessionUser();
         const { isStaff, warehouseIds } = user;
         const scope = resolveWarehouseScope(user);
+        const isManager = canAccessManagement(user);
 
         const defaultCategories: NotificationCategorySummary[] = [
             {
@@ -92,24 +172,32 @@ export async function getPendingNotifications(): Promise<{
             },
         ];
 
-        // Fail-closed for staff without assigned warehouses
-        if (scope.kind === 'none') {
-            return {
-                success: true,
-                data: {
-                    total: 0,
-                    categories: defaultCategories,
-                    urgentItems: [],
-                },
-            };
-        }
-
-        // Cache key MUST include the warehouse scope — otherwise users with different
-        // warehouse assignments share the same cached notification payload.
-        const cacheKey = `notif:${user.nik}:${warehouseScopeCacheKey(scope)}`;
+        // Cache key MUST include the warehouse scope & management privilege — otherwise users
+        // with different permissions or warehouse assignments share the same cached payload.
+        const cacheKey = `notif:${user.nik}:${warehouseScopeCacheKey(scope)}:${isManager ? 'mgmt' : 'user'}`;
         const cached = notificationLru.get(cacheKey) as NotificationPayload | undefined;
         if (cached) {
             return { success: true, data: cached };
+        }
+
+        const lensaIssuesPromise = fetchScopedLensaIssues(user, isManager);
+
+        // Fail-closed for transaction backlog when staff has no assigned warehouses;
+        // user still sees their own Lensa credential health warning if applicable.
+        if (scope.kind === 'none') {
+            const lensaIssues = await lensaIssuesPromise;
+            const payload: NotificationPayload = {
+                total: lensaIssues.length,
+                transactionTotal: 0,
+                categories: defaultCategories,
+                urgentItems: [],
+                lensaIssues,
+            };
+            notificationLru.set(cacheKey, payload, { ttl: 20 * 1000 });
+            return {
+                success: true,
+                data: payload,
+            };
         }
 
         // Determine warehouse names for Staff (uses cached inventoryRepository & DB alias directory)
@@ -251,6 +339,7 @@ export async function getPendingNotifications(): Promise<{
 
         // Execute queries in parallel
         const [
+            lensaIssues,
             inoutCountRes,
             inoutRecentRes,
             returnCountRes,
@@ -260,6 +349,7 @@ export async function getPendingNotifications(): Promise<{
             rekonCountRes,
             rekonRecentRes,
         ] = await Promise.all([
+            lensaIssuesPromise,
             inoutCountQuery.executeTakeFirst(),
             inoutRecentQuery.orderBy('h.request_time', 'desc').limit(3).execute(),
             returnCountQuery.executeTakeFirst(),
@@ -274,7 +364,8 @@ export async function getPendingNotifications(): Promise<{
         const returnCount = Number(returnCountRes?.total ?? 0);
         const outSapCount = Number(outSapCountRes?.total ?? 0);
         const rekonCount = Number(rekonCountRes?.total ?? 0);
-        const total = inoutCount + returnCount + outSapCount + rekonCount;
+        const transactionTotal = inoutCount + returnCount + outSapCount + rekonCount;
+        const total = transactionTotal + lensaIssues.length;
 
         const categories: NotificationCategorySummary[] = [
             {
@@ -390,8 +481,10 @@ export async function getPendingNotifications(): Promise<{
 
         const payload: NotificationPayload = {
             total,
+            transactionTotal,
             categories,
             urgentItems,
+            lensaIssues,
         };
         notificationLru.set(cacheKey, payload, { ttl: 20 * 1000 });
 

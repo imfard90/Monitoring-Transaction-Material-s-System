@@ -1,6 +1,6 @@
 'use client';
 
-import { FileSpreadsheet, Info } from 'lucide-react';
+import { FileSpreadsheet, Info, Loader2 } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
@@ -68,10 +68,10 @@ export default function ExportRekonModal({
 
     return (
         <Dialog open={isOpen} onOpenChange={(open) => !open && !isExporting && onClose()}>
-            <DialogContent className="sm:max-w-md">
-                <DialogHeader>
-                    <div className="flex items-center gap-2">
-                        <div className="p-2 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+            <DialogContent className="sm:max-w-md p-0 gap-0 overflow-hidden border border-border rounded-xl">
+                <DialogHeader className="shrink-0 p-5 sm:p-6 pr-12 bg-muted/40 border-b border-border">
+                    <div className="flex items-center gap-2.5">
+                        <div className="p-2 rounded-lg bg-emerald-500/15 text-emerald-700 dark:text-emerald-400">
                             <FileSpreadsheet className="h-5 w-5" />
                         </div>
                         <DialogTitle>Export Data Hasil Rekon</DialogTitle>
@@ -82,7 +82,7 @@ export default function ExportRekonModal({
                     </DialogDescription>
                 </DialogHeader>
 
-                <div className="grid gap-4 py-2">
+                <div className="grid gap-4 p-5 sm:p-6">
                     <div className="grid grid-cols-2 gap-3">
                         {/* Dropdown Periode Bulan */}
                         <div className="space-y-2">
@@ -141,7 +141,7 @@ export default function ExportRekonModal({
                     </div>
                 </div>
 
-                <DialogFooter className="gap-2 sm:gap-0">
+                <DialogFooter className="shrink-0 mt-0 p-4 sm:px-6 bg-muted/30 border-t border-border">
                     <Button
                         type="button"
                         variant="outline"
@@ -152,12 +152,21 @@ export default function ExportRekonModal({
                     </Button>
                     <Button
                         type="button"
-                        className="bg-emerald-600 hover:bg-emerald-700 text-white gap-2 shadow-sm"
+                        className="bg-emerald-700 hover:bg-emerald-800 text-white gap-2 shadow-xs"
                         onClick={handleConfirm}
                         disabled={isExporting}
                     >
-                        <FileSpreadsheet className="h-4 w-4" />
-                        <span>Export Excel (.xlsx)</span>
+                        {isExporting ? (
+                            <>
+                                <Loader2 className="h-4 w-4 animate-spin" />
+                                <span>Mengekspor...</span>
+                            </>
+                        ) : (
+                            <>
+                                <FileSpreadsheet className="h-4 w-4" />
+                                <span>Export Excel (.xlsx)</span>
+                            </>
+                        )}
                     </Button>
                 </DialogFooter>
             </DialogContent>

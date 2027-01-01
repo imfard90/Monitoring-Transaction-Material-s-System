@@ -49,7 +49,7 @@ export default async function UserManagementPage() {
                 <BreadcrumbComp title="Manajemen Pengguna" items={BCrumb} />
             </StaggerItem>
 
-            <StaggerItem className="bg-card rounded-lg border shadow-sm mt-4 flex-1 flex flex-col w-full min-w-0 max-w-full overflow-hidden">
+            <StaggerItem className="bg-card rounded-lg border shadow-sm flex-1 flex flex-col w-full min-w-0 max-w-full overflow-hidden">
                 <UsersManagementTabs users={users} hierarchy={hierarchy} roleMatrix={roleMatrix} />
             </StaggerItem>
         </StaggerContainer>

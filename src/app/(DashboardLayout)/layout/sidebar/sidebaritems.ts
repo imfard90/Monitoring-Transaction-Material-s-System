@@ -94,7 +94,7 @@ const SidebarContent: MenuItem[] = [
                 iconActive: 'solar:transfer-horizontal-bold',
                 url: '/form/rekon-intech',
                 isPro: false,
-                requiredPermission: 'rekon:create',
+                requiredPermission: 'rekon_intech:create',
             },
             {
                 id: 'pages-rekon-lensa',

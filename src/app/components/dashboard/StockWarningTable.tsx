@@ -37,6 +37,8 @@ export interface StockWarning {
 type WarehouseOption = { id: number; name: string };
 type StatusFilter = 'all' | 'deficit';
 
+const DEFAULT_VISIBLE_ROWS = 30;
+
 export const StockWarningTable = ({
     isStaff,
     warehouses,
@@ -48,6 +50,7 @@ export const StockWarningTable = ({
     const [selectedWarehouse, setSelectedWarehouse] = useState<string>('all');
     const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
     const [searchQuery, setSearchQuery] = useState<string>('');
+    const [showAll, setShowAll] = useState(false);
 
     const targetWh = isStaff ? 'all' : selectedWarehouse;
 
@@ -114,6 +117,15 @@ export const StockWarningTable = ({
         return result;
     }, [activeWarnings, statusFilter, searchQuery]);
 
+    const visibleWarnings = useMemo(
+        () =>
+            showAll || searchQuery.trim()
+                ? filteredWarnings
+                : filteredWarnings.slice(0, DEFAULT_VISIBLE_ROWS),
+        [filteredWarnings, showAll, searchQuery]
+    );
+    const hasMoreRows = filteredWarnings.length > visibleWarnings.length;
+
     return (
         <Card className="border border-border/80 bg-card text-card-foreground shadow-xs rounded-xl transition-shadow duration-200 hover:shadow-sm p-3.5 sm:p-4 motion-reduce:transition-none relative flex flex-col w-full h-full min-h-0 flex-1 overflow-hidden">
             {/* Ambient background decoration */}
@@ -157,11 +169,17 @@ export const StockWarningTable = ({
                                 </Badge>
                             )}
                         </div>
-                        <p className="text-xs text-muted-foreground font-normal mt-0.5 flex flex-wrap items-center gap-x-2">
+                        <p className="text-xs text-muted-foreground font-normal mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
                             <span>Daftar material yang memerlukan pengisian ulang stok gudang</span>
                             {latestPolicyUpdate && (
-                                <span className="inline-flex items-center text-xs text-muted-foreground font-mono">
-                                    • Update Policy: {formatDateId(latestPolicyUpdate)}
+                                <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground font-mono">
+                                    <span
+                                        className="hidden sm:inline text-border"
+                                        aria-hidden="true"
+                                    >
+                                        |
+                                    </span>
+                                    <span>Update Policy: {formatDateId(latestPolicyUpdate)}</span>
                                 </span>
                             )}
                         </p>
@@ -171,12 +189,12 @@ export const StockWarningTable = ({
                 {/* Filter Controls */}
                 <div className="flex flex-wrap items-center gap-2">
                     {/* Status Filter Toggle */}
-                    <div className="inline-flex items-center rounded-lg border border-border/70 bg-muted/40 p-0.5 text-xs">
+                    <div className="inline-flex items-center rounded-lg bg-muted/60 p-0.5 text-xs">
                         <button
                             type="button"
                             onClick={() => setStatusFilter('all')}
                             className={cn(
-                                'rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors',
+                                'rounded-md px-2.5 py-1 min-h-7 text-[11px] font-medium transition-colors cursor-pointer',
                                 statusFilter === 'all'
                                     ? 'bg-background text-foreground shadow-xs'
                                     : 'text-muted-foreground hover:text-foreground'
@@ -188,7 +206,7 @@ export const StockWarningTable = ({
                             type="button"
                             onClick={() => setStatusFilter('deficit')}
                             className={cn(
-                                'rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors',
+                                'rounded-md px-2.5 py-1 min-h-7 text-[11px] font-medium transition-colors cursor-pointer',
                                 statusFilter === 'deficit'
                                     ? 'bg-background text-rose-700 dark:text-rose-300 shadow-xs'
                                     : 'text-muted-foreground hover:text-foreground'
@@ -231,7 +249,7 @@ export const StockWarningTable = ({
                             value={searchQuery}
                             onChange={(e) => setSearchQuery(e.target.value)}
                             placeholder="Cari material..."
-                            className="h-8 w-28 sm:w-36 rounded-md border border-border/70 bg-background/60 pl-8 pr-7 text-xs text-foreground placeholder:text-muted-foreground focus:outline-hidden focus:ring-1 focus:ring-primary shadow-xs"
+                            className="h-8 w-44 sm:w-40 rounded-md border border-border/70 bg-background/60 pl-8 pr-7 text-xs text-foreground placeholder:text-muted-foreground focus:outline-hidden focus:ring-1 focus:ring-primary shadow-xs"
                         />
                         {searchQuery && (
                             <button
@@ -248,7 +266,12 @@ export const StockWarningTable = ({
             </div>
 
             {/* Table / Content Container */}
-            <div className="relative z-10 flex-1 min-h-0 overflow-auto border-t border-border/60 bg-card">
+            <section
+                aria-label="Tabel peringatan stok minimum"
+                // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard users need focus to scroll overflowing data region (axe scrollable-region-focusable)
+                tabIndex={0}
+                className="relative z-10 flex-1 min-h-0 overflow-auto border-t border-border/60 bg-card focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40"
+            >
                 {isLoading ? (
                     /* Loading State Skeleton */
                     <div
@@ -351,35 +374,35 @@ export const StockWarningTable = ({
                     </div>
                 ) : (
                     /* Data Table */
-                    <table className="w-full caption-bottom text-sm border-separate border-spacing-0">
-                        <TableHeader className="sticky top-0 z-20">
+                    <table className="w-full caption-bottom text-xs border-separate border-spacing-0">
+                        <TableHeader className="sticky top-0 z-20 bg-slate-200 dark:bg-slate-800 [&_th]:bg-slate-200 dark:[&_th]:bg-slate-800 [&_th]:text-slate-700 dark:[&_th]:text-slate-200">
                             <TableRow className="hover:bg-transparent border-0">
-                                <TableHead className="sticky top-0 z-20 bg-card/95 backdrop-blur-sm font-semibold text-foreground/90 shadow-[inset_0_-1px_0_0_hsl(var(--border))] text-xs py-2.5">
+                                <TableHead className="sticky top-0 z-20 px-2.5 py-2 text-[11px] whitespace-nowrap">
                                     Gudang
                                 </TableHead>
-                                <TableHead className="sticky top-0 z-20 bg-card/95 backdrop-blur-sm font-semibold text-foreground/90 shadow-[inset_0_-1px_0_0_hsl(var(--border))] text-xs py-2.5">
+                                <TableHead className="sticky top-0 z-20 px-2 py-2 text-[11px] whitespace-nowrap">
                                     Kode Material
                                 </TableHead>
-                                <TableHead className="sticky top-0 z-20 bg-card/95 backdrop-blur-sm text-right font-semibold text-foreground/90 shadow-[inset_0_-1px_0_0_hsl(var(--border))] text-xs py-2.5">
-                                    Demand / Parameter
+                                <TableHead className="sticky top-0 z-20 px-2 py-2 text-right text-[11px] whitespace-nowrap">
+                                    Demand
                                 </TableHead>
-                                <TableHead className="sticky top-0 z-20 bg-card/95 backdrop-blur-sm text-right font-semibold text-foreground/90 shadow-[inset_0_-1px_0_0_hsl(var(--border))] text-xs py-2.5">
-                                    Stok Min
+                                <TableHead className="sticky top-0 z-20 px-2 py-2 text-right text-[11px] whitespace-nowrap">
+                                    Min
                                 </TableHead>
-                                <TableHead className="sticky top-0 z-20 bg-card/95 backdrop-blur-sm text-right font-semibold text-foreground/90 shadow-[inset_0_-1px_0_0_hsl(var(--border))] text-xs py-2.5">
+                                <TableHead className="sticky top-0 z-20 px-2 py-2 text-right text-[11px] whitespace-nowrap">
                                     Stok Saat Ini
                                 </TableHead>
-                                <TableHead className="sticky top-0 z-20 bg-card/95 backdrop-blur-sm text-right font-semibold text-foreground/90 shadow-[inset_0_-1px_0_0_hsl(var(--border))] text-xs py-2.5">
+                                <TableHead className="sticky top-0 z-20 px-2 py-2 text-right text-[11px] whitespace-nowrap">
                                     Defisit
                                 </TableHead>
-                                <TableHead className="sticky top-0 z-20 bg-card/95 backdrop-blur-sm text-center font-semibold text-foreground/90 shadow-[inset_0_-1px_0_0_hsl(var(--border))] text-xs py-2.5">
+                                <TableHead className="sticky top-0 z-20 px-2.5 py-2 text-center text-[11px] whitespace-nowrap">
                                     Status
                                 </TableHead>
                             </TableRow>
                         </TableHeader>
                         <TableBody>
                             <AnimatePresence mode="popLayout">
-                                {filteredWarnings.map((w: StockWarning, index: number) => {
+                                {visibleWarnings.map((w: StockWarning, index: number) => {
                                     const isWarning = w.qty_stock < w.min_qty;
                                     const ratio =
                                         w.min_qty > 0
@@ -400,26 +423,29 @@ export const StockWarningTable = ({
                                                     ? { opacity: 0 }
                                                     : { opacity: 0, y: -6 }
                                             }
-                                            transition={{ duration: 0.15, delay: index * 0.02 }}
+                                            transition={{
+                                                duration: 0.15,
+                                                delay: Math.min(index, 12) * 0.015,
+                                            }}
                                             className={cn(
                                                 'border-b border-border/40 transition-colors hover:bg-muted/40',
                                                 isWarning && 'bg-rose-500/3 dark:bg-rose-500/5'
                                             )}
                                         >
                                             {/* Warehouse Name */}
-                                            <TableCell className="py-2.5 font-medium text-xs text-slate-600 dark:text-slate-400 whitespace-nowrap">
+                                            <TableCell className="px-2.5 py-2 font-medium text-xs text-slate-600 dark:text-slate-400 whitespace-nowrap">
                                                 {w.warehouse_name || '-'}
                                             </TableCell>
 
                                             {/* Material Code & Name */}
-                                            <TableCell className="py-2.5">
-                                                <div className="flex flex-col gap-0.5">
-                                                    <span className="inline-flex w-fit rounded-md border border-border/70 bg-muted/60 px-2 py-0.5 font-mono text-[11px] font-semibold tracking-wide text-foreground shadow-xs">
+                                            <TableCell className="px-2 py-2">
+                                                <div className="flex flex-col gap-0.5 min-w-0">
+                                                    <span className="inline-flex w-fit rounded-md border border-border/70 bg-muted/60 px-1.5 py-0.5 font-mono text-[11px] font-semibold tracking-wide text-foreground shadow-xs">
                                                         {w.material_code || '-'}
                                                     </span>
                                                     {w.material_name && (
                                                         <span
-                                                            className="text-[11px] text-slate-600 dark:text-slate-400 truncate max-w-45 sm:max-w-60"
+                                                            className="text-[11px] text-slate-600 dark:text-slate-400 truncate max-w-36"
                                                             title={w.material_name}
                                                         >
                                                             {w.material_name}
@@ -429,23 +455,23 @@ export const StockWarningTable = ({
                                             </TableCell>
 
                                             {/* Demand & Policy Parameters */}
-                                            <TableCell className="py-2.5 text-right whitespace-nowrap">
+                                            <TableCell className="px-2 py-2 text-right whitespace-nowrap">
                                                 <div className="flex flex-col items-end gap-0.5">
-                                                    <span className="text-xs font-medium text-foreground">
-                                                        {Number(w.average_demand_weekly).toFixed(1)}{' '}
-                                                        / mgg
+                                                    <span className="text-xs font-medium tabular-nums text-foreground">
+                                                        {Number(w.average_demand_weekly).toFixed(1)}
+                                                        /mgg
                                                     </span>
-                                                    <span className="text-[11px] text-slate-600 dark:text-slate-400">
-                                                        LT: {w.lead_time_weeks} mg • SS:{' '}
+                                                    <span className="text-[11px] text-slate-600 dark:text-slate-400 tabular-nums">
+                                                        LT {w.lead_time_weeks}mg · SS{' '}
                                                         {Number(w.safety_stock_pct).toFixed(0)}%
                                                     </span>
                                                 </div>
                                             </TableCell>
 
                                             {/* Minimum Stock */}
-                                            <TableCell className="py-2.5 text-right whitespace-nowrap">
+                                            <TableCell className="px-2 py-2 text-right whitespace-nowrap">
                                                 <div className="flex flex-col items-end">
-                                                    <span className="text-xs font-semibold text-foreground">
+                                                    <span className="text-xs font-semibold tabular-nums text-foreground">
                                                         {w.min_qty.toLocaleString('id-ID')}
                                                     </span>
                                                     <span className="text-[11px] text-slate-600 dark:text-slate-400">
@@ -455,11 +481,11 @@ export const StockWarningTable = ({
                                             </TableCell>
 
                                             {/* Current Stock & Visual Fill Ratio */}
-                                            <TableCell className="py-2.5 text-right whitespace-nowrap">
+                                            <TableCell className="px-2 py-2 text-right whitespace-nowrap">
                                                 <div className="flex flex-col items-end gap-1">
                                                     <span
                                                         className={cn(
-                                                            'text-xs font-bold',
+                                                            'text-xs font-bold tabular-nums',
                                                             isWarning
                                                                 ? 'text-rose-700 dark:text-rose-300'
                                                                 : 'text-emerald-700 dark:text-emerald-300'
@@ -468,7 +494,7 @@ export const StockWarningTable = ({
                                                         {w.qty_stock.toLocaleString('id-ID')}
                                                     </span>
                                                     <div
-                                                        className="w-16 h-1.5 bg-muted rounded-full overflow-hidden"
+                                                        className="w-12 h-1.5 bg-muted rounded-full overflow-hidden"
                                                         title={`Rasio stok terhadap batas minimum: ${ratio}%`}
                                                     >
                                                         <div
@@ -489,31 +515,31 @@ export const StockWarningTable = ({
                                             </TableCell>
 
                                             {/* Deficit Amount */}
-                                            <TableCell className="py-2.5 text-right whitespace-nowrap">
+                                            <TableCell className="px-2 py-2 text-right whitespace-nowrap">
                                                 {isWarning ? (
-                                                    <span className="inline-flex items-center gap-0.5 font-mono text-xs font-bold text-rose-700 dark:text-rose-300">
+                                                    <span className="inline-flex items-center gap-0.5 font-mono text-xs font-bold tabular-nums text-rose-700 dark:text-rose-300">
                                                         -{w.deficit.toLocaleString('id-ID')}
                                                     </span>
                                                 ) : (
-                                                    <span className="font-mono text-xs text-muted-foreground">
+                                                    <span className="font-mono text-xs tabular-nums text-muted-foreground">
                                                         0
                                                     </span>
                                                 )}
                                             </TableCell>
 
                                             {/* Status Badge */}
-                                            <TableCell className="py-2.5 text-center whitespace-nowrap">
+                                            <TableCell className="px-2.5 py-2 text-center whitespace-nowrap">
                                                 {isWarning ? (
                                                     <Badge
                                                         variant="outline"
-                                                        className="bg-rose-500/10 text-rose-800 dark:text-rose-300 border-rose-500/20 text-[11px] font-semibold"
+                                                        className="bg-rose-500/10 text-rose-800 dark:text-rose-300 border-rose-500/20 text-[11px] font-semibold px-2 py-0.5"
                                                     >
                                                         Defisit
                                                     </Badge>
                                                 ) : (
                                                     <Badge
                                                         variant="outline"
-                                                        className="bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 border-emerald-500/20 text-[11px] font-semibold"
+                                                        className="bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 border-emerald-500/20 text-[11px] font-semibold px-2 py-0.5"
                                                     >
                                                         Aman
                                                     </Badge>
@@ -526,7 +552,25 @@ export const StockWarningTable = ({
                         </TableBody>
                     </table>
                 )}
-            </div>
+            </section>
+            {!isLoading && !isError && filteredWarnings.length > DEFAULT_VISIBLE_ROWS && (
+                <div className="relative z-10 flex items-center justify-between gap-2 border-t border-border/60 pt-2.5 mt-2 text-xs text-muted-foreground">
+                    <span className="tabular-nums">
+                        Menampilkan {visibleWarnings.length} dari {filteredWarnings.length} item
+                    </span>
+                    <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 px-2.5 text-xs font-medium text-primary hover:bg-primary/10"
+                        onClick={() => setShowAll((prev) => !prev)}
+                    >
+                        {hasMoreRows
+                            ? `Tampilkan Semua (${filteredWarnings.length})`
+                            : 'Ringkas Top 30'}
+                    </Button>
+                </div>
+            )}
         </Card>
     );
 };

@@ -19,8 +19,7 @@ export const dynamic = 'force-dynamic';
  */
 export async function GET(request?: Request) {
     const reqHeaders = await resolveRequestHeaders(request);
-    let authorized =
-        hasValidInternalHealthToken(reqHeaders) || isDirectLoopbackRequest(reqHeaders);
+    let authorized = hasValidInternalHealthToken(reqHeaders) || isDirectLoopbackRequest(reqHeaders);
 
     if (!authorized) {
         const user = await getSessionUser().catch(() => null);
